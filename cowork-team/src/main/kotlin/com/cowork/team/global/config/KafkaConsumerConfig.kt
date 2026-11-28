@@ -46,10 +46,8 @@ class KafkaConsumerConfig(
     @Value($$"${projection.readiness.assignment-retry-timeout-ms:60000}") private val assignmentRetryTimeoutMs: Long,
 ) {
 
-    // DeadLetterPublishingRecoverer용 범용 KafkaTemplate. 기존 KafkaConfig의 kafkaTemplate은
-    // KafkaTemplate<String, TeamEventPayload>로 타입이 고정돼 있어 DLQ 발행용으로 재사용할 수 없다.
     @Bean
-    fun teamGithubDlqProducerFactory(): ProducerFactory<String, Any> {
+    fun producerFactory(): ProducerFactory<String, Any> {
         val props = kafkaProperties.buildProducerProperties().toMutableMap()
         props[ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG] = StringSerializer::class.java
         props[ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG] = JacksonJsonSerializer::class.java
@@ -58,7 +56,7 @@ class KafkaConsumerConfig(
     }
 
     @Bean
-    fun teamGithubDlqKafkaTemplate(): KafkaTemplate<String, Any> = KafkaTemplate(teamGithubDlqProducerFactory())
+    fun kafkaTemplate(): KafkaTemplate<String, Any> = KafkaTemplate(producerFactory())
 
     private fun <T : Any> consumerFactory(targetType: Class<T>): ConsumerFactory<String, T> {
         val props = kafkaProperties.buildConsumerProperties().toMutableMap()
@@ -117,7 +115,7 @@ class KafkaConsumerConfig(
     }
 
     private fun errorHandler(backOff: BackOff): DefaultErrorHandler {
-        val recoverer = DeadLetterPublishingRecoverer(teamGithubDlqKafkaTemplate()) { record, _ ->
+        val recoverer = DeadLetterPublishingRecoverer(kafkaTemplate()) { record, _ ->
             TopicPartition(KafkaConsumerRetryPolicy.deadLetterTopic(record.topic()), record.partition())
         }
         recoverer.setFailIfSendResultIsError(true)

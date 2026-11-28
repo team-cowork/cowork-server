@@ -1,7 +1,6 @@
 package com.cowork.team.global.projection
 
 import com.cowork.team.global.outbox.OutboxWriter
-import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.kafka.core.KafkaTemplate
 import org.springframework.modulith.NamedInterface
 import org.springframework.stereotype.Component
@@ -29,7 +28,6 @@ data class ProjectionSnapshotCompletion(
 @Component
 @NamedInterface("projection", propagate = false)
 class ProjectionSnapshotCompletionPublisher(
-    @Qualifier("teamGithubDlqKafkaTemplate")
     private val kafkaTemplate: KafkaTemplate<String, Any>,
     private val outboxWriter: OutboxWriter,
 ) {
