@@ -15,10 +15,8 @@ class QueryMyTeamsServiceImpl(
 
     @Transactional(readOnly = true)
     override fun execute(userId: Long): List<TeamSummaryResponse> {
-        val rolesByTeam = teamMemberships.rolesByTeam(userId)
-        val teams = teamRepository.findAllById(rolesByTeam.keys).associateBy { it.id }
-        return rolesByTeam.mapNotNull { (teamId, role) ->
-            teams[teamId]?.let { TeamSummaryResponse.of(it, role) }
-        }
+        val teamIds = teamMemberships.teamIds(userId)
+        val teams = teamRepository.findAllById(teamIds).associateBy { it.id }
+        return teamIds.mapNotNull { teamId -> teams[teamId]?.let(TeamSummaryResponse::of) }
     }
 }

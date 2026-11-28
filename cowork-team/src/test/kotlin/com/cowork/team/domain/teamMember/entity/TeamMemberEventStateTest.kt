@@ -48,7 +48,7 @@ class TeamMemberEventStateTest :
                 context("기본 역할이 변경되는 경우") {
                     it("역할 승격과 강등마다 이전 접근 권한을 구분할 새 버전을 기록한다") {
                         val state = TeamMemberEventState.create(team, member, false, joinedAt)
-                        member.changeRole(TeamRole.ADMIN)
+                        member.changeRole(TeamRole.OWNER)
                         state.apply(team, member, false, joinedAt.plusSeconds(1))
                         state.authorizationVersion shouldBe joinedAt.plusSeconds(1)
 

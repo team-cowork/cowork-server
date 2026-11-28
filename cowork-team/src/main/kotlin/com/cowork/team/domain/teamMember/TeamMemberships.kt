@@ -49,6 +49,5 @@ class TeamMemberships(
     }
 
     @Transactional(readOnly = true)
-    fun rolesByTeam(userId: Long): Map<Long, String> =
-        teamMemberRepository.findAllByUserId(userId).associate { it.teamId to it.role.name }
+    fun teamIds(userId: Long): List<Long> = teamMemberRepository.findAllByUserId(userId).map { it.teamId }
 }

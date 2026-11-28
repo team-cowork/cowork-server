@@ -9,7 +9,6 @@ import com.cowork.team.domain.team.service.TeamIconOwnershipManager
 import com.cowork.team.domain.teamMember.TeamMemberships
 import com.cowork.team.domain.teamMember.TeamPermissionGuard
 import com.cowork.team.domain.teamMember.entity.TeamMember
-import com.cowork.team.domain.teamMember.entity.TeamRole
 import com.cowork.team.domain.teamMember.repository.TeamMemberRepository
 import com.cowork.team.support.policyReader
 import io.kotest.assertions.throwables.shouldThrow
@@ -78,10 +77,10 @@ class UpdateTeamServiceImplTest :
                 }
             }
 
-            context("ADMIN이 일부 필드를 수정하면") {
+            context("관리자 정책을 가진 멤버가 일부 필드를 수정하면") {
                 it("요청한 필드만 변경한다") {
                     val team = team()
-                    val admin = TeamMember(teamId = team.id, userId = 20L, role = TeamRole.ADMIN)
+                    val admin = TeamMember(teamId = team.id, userId = 20L)
                     every { teamRepository.findByIdForUpdate(1L) } returns team
                     every {
                         memberRepository.existsByTeamIdAndUserId(1L, 20L)
@@ -99,7 +98,7 @@ class UpdateTeamServiceImplTest :
             context("이름을 null로 요청하면") {
                 it("기존 이름을 유지하고 함께 요청한 필드만 변경한다") {
                     val team = team()
-                    val admin = TeamMember(teamId = team.id, userId = 20L, role = TeamRole.ADMIN)
+                    val admin = TeamMember(teamId = team.id, userId = 20L)
                     every { teamRepository.findByIdForUpdate(1L) } returns team
                     every { memberRepository.existsByTeamIdAndUserId(1L, 20L) } returns true
                     every { memberRepository.findAllByTeamIdForUpdate(1L) } returns listOf(admin)
