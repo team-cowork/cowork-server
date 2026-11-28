@@ -43,19 +43,9 @@ configurations.matching { it.name.startsWith("ktlint") }.configureEach {
     }
 }
 
-val megaMethod = configurations.create("megaMethod") {
-    isCanBeConsumed = false
-    isCanBeResolved = true
-    isTransitive = false
-}
-
 dependencies {
     // Spring APIs require UnknownNullability from the pinned annotations version.
     compileOnly(libs.jetbrains.annotations)
-
-    add(megaMethod.name, libs.mega.method)
-    // JitPack is sometimes down, so keep this team-owned library optional; callers fall back to the standard library.
-    runtimeOnly(megaMethod.incoming.artifactView { isLenient = true }.files)
 
     implementation(libs.spring.ai.model)
     implementation(libs.spring.boot.starter.web)

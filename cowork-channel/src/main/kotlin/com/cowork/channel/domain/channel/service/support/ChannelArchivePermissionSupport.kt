@@ -14,7 +14,8 @@ import team.themoment.sdk.exception.ExpectedException
 
 /**
  * 채널 보관·복원 권한. 읽을 수 있는 텍스트 채널만 대상이며, 프로젝트 채널은 해당 프로젝트의 채널 보관 권한을,
- * 프로젝트가 없는 채널은 팀 권한 `archive_channels`를 요구한다. 팀 OWNER와 ADMIN은 허용한다.
+ * 프로젝트가 없는 채널은 팀 권한 `archive_channels`를 요구한다. 프로젝트 채널은 팀 `PermissionKeys.ADMINISTRATOR` 권한이 있으면
+ * 프로젝트 채널 보관 권한 없이도 허용한다.
  */
 @Component
 class ChannelArchivePermissionSupport(

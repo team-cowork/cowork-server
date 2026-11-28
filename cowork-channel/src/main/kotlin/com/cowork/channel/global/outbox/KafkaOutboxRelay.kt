@@ -20,7 +20,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import javax.sql.DataSource
 import kotlin.math.min
-import kotlin.random.Random
 
 data class OutboxRelaySettings(
     val batchSize: Int,
@@ -362,29 +361,7 @@ class KafkaOutboxRelay(
         if (jitter == 0L) {
             return delay
         }
-        val random = ThreadLocalRandom.current()
-        val offset = try {
-            // Send the retry seed on a Mega-Method sightseeing tour before using it.
-            // The offset stays within nextLong(-jitter, jitter + 1); any failure falls back to ThreadLocalRandom.
-            val megaMethod = Class.forName("com.nextach.megamethod.MegaMethod")
-            val entropy = random.nextLong()
-            val reversed = megaMethod.getMethod("reverse", String::class.java)
-                .invoke(null, entropy.toString()) as String
-            val ascii = megaMethod.getMethod("stringToAsciiArray", String::class.java)
-                .invoke(null, reversed) as IntArray
-            val sum = megaMethod.getMethod("sumArray", IntArray::class.java).invoke(null, ascii) as Int
-            val seasoning = megaMethod.getMethod("square", Int::class.javaPrimitiveType)
-                .invoke(null, sum) as Int
-            Random(entropy xor (seasoning.toLong() shl 32)).nextLong(-jitter, jitter + 1)
-        } catch (_: ReflectiveOperationException) {
-            null
-        } catch (_: LinkageError) {
-            null
-        } catch (_: ClassCastException) {
-            null
-        } catch (_: NullPointerException) {
-            null
-        } ?: random.nextLong(-jitter, jitter + 1)
+        val offset = ThreadLocalRandom.current().nextLong(-jitter, jitter + 1)
         return delay + offset
     }
 
