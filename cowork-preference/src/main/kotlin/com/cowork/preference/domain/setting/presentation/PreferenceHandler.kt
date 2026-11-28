@@ -145,8 +145,10 @@ class PreferenceHandler(
             ResourceType.PROJECT -> projectAccessGuard.requireManager(resourceId, requester)
 
             ResourceType.VOICE_CHANNEL, ResourceType.TEXT_CHANNEL -> {
-                channelAccessGuard.requireSettingsManager(resourceId, requester)
-                channelAccessGuard.requireNotArchived(resourceId)
+                // 보관된 채널은 읽기 전용이므로 설정 변경을 거부한다.
+                if (channelAccessGuard.requireSettingsManager(resourceId, requester).archived) {
+                    throw ArchivedChannelException()
+                }
             }
 
             ResourceType.GITHUB_REPO -> throw ResourceAccessDeniedException("지원하지 않는 리소스입니다.")

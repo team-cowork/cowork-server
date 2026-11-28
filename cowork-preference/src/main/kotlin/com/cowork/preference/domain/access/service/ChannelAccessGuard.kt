@@ -1,6 +1,5 @@
 package com.cowork.preference.domain.access.service
 
-import com.cowork.preference.domain.access.exception.ArchivedChannelException
 import com.cowork.preference.domain.access.exception.ProjectionNotReadyException
 import com.cowork.preference.domain.access.exception.ResourceAccessDeniedException
 import com.cowork.preference.domain.access.projection.channel.model.ChannelLifecycleProjection
@@ -16,7 +15,8 @@ import io.vertx.sqlclient.SqlClient
 /**
  * 채널 범위 Preference API의 접근 권한을 cowork-channel의 `ChannelPermissionSupport` 기준으로 검증한다.
  * 채널 소유 서비스와 같이 전역 ADMIN 우회는 없다. 채널 소속 팀·공개 여부는 `channel.event.v2`,
- * 채널 멤버십은 `channel.dm-participant.state.v1`, 팀 역할은 `team.member.event` projection을 읽는다.
+ * DM 참여자는 `channel.dm-participant.state.v1`, 활성 팀 멤버십은 `team.member.event` projection을 읽는다.
+ * 채널 권한은 로컬 역할·채널 역할 정책 테이블로 판단한다.
  */
 class ChannelAccessGuard(
     private val pool: Pool,
@@ -46,14 +46,7 @@ class ChannelAccessGuard(
         }
         val teamMember = teamMemberRepository.findForRead(client, teamId, accountId)
         if (teamMember == null || teamMember.deleted) throw ResourceAccessDeniedException(CHANNEL_ACCESS_DENIED)
-        val permission = when (channel.channelType) {
-            "VOICE" -> "voice_connect"
-            "TEXT" -> "message_read"
-            else -> throw ResourceAccessDeniedException(CHANNEL_ACCESS_DENIED)
-        }
-        if (!policyRepository.canAccess(client, teamId, accountId, channelId, permission, channel.isPrivate)) {
-            throw ResourceAccessDeniedException(CHANNEL_ACCESS_DENIED)
-        }
+        requireChannelPermission(client, channel, teamId, accountId)
     }
 
     /**
@@ -76,11 +69,19 @@ class ChannelAccessGuard(
         return channel
     }
 
-    /** 채널 설정 수정은 접근 권한과 channel_manage가 모두 필요하다. */
+    /**
+     * 채널 설정 수정은 접근 권한과 channel_manage가 모두 필요하다.
+     * 팀 채널만 대상이므로 DM 참여자 projection 준비 여부와 무관하게 [managerReadiness]만 확인한다.
+     * 호출자가 보관 여부를 다시 조회하지 않도록 검증한 채널을 반환한다.
+     */
     suspend fun requireSettingsManager(channelId: Long, requester: RequesterContext) =
         requireSettingsManager(pool, channelId, requester)
 
-    suspend fun requireSettingsManager(client: SqlClient, channelId: Long, requester: RequesterContext) {
+    suspend fun requireSettingsManager(
+        client: SqlClient,
+        channelId: Long,
+        requester: RequesterContext,
+    ): ChannelLifecycleProjection {
         if (!managerReadiness.isReady) {
             throw ProjectionNotReadyException("channel lifecycle or team member projection is not ready")
         }
@@ -89,7 +90,7 @@ class ChannelAccessGuard(
         val teamId = channel.teamId ?: throw ResourceAccessDeniedException(MANAGER_DENIED)
         val member = teamMemberRepository.findForRead(client, teamId, requester.userId)
         if (member == null || member.deleted) throw ResourceAccessDeniedException(MANAGER_DENIED)
-        requireChannelAccess(client, channelId, requester.userId)
+        requireChannelPermission(client, channel, teamId, requester.userId)
         if (!policyRepository.canAccess(
                 client,
                 teamId,
@@ -101,11 +102,23 @@ class ChannelAccessGuard(
         ) {
             throw ResourceAccessDeniedException(MANAGER_DENIED)
         }
+        return channel
     }
 
-    /** 보관된 채널은 읽기 전용이므로 설정 변경을 거부한다. */
-    suspend fun requireNotArchived(channelId: Long) {
-        if (channelRepository.findForRead(pool, channelId)?.archived == true) throw ArchivedChannelException()
+    private suspend fun requireChannelPermission(
+        client: SqlClient,
+        channel: ChannelLifecycleProjection,
+        teamId: Long,
+        accountId: Long,
+    ) {
+        val permission = when (channel.channelType) {
+            "VOICE" -> "voice_connect"
+            "TEXT" -> "message_read"
+            else -> throw ResourceAccessDeniedException(CHANNEL_ACCESS_DENIED)
+        }
+        if (!policyRepository.canAccess(client, teamId, accountId, channel.channelId, permission, channel.isPrivate)) {
+            throw ResourceAccessDeniedException(CHANNEL_ACCESS_DENIED)
+        }
     }
 
     private suspend fun requireDmParticipant(client: SqlClient, channelId: Long, accountId: Long) {
