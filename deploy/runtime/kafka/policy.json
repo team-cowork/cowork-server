@@ -273,13 +273,6 @@
         "segment.ms": "3600000"
       }
     },
-    "preference.team-access.state.v1": {
-      "partitions": 1,
-      "config": {
-        "cleanup.policy": "compact",
-        "segment.ms": "3600000"
-      }
-    },
     "preference.team-access.state.v2": {
       "partitions": 1,
       "config": {
@@ -597,7 +590,6 @@
         "voice.event",
         "notification.trigger",
         "preference.team-access.state.v2",
-        "preference.team-role.state.v2",
         "preference.channel-access.state.v1",
         "preference.channel-role-policy.state.v2",
         "preference.project-access.state.v1",
@@ -664,7 +656,6 @@
         "project.event.v2",
         "preference.status.changed",
         "preference.channel-notification.changed",
-        "preference.team-access.state.v1",
         "preference.team-access.state.v2",
         "preference.team-role.state.v2",
         "preference.team-role.command.v2",
@@ -704,7 +695,6 @@
         "github.issue.result",
         "notification.trigger",
         "preference.team-access.state.v2",
-        "preference.team-role.state.v2",
         "preference.github-repo.setting.command",
         "preference.github-repo.setting.state",
         "preference.github-repo.setting.result",
@@ -735,8 +725,7 @@
         "team.member.event",
         "team.member.event-dlt",
         "preference.account-role.state.v1",
-        "preference.team-access.state.v2",
-        "preference.team-role.state.v2"
+        "preference.team-access.state.v2"
       ]
     },
     "cowork-team": {
