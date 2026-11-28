@@ -79,18 +79,20 @@ class ProjectionCheckpointStore(
         return seeks
     }
 
-    fun advance(stream: ProjectionStream, partition: Int, nextOffset: Long) {
+    fun advance(stream: ProjectionStream, partition: Int, nextOffset: Long, topicId: String) {
         val updated = jdbcTemplate.update(
             """
             UPDATE tb_kafka_projection_checkpoints
             SET next_offset = GREATEST(next_offset, ?),
                 updated_at = CURRENT_TIMESTAMP(6)
             WHERE consumer_group = ? AND topic_name = ? AND partition_id = ?
+              AND BINARY topic_id = BINARY ?
             """.trimIndent(),
             nextOffset,
             stream.consumerGroup,
             stream.topic,
             partition,
+            topicId,
         )
         check(updated == 1) {
             "Kafka projection checkpoint가 초기화되지 않았습니다: " +
@@ -189,10 +191,15 @@ class ProjectionCheckpointStore(
         val updated = jdbcTemplate.update(
             """
             UPDATE tb_kafka_projection_checkpoints
-            SET invalid_record_offset = CASE
-                    WHEN invalid_record_offset IS NULL OR invalid_record_offset > ? THEN ?
-                    ELSE invalid_record_offset
-                END,
+            SET recovery_snapshot_id = IF(
+                    invalid_record_offset IS NULL OR ? > invalid_record_offset,
+                    NULL,
+                    recovery_snapshot_id
+                ),
+                invalid_record_offset = GREATEST(
+                    COALESCE(invalid_record_offset, -1),
+                    ?
+                ),
                 updated_at = CURRENT_TIMESTAMP(6)
             WHERE consumer_group = ? AND topic_name = ? AND partition_id = ?
               AND BINARY topic_id = BINARY ?
