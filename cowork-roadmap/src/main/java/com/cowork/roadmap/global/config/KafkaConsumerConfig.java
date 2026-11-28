@@ -21,7 +21,6 @@ import com.cowork.roadmap.global.team.projection.readiness.ProjectionReadiness;
 import com.cowork.roadmap.global.team.projection.topic.ProjectionTopicGenerationRegistry;
 import com.cowork.roadmap.global.team.projection.topic.ProjectionTopicIdentityProvider;
 import com.cowork.roadmap.global.team.repository.ProjectionCheckpointRepository;
-import com.cowork.roadmap.global.team.repository.TeamMemberProjectionRepository;
 
 @Configuration
 @EnableKafka
@@ -41,13 +40,8 @@ public class KafkaConsumerConfig {
 
     @Bean
     ProjectionReadiness teamMemberProjectionReadiness(ProjectionCheckpointRepository checkpoints,
-            ProjectionTopicIdentityProvider broker,
-            TeamMemberProjectionRepository teamMemberProjectionRepository) {
-        return readiness(checkpoints,
-                broker,
-                TEAM_MEMBER_GROUP,
-                TEAM_MEMBER_TOPIC,
-                teamMemberProjectionRepository::allActiveMembersHaveAuthorizationVersion);
+            ProjectionTopicIdentityProvider broker) {
+        return readiness(checkpoints, broker, TEAM_MEMBER_GROUP, TEAM_MEMBER_TOPIC, () -> true);
     }
 
     @Bean
