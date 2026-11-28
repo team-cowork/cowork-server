@@ -585,7 +585,10 @@ public static partial class Accounts
             case SchoolLoginAction.SignIn:
                 return (await ReadSessionIdentityAsync(connection, transaction, githubAccount!.Value), null);
             case SchoolLoginAction.LinkGitHub:
-                return await ApplyLinkCommandAsync(connection, transaction, github with { AccountId = dataGsmAccount });
+                var linked = await ApplyLinkCommandAsync(connection, transaction, github with { AccountId = dataGsmAccount });
+                if (linked.Identity is null) return linked;
+                await SaveLinkedStudentAsync(connection, transaction, dataGsmAccount!.Value, dataGsm);
+                return (await ReadSessionIdentityAsync(connection, transaction, dataGsmAccount.Value), null);
             case SchoolLoginAction.LinkDataGsm:
                 return await ApplyLinkCommandAsync(connection, transaction, dataGsm with { AccountId = githubAccount });
         }
@@ -611,12 +614,31 @@ public static partial class Accounts
     const string GithubUnlessLinked =
         "IF(EXISTS (SELECT 1 FROM tb_account_identities i WHERE i.account_id = a.id AND i.provider = 'GITHUB'), a.github, @github)";
 
+    // The student information read from DataGSM at link time is current as of OccurredAt, so a student.updated event
+    // that occurred earlier is stale. ApplyStudentEventAsync compares events against datagsm_updated_at.
     static Task InsertStudentAsync(MySqlConnection connection, MySqlTransaction transaction, long accountId, IdentityCommandContract.Command command) =>
         connection.ExecuteAsync("""
-            INSERT INTO tb_gsm_student_info (account_id, datagsm_student_id, sex, student_role, major, student_number)
-            VALUES (@accountId, @DatagsmStudentId, @Sex, @Role, @Major, @studentNumber)
+            INSERT INTO tb_gsm_student_info (account_id, datagsm_student_id, sex, student_role, major, student_number, datagsm_updated_at)
+            VALUES (@accountId, @DatagsmStudentId, @Sex, @Role, @Major, @studentNumber, @OccurredAt)
             """, new { accountId, command.DatagsmStudentId, command.Sex, command.Role, command.Major,
-            studentNumber = StudentNumber(command.Grade, command.ClassNumber, command.StudentNumberInClass) }, transaction);
+            studentNumber = StudentNumber(command.Grade, command.ClassNumber, command.StudentNumberInClass), command.OccurredAt }, transaction);
+
+    // Saves the student information read when GitHub is linked to an existing DataGSM account. A student.updated event
+    // that occurred after OccurredAt was already applied and is newer, so it is kept.
+    static async Task SaveLinkedStudentAsync(MySqlConnection connection, MySqlTransaction transaction, long accountId, IdentityCommandContract.Command command)
+    {
+        var student = await connection.QueryAsync<(long AccountId, DateTime? UpdatedAt)>(
+            "SELECT account_id, datagsm_updated_at FROM tb_gsm_student_info WHERE account_id = @accountId FOR UPDATE",
+            new { accountId }, transaction).FirstOrNullAsync();
+        if (student is null) throw new InvalidOperationException("DataGSM account has no student row");
+        if (!StudentEventNewer(student.Value.UpdatedAt is { } at ? Iso8601.AsUtc(at) : null, command.OccurredAt)) return;
+        await connection.ExecuteAsync("""
+            UPDATE tb_gsm_student_info
+            SET sex = @Sex, student_role = @Role, major = @Major, student_number = @studentNumber, datagsm_updated_at = @OccurredAt
+            WHERE account_id = @accountId
+            """, new { accountId, command.Sex, command.Role, command.Major,
+            studentNumber = StudentNumber(command.Grade, command.ClassNumber, command.StudentNumberInClass), command.OccurredAt }, transaction);
+    }
 
     static Task<(long Id, DateTime? LastCommandAt)?> FindIdentityAsync(
         MySqlConnection connection, MySqlTransaction transaction, IdentityCommandContract.Command command) =>
@@ -626,9 +648,10 @@ public static partial class Accounts
             """, new { command.Provider, command.ProviderSubject }, transaction).FirstOrNullAsync();
 
     /// <summary>
-    /// Adds a login method to the account that requested it. The common account profile does not change.
-    /// A DataGSM link also adds the student row. A method or student linked to another account, a second method of the
-    /// same provider, or a DataGSM link to an account that already has a student row, is refused.
+    /// Adds a login method to the account that requested it. The common account profile does not change, except that a
+    /// GitHub link sets the GitHub ID that GitHub verified. A DataGSM link also adds the student row. A method or student
+    /// linked to another account, a second method of the same provider, a GitHub ID used by another account, or a DataGSM
+    /// link to an account that already has a student row, is refused.
     /// </summary>
     static async Task<(SessionIdentity? Identity, string? FailureCode)> ApplyLinkCommandAsync(
         MySqlConnection connection, MySqlTransaction transaction, IdentityCommandContract.Command command)
@@ -650,14 +673,17 @@ public static partial class Accounts
                 VALUES (@accountId, @Provider, @ProviderSubject, @OccurredAt)
                 """, new { accountId, command.Provider, command.ProviderSubject, command.OccurredAt }, transaction);
             if (command.Provider == "DATAGSM")
-            {
                 await InsertStudentAsync(connection, transaction, accountId.Value, command);
-                await ProfileEventPublisher.EnqueueCurrentUpsertAsync(connection, transaction, accountId.Value);
-            }
+            else
+                await connection.ExecuteAsync(
+                    "UPDATE tb_accounts SET github = @GithubId, updated_at = UTC_TIMESTAMP(6) WHERE id = @accountId",
+                    new { accountId, command.GithubId }, transaction);
+            await ProfileEventPublisher.EnqueueCurrentUpsertAsync(connection, transaction, accountId.Value);
         }
         catch (MySqlException error) when (error.ErrorCode == MySqlErrorCode.DuplicateKeyEntry)
         {
             // uq_tb_account_identities_account_id_provider: the account already has a login method of this provider.
+            // uq_tb_accounts_github: another account uses the GitHub ID.
             // tb_gsm_student_info PRIMARY or uq_tb_gsm_student_info_datagsm_student_id: the account already has a student
             // row, or another account has this student.
             await transaction.RollbackAsync("identity_link");

@@ -201,6 +201,34 @@ public class AccountsPolicyTests
         Assert.False(Accounts.StudentEventNewer(current, current.AddSeconds(-1)));
     }
 
+    // Replays the datagsm_updated_at rule: the link and each event apply only when newer than the last applied time.
+    static List<string> AppliedStudentWrites(DateTime? before, params (string Name, DateTime At)[] writes)
+    {
+        var applied = new List<string>();
+        foreach (var (name, at) in writes)
+        {
+            if (!Accounts.StudentEventNewer(before, at)) continue;
+            before = at;
+            applied.Add(name);
+        }
+        return applied;
+    }
+
+    [Fact]
+    public void Linked_student_keeps_the_latest_information_against_duplicate_and_late_events()
+    {
+        var linkedAt = new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc);
+        // New link: the student row starts at the link time.
+        Assert.Equal(["link", "major changed"], AppliedStudentWrites(null,
+            ("link", linkedAt), ("late event", linkedAt.AddMinutes(-1)), ("major changed", linkedAt.AddMinutes(1)),
+            ("duplicate", linkedAt.AddMinutes(1)), ("earlier event", linkedAt.AddSeconds(30))));
+        // Existing DataGSM account: an event applied before the GitHub link is kept when it is newer than the link.
+        Assert.Equal(["number changed"], AppliedStudentWrites(linkedAt.AddMinutes(2),
+            ("link", linkedAt), ("late event", linkedAt.AddMinutes(1)), ("number changed", linkedAt.AddMinutes(3))));
+        Assert.Equal(["link", "number changed"], AppliedStudentWrites(linkedAt.AddMinutes(-2),
+            ("link", linkedAt), ("late event", linkedAt.AddMinutes(-1)), ("number changed", linkedAt.AddMinutes(3))));
+    }
+
     [Fact]
     public void Student_number_pads_the_number_in_class()
     {
