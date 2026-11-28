@@ -14,6 +14,7 @@ describe('GithubBackfillService', () => {
 	let issueHttpService: {listIssues: jest.Mock; listComments: jest.Mock};
 	let timeline: {sync: jest.Mock};
 	let redis: {get: jest.Mock; set: jest.Mock; eval: jest.Mock};
+	let pullRequestService: {listPullRequests: jest.Mock; getPullRequestDetail: jest.Mock; listPullRequestFiles: jest.Mock};
 	let service: GithubBackfillService;
 
 	beforeEach(() => {
@@ -27,8 +28,10 @@ describe('GithubBackfillService', () => {
 			listIssues: jest.fn().mockResolvedValue([{number: 1, updatedAt: '2026-01-01T00:00:00Z'}]),
 			listComments: jest.fn().mockResolvedValue([{id: 10, updatedAt: '2026-01-01T00:00:00Z'}]),
 		};
-		const pullRequestService = {
-			listPullRequests: jest.fn().mockResolvedValue([{number: 2, updatedAt: '2026-01-01T00:00:00Z'}]),
+		pullRequestService = {
+			listPullRequests: jest.fn().mockResolvedValue([{
+				number: 2, title: 'PR', body: 'desc', headRef: 'feature', baseRef: 'main', updatedAt: '2026-01-01T00:00:00Z',
+			}]),
 			getPullRequestDetail: jest.fn().mockResolvedValue({}),
 			listPullRequestFiles: jest.fn().mockResolvedValue([]),
 		};
@@ -84,5 +87,29 @@ describe('GithubBackfillService', () => {
 
 		expect(labelHttpService.listLabels).not.toHaveBeenCalled();
 		expect(producers.label.sendSyncCompleted).not.toHaveBeenCalled();
+	});
+
+	it('PR 목록 응답만으로 PR 상태를 보내고 상세 조회를 하지 않는다', async () => {
+		await service.enqueue({type: 'REPOSITORY', owner: 'my-org', repo: 'my-repo'});
+
+		expect(pullRequestService.getPullRequestDetail).not.toHaveBeenCalled();
+		expect(producers.pullRequest.send).toHaveBeenCalledWith(expect.objectContaining({
+			number: 2, title: 'PR', body: 'desc', headRef: 'feature', baseRef: 'main',
+		}));
+	});
+
+	it.each([
+		[{type: 'REPOSITORY', owner: 'My-Org', repo: 'My-Repo'}, 'repo:my-org/my-repo'],
+		[{type: 'PROJECT', owner: 'My-Org', projectNumber: 3}, 'project:my-org#3'],
+		[{type: 'ORG_REPOSITORIES', installationId: 1, owner: 'My-Org'}, 'org:my-org'],
+		[{
+			type: 'TIMELINE', owner: 'My-Org', repo: 'My-Repo', number: 4,
+		}, 'timeline:my-org/my-repo#4'],
+	] as const)('대상 키는 owner와 repo 대소문자를 구분하지 않는다 %#', async (target, key) => {
+		redis.set.mockResolvedValue(null);
+
+		await service.enqueue(target);
+
+		expect(redis.set).toHaveBeenCalledWith(`github:sync:lock:${key}`, expect.any(String), 'PX', expect.any(Number), 'NX');
 	});
 });

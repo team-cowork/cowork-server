@@ -56,6 +56,19 @@ describe('PullRequestService', () => {
 	});
 
 	describe('getPullRequestDetail', () => {
+		it('PR 조회와 리뷰 조회를 동시에 시작한다', async () => {
+			const pending = Promise.withResolvers<typeof basePr>();
+			apiClient.getPullRequest.mockReturnValue(pending.promise);
+			apiClient.listPullRequestReviews.mockResolvedValue([]);
+
+			const result = service.getPullRequestDetail('my-org', 'my-repo', 1);
+			await Promise.resolve();
+
+			expect(apiClient.listPullRequestReviews).toHaveBeenCalledWith('my-org', 'my-repo', 1);
+			pending.resolve(basePr);
+			await result;
+		});
+
 		it('승인 리뷰가 있으면 reviewDecision을 APPROVED로 계산한다', async () => {
 			apiClient.getPullRequest.mockResolvedValue(basePr);
 			apiClient.listPullRequestReviews.mockResolvedValue([
@@ -127,12 +140,15 @@ describe('PullRequestService', () => {
 		const baseListItem = {
 			number: 1,
 			title: 'Add feature',
+			body: 'desc',
 			state: 'closed',
 			draft: false,
 			[githubField.mergedAt]: '2024-01-02T00:00:00Z',
 			[githubField.htmlUrl]: 'https://github.com/my-org/my-repo/pull/1',
 			user: {login: 'author'},
 			labels: [{name: 'bug'}, {name: 'enhancement'}],
+			head: {ref: 'feature/foo', repo: null},
+			base: {ref: 'main', repo: null},
 			[githubField.createdAt]: '2024-01-01T00:00:00Z',
 			[githubField.updatedAt]: '2024-01-03T00:00:00Z',
 		};
@@ -146,12 +162,15 @@ describe('PullRequestService', () => {
 				{
 					number: 1,
 					title: 'Add feature',
+					body: 'desc',
 					author: 'author',
 					state: 'closed',
 					draft: false,
 					merged: true,
 					htmlUrl: 'https://github.com/my-org/my-repo/pull/1',
 					labels: ['bug', 'enhancement'],
+					headRef: 'feature/foo',
+					baseRef: 'main',
 					createdAt: '2024-01-01T00:00:00Z',
 					updatedAt: '2024-01-03T00:00:00Z',
 				},

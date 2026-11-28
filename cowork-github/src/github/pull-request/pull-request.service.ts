@@ -13,12 +13,15 @@ export const ALLOWED_PR_STATES = ['open', 'closed', 'all'] as const;
 export type PullRequestSummaryResponse = {
 	number: number;
 	title: string;
+	body: Nullable<string>;
 	author: string;
 	state: string;
 	draft: boolean;
 	merged: boolean;
 	htmlUrl: string;
 	labels: string[];
+	headRef: string;
+	baseRef: string;
 	createdAt: string;
 	updatedAt: string;
 };
@@ -177,12 +180,10 @@ export class PullRequestService {
 		repo: string,
 		prNumber: number,
 	): Promise<PullRequestDetailResponse> {
-		const pr = await this.apiClient.getPullRequest(owner, repo, prNumber);
-		const reviews = await this.apiClient.listPullRequestReviews(
-			owner,
-			repo,
-			prNumber,
-		);
+		const [pr, reviews] = await Promise.all([
+			this.apiClient.getPullRequest(owner, repo, prNumber),
+			this.apiClient.listPullRequestReviews(owner, repo, prNumber),
+		]);
 
 		return {
 			number: pr.number,
@@ -222,12 +223,15 @@ export class PullRequestService {
 		return items.map(item => ({
 			number: item.number,
 			title: item.title,
+			body: item.body,
 			author: item.user?.login ?? 'ghost',
 			state: item.state,
 			draft: item.draft,
 			merged: isPresent(item.merged_at),
 			htmlUrl: item.html_url,
 			labels: item.labels?.map(label => label.name) ?? [],
+			headRef: item.head.ref,
+			baseRef: item.base.ref,
 			createdAt: item.created_at,
 			updatedAt: item.updated_at,
 		}));
