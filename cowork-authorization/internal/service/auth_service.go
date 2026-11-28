@@ -130,7 +130,7 @@ func (s *AuthService) CompleteLogin(ctx context.Context, session string, callbac
 	if attempt.LinkUserID != 0 {
 		return nil, loginFailure("attempt_purpose", ErrAuthenticationRejected)
 	}
-	if attempt.provider() == ProviderGitHub {
+	if attempt.Provider == ProviderGitHub {
 		identity, err := s.completeGitHub(ctx, attempt, callback)
 		if err != nil {
 			return nil, err
