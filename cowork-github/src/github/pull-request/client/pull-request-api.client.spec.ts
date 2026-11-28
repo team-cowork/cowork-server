@@ -91,6 +91,22 @@ describe('PullRequestApiClient', () => {
 		await expect(promise).rejects.toMatchObject({statusCode: 404});
 	});
 
+	it('PR 변경 파일을 마지막 페이지까지 모두 조회한다', async () => {
+		const firstPage = Array.from({length: 100}, (_, i) => ({filename: `f${i}`}));
+		httpService.get
+			.mockReturnValueOnce(of({data: firstPage}))
+			.mockReturnValueOnce(of({data: [{filename: 'last'}]}));
+
+		const result = await client.listPullRequestFiles('my-org', 'my-repo', 1);
+
+		expect(result).toHaveLength(101);
+		expect(httpService.get).toHaveBeenCalledTimes(2);
+		expect(httpService.get).toHaveBeenLastCalledWith(
+			'https://api.github.com/repos/my-org/my-repo/pulls/1/files',
+			expect.objectContaining({params: {[githubField.perPage]: 100, page: 2}}),
+		);
+	});
+
 	it('머지 시 merge_method를 squash로 호출한다', async () => {
 		httpService.put.mockReturnValue(of({data: {}}));
 
