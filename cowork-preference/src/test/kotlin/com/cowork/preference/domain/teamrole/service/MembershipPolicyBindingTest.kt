@@ -38,23 +38,12 @@ class MembershipPolicyBindingTest :
             coEvery { repository.ensureManagedPolicy(client, 3L, any()) } returns null
             coEvery { repository.findManagedPolicy(client, 3L, true) } returns owner
             coEvery { repository.findManagedPolicy(client, 3L, false) } returns admin
-            coEvery { repository.markPolicyMigrated(client, 3L, 7L) } returns false
             coEvery { repository.findAssignment(client, 7L, 3L, 1L) } returns null
         }
 
-        it("기존 ADMIN 이벤트가 다시 와도 회수된 관리자 정책을 복구하지 않는다") {
+        it("기존 ADMIN 이벤트가 와도 관리자 정책을 부여하지 않는다") {
             service.synchronizeMembershipPolicies(client, event.copy(role = "ADMIN"))
             coVerify(exactly = 0) { repository.assignRole(any(), any(), any(), any(), any()) }
-        }
-
-        it("기존 ADMIN은 최초 이관에서만 실제 관리자 역할을 받는다") {
-            coEvery { repository.markPolicyMigrated(client, 3L, 7L) } returns true
-            coEvery { repository.assignRole(client, 7L, 3L, 2L, version) } returns admin
-            coEvery { repository.findAssignment(client, 7L, 3L, 2L) } returns
-                AccountTeamRole(7L, 3L, 2L, version, version.atOffset(ZoneOffset.UTC))
-            service.synchronizeMembershipPolicies(client, event.copy(role = "ADMIN"))
-            coVerify(exactly = 1) { repository.assignRole(client, 7L, 3L, 2L, version) }
-            coVerify(exactly = 1) { outbox.enqueue(client, any()) }
         }
 
         it("소유권을 넘긴 사용자는 루트 정책을 잃고 관리자 정책을 받는다") {

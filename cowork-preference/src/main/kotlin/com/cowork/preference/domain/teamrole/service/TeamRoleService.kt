@@ -36,9 +36,6 @@ class TeamRoleService(
                 )
             }
         }
-        // TODO(2026-11-17T06:59:44Z): Remove the migration ledger check and legacy ADMIN grant after all team
-        // memberships are migrated.
-        val firstMigration = repository.markPolicyMigrated(client, event.teamId, event.userId)
         val owner = repository.findManagedPolicy(client, event.teamId, true) ?: return
         val assignment = repository.findAssignment(client, event.userId, event.teamId, owner.id)
         // The membership owner flag is a source fact used to bind the root policy, never an authorization bypass.
@@ -47,9 +44,6 @@ class TeamRoleService(
         } else if (assignment != null) {
             val tombstone = repository.deleteAssignment(client, event.userId, event.teamId, owner.id, event.occurredAt)
             outboxRepository.enqueue(client, TeamRoleEvents.assignmentDeleted(assignment, tombstone.stateOccurredAt))
-            repository.findManagedPolicy(client, event.teamId, false)?.let { grantManagedPolicy(client, event, it.id) }
-        }
-        if (firstMigration && event.role == "ADMIN") {
             repository.findManagedPolicy(client, event.teamId, false)?.let { grantManagedPolicy(client, event, it.id) }
         }
     }
