@@ -440,3 +440,25 @@ func TestDataGSMLinkIsBoundToTheUserWhoStartedItAndCarriesTheStudent(t *testing.
 		t.Fatalf("err=%v", err)
 	}
 }
+
+func TestDataGSMCannotSignInWithoutGitHub(t *testing.T) {
+	f := newLoginFixture(t)
+	cfg := &config.AppConfig{JWTSecret: "unit-secret", JWTAccessExpire: time.Minute, JWTRefreshExpire: time.Hour}
+	identity := &fakeIdentityCoordinator{userID: 7}
+	svc := NewAuthService(cfg, identity, &fakeRefreshTokenStore{}, NewTokenService(cfg), f.login, nil)
+	for _, provider := range []string{"", ProviderDataGSM} {
+		if _, _, err := svc.BeginLogin(context.Background(), provider, "https://app.example/callback"); !errors.Is(err, ErrInvalidLoginRequest) {
+			t.Fatalf("provider %q started a login: err=%v", provider, err)
+		}
+	}
+	// Attempts saved before the change, with or without a provider, must not issue tokens.
+	for _, provider := range []string{"", ProviderDataGSM} {
+		session, callback := f.begin(t)
+		attempt := f.store.attempts[HashToken(session)]
+		attempt.Provider = provider
+		f.store.attempts[HashToken(session)] = attempt
+		if result, err := svc.CompleteLogin(context.Background(), session, callback, ""); !errors.Is(err, ErrAuthenticationRejected) || result != nil || f.calls != 0 || identity.calls != 0 {
+			t.Fatalf("standalone attempt %q: result=%+v err=%v provider calls=%d identity calls=%d", provider, result, err, f.calls, identity.calls)
+		}
+	}
+}

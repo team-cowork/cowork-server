@@ -81,18 +81,10 @@ func NewAuthService(
 	}
 }
 
-// BeginLogin defaults to GitHub when configured.
+// BeginLogin starts a public login, which always begins with GitHub.
 func (s *AuthService) BeginLogin(ctx context.Context, provider, redirectURI string) (string, string, error) {
-	if provider == "" && s.github != nil {
-		provider = ProviderGitHub
-	}
-	switch provider {
-	case "", ProviderDataGSM:
-		return s.login.Begin(ctx, redirectURI, 0)
-	case ProviderGitHub:
-		if s.github != nil {
-			return s.github.Begin(ctx, redirectURI, 0)
-		}
+	if s.github != nil && (provider == "" || provider == ProviderGitHub) {
+		return s.github.Begin(ctx, redirectURI, 0)
 	}
 	return "", "", loginFailure("provider", ErrInvalidLoginRequest)
 }
@@ -155,18 +147,16 @@ func (s *AuthService) CompleteLogin(ctx context.Context, session string, callbac
 		}
 		return &LoginResult{Tokens: tokens}, nil
 	}
+	// Only the DataGSM step bound to a GitHub proof signs in. Standalone DataGSM attempts, including ones saved
+	// before standalone login was removed, are refused before the provider is called.
+	if attempt.Provider != providerSchoolLogin || attempt.GitHubIdentity == nil {
+		return nil, loginFailure("attempt_purpose", ErrAuthenticationRejected)
+	}
 	userInfo, err := s.login.CompleteAttempt(ctx, attempt, callback)
 	if err != nil {
 		return nil, err
 	}
-	commandType := domain.UserIdentityCommandUpsert
-	switch {
-	case attempt.Provider == providerSchoolLogin:
-		commandType = domain.UserIdentityCommandSchoolLogin
-	case s.github != nil:
-		commandType = domain.UserIdentityCommandSignIn
-	}
-	command, err := s.dataGSMCommand(commandType, userInfo, nil, attempt.GitHubIdentity)
+	command, err := s.dataGSMCommand(domain.UserIdentityCommandSchoolLogin, userInfo, nil, attempt.GitHubIdentity)
 	if err != nil {
 		return nil, err
 	}
