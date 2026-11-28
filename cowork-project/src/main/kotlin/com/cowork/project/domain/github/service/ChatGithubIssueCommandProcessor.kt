@@ -21,7 +21,7 @@ import java.time.Instant
  * cowork-chat 슬래시 커맨드로 시작한 GitHub 이슈 생성 요청의 권한을 검증한다.
  *
  * `CreateGithubIssueServiceImpl`(REST 경유)와 동일하게 [ProjectAccessGuard.requireProjectModifier]로
- * 프로젝트 수정 권한(프로젝트 OWNER·EDITOR 또는 팀 OWNER·ADMIN)을 검증하며,
+ * 정책 기반 프로젝트 수정 권한을 검증하며,
  * chat이 이미 확인한 채널-팀 소속을 프로젝트 기준으로 다시 한번 검증한다.
  *
  * 커맨드당 정확히 하나의 최종 결정(ACCEPTED/REJECTED)만 내리고, 그 결정과 결과 발행을
