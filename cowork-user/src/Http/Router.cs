@@ -21,6 +21,7 @@ public static class Router
     const string UnmatchedLabel = "NOT_FOUND";
 
     static readonly UTF8Encoding StrictUtf8 = new(false, true);
+    static readonly JsonElement EmptyObject = ParseEmptyObject();
 
     public static void Map(WebApplication app, ProjectionReadiness readiness)
     {
@@ -184,20 +185,19 @@ public static class Router
 
     static async Task<JsonElement> ReadBodyAsync(HttpRequest request)
     {
-        var empty = JsonDocument.Parse("{}").RootElement;
-        if (request.ContentType is null) return empty;
+        if (request.ContentType is null) return EmptyObject;
         if (!request.ContentType.Split(';')[0].Trim().Equals("application/json", StringComparison.OrdinalIgnoreCase))
             throw new ApiError(415, "지원하지 않는 요청 본문 형식입니다.");
 
         using var buffer = new MemoryStream();
         await request.Body.CopyToAsync(buffer);
-        if (buffer.Length == 0) return empty;
+        if (buffer.Length == 0) return EmptyObject;
         try
         {
             // JsonDocument defers UTF-8 validation of string values until they are read.
             using var document = JsonDocument.Parse(StrictUtf8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length));
             // Plug wrapped non-object bodies under "_json", leaving no recognized fields.
-            if (document.RootElement.ValueKind != JsonValueKind.Object) return empty;
+            if (document.RootElement.ValueKind != JsonValueKind.Object) return EmptyObject;
             Json.RequireDecodableStrings(document.RootElement);
             return document.RootElement.Clone();
         }
@@ -205,6 +205,12 @@ public static class Router
         {
             throw ApiError.Validation("요청 본문이 올바른 JSON 형식이 아닙니다.");
         }
+    }
+
+    static JsonElement ParseEmptyObject()
+    {
+        using var document = JsonDocument.Parse("{}");
+        return document.RootElement.Clone();
     }
 
     static Dictionary<string, string> Query(HttpRequest request) =>
