@@ -143,14 +143,6 @@ public static class IdentityCommand
     /// <summary>The hash of a command under the given version's rule, or null when the version is not supported.</summary>
     internal static string? HashFor(long hashVersion, IdentityCommandContract.Command command) => hashVersion switch
     {
-        // TODO(2026-11-23T07:19:58Z): Remove rule 3 and its test after Kafka retention has expired every identity command
-        // processed before hash rule 4. Until then, a redelivered command must still match its stored rule 3 hash.
-        3 when command.CommandType == "UPSERT" && command.GitHubIdentity is null => Hash(Json.Encode(new
-        {
-            command.OperationId, command.IdempotencyKey, command.Provider, command.ProviderSubject, command.Name, command.Email,
-            command.Sex, command.Grade, command.ClassNumber, command.StudentNumberInClass, command.Major, command.Role,
-            command.GithubId, command.DatagsmStudentId, OccurredAt = Iso8601.Format(command.OccurredAt)
-        })),
         4 when command.GitHubIdentity is null && command.CommandType is ("UPSERT" or "LINK") => Hash(Json.Encode(new
         {
             command.OperationId, command.IdempotencyKey, command.CommandType, command.AccountId, command.Provider, command.ProviderSubject,
