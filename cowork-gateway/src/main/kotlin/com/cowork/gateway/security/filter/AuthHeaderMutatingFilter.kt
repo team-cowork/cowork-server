@@ -1,7 +1,6 @@
 package com.cowork.gateway.security.filter
 
 import com.cowork.gateway.security.agent.isAgent
-import org.slf4j.MDC
 import org.springframework.cloud.gateway.filter.GatewayFilterChain
 import org.springframework.cloud.gateway.filter.GlobalFilter
 import org.springframework.cloud.gateway.route.Route
@@ -27,12 +26,9 @@ class AuthHeaderMutatingFilter :
             .mapNotNull { it.authentication }
             .filter { it.isAuthenticated }
             .flatMap { auth ->
-                val userId = auth.name
-                val teamId = exchange.request.headers.getFirst("X-Team-Id") ?: ""
-
                 val mutatedRequest = exchange.request.mutate()
                     .headers { h ->
-                        h.set("X-User-Id", userId)
+                        h.set("X-User-Id", auth.name)
                         h.remove("X-User-Role")
                         if (auth.isAgent()) h.set(AGENT_HEADER, "true") else h.remove(AGENT_HEADER)
                         if (!keepAgentToken) h.remove(AGENT_TOKEN_HEADER)
@@ -40,21 +36,6 @@ class AuthHeaderMutatingFilter :
                     .build()
 
                 chain.filter(exchange.mutate().request(mutatedRequest).build())
-                    .doOnEach { signal ->
-                        // 스레드 전환 후에도 Reactor Context → MDC 복원
-                        val ctx = signal.contextView
-                        if (ctx.hasKey(MDC_USER_ID)) MDC.put(MDC_USER_ID, ctx.get(MDC_USER_ID))
-                        if (ctx.hasKey(MDC_TEAM_ID)) MDC.put(MDC_TEAM_ID, ctx.get(MDC_TEAM_ID))
-                    }
-                    .doFinally {
-                        MDC.remove(MDC_USER_ID)
-                        MDC.remove(MDC_TEAM_ID)
-                    }
-                    .contextWrite { ctx ->
-                        var c = ctx.put(MDC_USER_ID, userId)
-                        if (teamId.isNotEmpty()) c = c.put(MDC_TEAM_ID, teamId)
-                        c
-                    }
                     .thenReturn(true)
             }
             .defaultIfEmpty(false)
@@ -86,7 +67,5 @@ class AuthHeaderMutatingFilter :
 
         /** application-prod.yml의 에이전트 토큰 교환 라우트 ID와 같아야 한다. */
         const val AGENT_TOKEN_EXCHANGE_ROUTE_ID = "authorization-agent-token-exchange"
-        private const val MDC_USER_ID = "userId"
-        private const val MDC_TEAM_ID = "teamId"
     }
 }
