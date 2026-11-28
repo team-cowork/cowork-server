@@ -193,16 +193,12 @@ export class ProjectionReadinessService implements OnModuleDestroy {
 	private stopped = false;
 	private fatalInvariantReason?: string;
 	private readonly fatalInvariantListeners = new Set<(reason: string) => void>();
-	private resolveReady!: () => void;
-	private readyPromise: Promise<void>;
 
 	constructor(
 		private readonly checkpoints: ProjectionCheckpointRepository,
 		private readonly datasets: ProjectionDatasetRepository,
 		private readonly metrics: ProjectionMetricsService,
-	) {
-		this.readyPromise = this.createReadyPromise();
-	}
+	) {}
 
 	/**
     한 stream의 검사만 중복 없이 실행하고, 끝나면 그 stream의 다음 poll을 예약한다.
@@ -1026,7 +1022,6 @@ export class ProjectionReadinessService implements OnModuleDestroy {
 	}
 
 	private async updateReady(name: ProjectionName, state: ProjectionCatchupState): Promise<void> {
-		const wasGloballyReady = this.isReady();
 		const checkpointOffsets = [...state.checkpoints].map(([partition, offset]) => ({partition, offset}));
 		const checkpointState = checkpointOffsets.map(checkpoint => ({
 			...checkpoint,
@@ -1068,13 +1063,6 @@ export class ProjectionReadinessService implements OnModuleDestroy {
 		} else if (wasReady && !state.ready) {
 			this.logger.warn(`Kafka projection readiness closed: ${state.stream.topic}`);
 		}
-
-		const isGloballyReady = this.isReady();
-		if (isGloballyReady && !wasGloballyReady) {
-			this.resolveReady();
-		} else if (!isGloballyReady && wasGloballyReady) {
-			this.readyPromise = this.createReadyPromise();
-		}
 	}
 
 	private schedulePoll(name: ProjectionName): void {
@@ -1099,14 +1087,9 @@ export class ProjectionReadinessService implements OnModuleDestroy {
 			return;
 		}
 
-		const wasGloballyReady = this.isReady();
 		this.fatalInvariantReason = reason;
 		for (const state of this.states.values()) {
 			state.ready = false;
-		}
-
-		if (wasGloballyReady) {
-			this.readyPromise = this.createReadyPromise();
 		}
 
 		this.logger.error(reason);
@@ -1225,10 +1208,6 @@ export class ProjectionReadinessService implements OnModuleDestroy {
 			}
 
 			this.states.set(name, state);
-			if (this.isReady()) {
-				this.resolveReady();
-			}
-
 			this.logger.log(`Projection dataset activated: ${name} generation=${generation}`);
 		} catch (error) {
 			this.closeStreamReadiness(name, state);
@@ -1240,23 +1219,13 @@ export class ProjectionReadinessService implements OnModuleDestroy {
 	}
 
 	private closeStreamReadiness(name: ProjectionName, state: ProjectionCatchupState): void {
-		const wasGloballyReady = this.isReady();
 		const wasReady = state.ready;
 		state.ready = false;
 		this.states.set(name, state);
-		if (wasGloballyReady) {
-			this.readyPromise = this.createReadyPromise();
-		}
 
 		if (wasReady) {
 			this.logger.warn(`Kafka projection readiness closed: ${state.stream.topic}`);
 		}
-	}
-
-	private async createReadyPromise(): Promise<void> {
-		return new Promise<void>(resolve => {
-			this.resolveReady = resolve;
-		});
 	}
 
 	private validateStream(stream: ProjectionStream): ProjectionName {
@@ -1434,10 +1403,6 @@ export class ProjectionReadinessService implements OnModuleDestroy {
 		return state?.ready === true && state.lag === undefined;
 	}
 
-	async whenReady(): Promise<void> {
-		return this.isReady() ? Promise.resolve() : this.readyPromise;
-	}
-
 	/**
      이 stream이 live mutation을 전달하는 중인지 판정한다.
      bootstrap catch-up과 rebuild replay 중에는 projection이 아직 권위가 없으므로,
@@ -1456,12 +1421,6 @@ export class ProjectionReadinessService implements OnModuleDestroy {
 		return () => {
 			this.fatalInvariantListeners.delete(listener);
 		};
-	}
-
-	getStatus(): Record<ProjectionName, boolean> {
-		return Object.fromEntries(
-			Object.keys(PROJECTION_STREAMS).map(name => [name, this.states.get(name as ProjectionName)?.ready === true]),
-		) as Record<ProjectionName, boolean>;
 	}
 
 	getDetailedStatus(): Partial<Record<ProjectionName, ProjectionStreamStatus>> {
@@ -1514,7 +1473,6 @@ export class ProjectionReadinessService implements OnModuleDestroy {
 		},
 		);
 		state.dataset = dataset;
-		// 전체 준비 promise도 새로 만들어야 `whenReady()`가 이미 끝난 promise를 돌려주지 않는다.
 		this.closeStreamReadiness(name, state);
 		state.catchupStartedAt = Date.now();
 		this.metrics.recordRebuild(name, 'requested');
