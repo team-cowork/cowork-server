@@ -13,6 +13,7 @@ import {IssueService} from './issue/issue.service.js';
 import {withGithubRateLimitRetry} from './github-rate-limit.js';
 import {GithubClientError} from './github.errors.js';
 import {IssueResultProducer} from './kafka/issue-result.producer.js';
+import {commitKafkaOffset} from './kafka/commit-kafka-offset.js';
 
 @controller()
 export class GithubController {
@@ -98,23 +99,12 @@ export class GithubController {
 		}
 	}
 
-	private async commitOffset(context: KafkaContext): Promise<void> {
-		const message = context.getMessage();
-		await context.getConsumer().commitOffsets([
-			{
-				topic: context.getTopic(),
-				partition: context.getPartition(),
-				offset: (Number(message.offset) + 1).toString(),
-			},
-		]);
-	}
-
 	@eventPattern('github.issue.create')
 	async handleIssueCreate(
 		@messagePayload() data: unknown,
 		@messageContext() context: KafkaContext,
 	): Promise<void> {
 		await withGithubRateLimitRetry(context, async () => this.processMessage(data));
-		await this.commitOffset(context);
+		await commitKafkaOffset(context);
 	}
 }

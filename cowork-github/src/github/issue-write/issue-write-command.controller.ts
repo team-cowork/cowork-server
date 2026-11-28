@@ -12,6 +12,7 @@ import {withGithubRateLimitRetry} from '../github-rate-limit.js';
 import {GithubClientError, GithubRateLimitError} from '../github.errors.js';
 import {IssueHttpService} from '../issue-http/issue-http.service.js';
 import {LabelHttpService} from '../label-http/label-http.service.js';
+import {commitKafkaOffset} from '../kafka/commit-kafka-offset.js';
 import {CreateCommentPayloadDto} from './dto/create-comment-payload.dto.js';
 import {DeleteCommentPayloadDto} from './dto/delete-comment-payload.dto.js';
 import {IssueWriteCommandEnvelopeDto} from './dto/issue-write-command-envelope.dto.js';
@@ -330,23 +331,12 @@ export class IssueWriteCommandController {
 		return this.buildFailureResult(envelope, error.statusCode.toString(), error.message);
 	}
 
-	private async commitOffset(context: KafkaContext): Promise<void> {
-		const message = context.getMessage();
-		await context.getConsumer().commitOffsets([
-			{
-				topic: context.getTopic(),
-				partition: context.getPartition(),
-				offset: (Number(message.offset) + 1).toString(),
-			},
-		]);
-	}
-
 	@eventPattern(ISSUE_WRITE_COMMAND_TOPIC)
 	async handleCommand(
 		@messagePayload() data: unknown,
 		@messageContext() context: KafkaContext,
 	): Promise<void> {
 		await withGithubRateLimitRetry(context, async () => this.processMessage(data));
-		await this.commitOffset(context);
+		await commitKafkaOffset(context);
 	}
 }
