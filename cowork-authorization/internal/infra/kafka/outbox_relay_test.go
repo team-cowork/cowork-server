@@ -12,6 +12,10 @@ type releaseFailDriver struct{ conn *releaseFailConn }
 
 func (d *releaseFailDriver) Open(string) (driver.Conn, error) { return d.conn, nil }
 
+// Connector를 쓰면 전역 sql.Register 없이 DB를 열 수 있어 -count=N 반복 실행에서도 panic이 나지 않는다.
+func (d *releaseFailDriver) Connect(context.Context) (driver.Conn, error) { return d.conn, nil }
+func (d *releaseFailDriver) Driver() driver.Driver                        { return d }
+
 type releaseFailConn struct{ closed bool }
 
 func (c *releaseFailConn) Prepare(string) (driver.Stmt, error) {
@@ -25,11 +29,7 @@ func (c *releaseFailConn) QueryContext(context.Context, string, []driver.NamedVa
 
 func TestReleaseOutboxLockDiscardsConnectionWhenReleaseFails(t *testing.T) {
 	fake := &releaseFailConn{}
-	sql.Register("release-fail", &releaseFailDriver{conn: fake})
-	db, err := sql.Open("release-fail", "")
-	if err != nil {
-		t.Fatalf("sql.Open() error = %v", err)
-	}
+	db := sql.OpenDB(&releaseFailDriver{conn: fake})
 	defer func() { _ = db.Close() }()
 	conn, err := db.Conn(context.Background())
 	if err != nil {
