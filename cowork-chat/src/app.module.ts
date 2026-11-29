@@ -1,7 +1,7 @@
 import process from 'node:process';
 import {createWriteStream, mkdirSync} from 'node:fs';
 import {Module as nestModule} from '@nestjs/common';
-import {APP_GUARD, APP_INTERCEPTOR} from '@nestjs/core';
+import {APP_GUARD} from '@nestjs/core';
 import {ConfigModule, ConfigService} from '@nestjs/config';
 import {MongooseModule} from '@nestjs/mongoose';
 import {GraphQLModule} from '@nestjs/graphql';
@@ -13,9 +13,9 @@ import {multistream} from 'pino';
 import {ChatModule} from './chat/chat.module.js';
 import {HealthController} from './health.controller.js';
 import {AuthGuard} from './common/guard/auth.guard.js';
-import {HttpLoggingInterceptor} from './common/interceptor/http-logging.interceptor.js';
 import {getMongoDbUri, getOptionalConfig} from './common/config/config.util.js';
 import {ProjectionReadinessModule} from './common/kafka/projection-readiness.module.js';
+import {RedisRateLimiterModule} from './common/util/redis-rate-limiter.module.js';
 import {SearchModule} from './search/search.module.js';
 
 /**
@@ -82,6 +82,7 @@ const EXCLUDED_AUTO_LOGGING_PATHS = new Set([METRICS_PATH, HEALTH_PATH, HEALTH_R
 							censor: '[REDACTED]',
 						},
 						stream: createLogStream(),
+						customProps: request => ({userId: request.headers['x-user-id'] ?? '-'}),
 						autoLogging: {
 							ignore(request) {
 								const path = request.url?.split('?', 1)[0]?.replace(/\/$/v, '');
@@ -110,13 +111,13 @@ const EXCLUDED_AUTO_LOGGING_PATHS = new Set([METRICS_PATH, HEALTH_PATH, HEALTH_R
 			graphiql: process.env.NODE_ENV !== 'production',
 			context: ({req}: {req: Request}) => ({req}),
 		}),
+		RedisRateLimiterModule,
 		ChatModule,
 		SearchModule,
 	],
 	controllers: [HealthController],
 	providers: [
 		{provide: APP_GUARD, useClass: AuthGuard},
-		{provide: APP_INTERCEPTOR, useClass: HttpLoggingInterceptor},
 	],
 })
 export class AppModule {}

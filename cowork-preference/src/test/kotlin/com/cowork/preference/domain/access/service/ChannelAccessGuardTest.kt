@@ -1,6 +1,5 @@
 package com.cowork.preference.domain.access.service
 
-import com.cowork.preference.domain.access.exception.ArchivedChannelException
 import com.cowork.preference.domain.access.exception.ProjectionNotReadyException
 import com.cowork.preference.domain.access.exception.ResourceAccessDeniedException
 import com.cowork.preference.domain.access.projection.channel.model.ChannelLifecycleProjection
@@ -310,6 +309,23 @@ class ChannelAccessGuardTest :
                     }
                 }
 
+                context("DM 참여자 projection이 준비되지 않았어도 관리자 projection이 준비되었으면") {
+                    it("채널과 팀 멤버를 한 번씩만 조회하고 보관 여부를 담은 채널을 반환한다") {
+                        coEvery {
+                            fixture.policyRepository.canAccess(any(), TEAM_ID, USER_ID, CHANNEL_ID, any(), any())
+                        } returns true
+                        fixture.ready(access = false)
+                        fixture.channel(archived = true)
+                        fixture.teamMember()
+
+                        val channel = runBlocking { fixture.guard.requireSettingsManager(CHANNEL_ID, REQUESTER) }
+
+                        channel.archived shouldBe true
+                        coVerify(exactly = 1) { fixture.channelRepository.findForRead(any(), any()) }
+                        coVerify(exactly = 1) { fixture.teamMemberRepository.findForRead(any(), any(), any()) }
+                    }
+                }
+
                 context("채널 소속 팀의 일반 MEMBER이면") {
                     it("거부한다") {
                         fixture.ready()
@@ -375,26 +391,6 @@ class ChannelAccessGuardTest :
                         }
 
                         coVerify(exactly = 0) { fixture.channelRepository.findForRead(any(), any()) }
-                    }
-                }
-            }
-
-            describe("requireNotArchived 메서드는") {
-                context("보관된 채널이면") {
-                    it("설정 변경을 거부한다") {
-                        fixture.channel(archived = true)
-
-                        shouldThrow<ArchivedChannelException> {
-                            runBlocking { fixture.guard.requireNotArchived(CHANNEL_ID) }
-                        }
-                    }
-                }
-
-                context("활성 채널이면") {
-                    it("통과한다") {
-                        fixture.channel()
-
-                        shouldNotThrowAny { runBlocking { fixture.guard.requireNotArchived(CHANNEL_ID) } }
                     }
                 }
             }

@@ -4,7 +4,7 @@ import {DmParticipantModule} from '../dm/dm-participant.module.js';
 import {BlockModule} from '../block/block.module.js';
 import {ObjectStorageModule} from '../storage/object-storage.module.js';
 import {SearchModule} from '../search/search.module.js';
-import {RedisRateLimiter} from '../common/util/redis-rate-limiter.js';
+import {RedisRateLimiterModule} from '../common/util/redis-rate-limiter.module.js';
 import {ThrottleGuard} from '../common/guard/throttle.guard.js';
 import {MeetingNoteAttachmentController} from './meeting-note-attachment.controller.js';
 import {MeetingNoteAttachmentDownloadService} from './service/meeting-note-attachment-download.service.js';
@@ -171,6 +171,7 @@ import {ScheduledMessageController} from './scheduled/scheduled-message.controll
 		DmParticipantModule,
 		BlockModule,
 		ObjectStorageModule,
+		RedisRateLimiterModule,
 		SearchModule,
 	],
 	controllers: [
@@ -261,9 +262,8 @@ import {ScheduledMessageController} from './scheduled/scheduled-message.controll
 		SlowmodeService,
 		TagSpamService,
 		UnifiedSearchResolver,
-		RedisRateLimiter,
 		ThrottleGuard,
 	],
-	exports: [RedisRateLimiter, ChatMessageProducer],
+	exports: [ChatMessageProducer],
 })
 export class ChatModule {}

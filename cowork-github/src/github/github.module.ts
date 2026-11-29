@@ -1,6 +1,5 @@
 import {HttpModule} from '@nestjs/axios';
 import {Module as nestModule, type OnModuleDestroy} from '@nestjs/common';
-import {AppConfigService} from '../config/app-config.service.js';
 import {KafkaProducerModule} from '../kafka/kafka-producer.module.js';
 import {GithubAuthModule} from './auth/github-auth.module.js';
 import {GithubApiClient} from './client/github-api.client.js';
@@ -27,7 +26,6 @@ import {PullRequestModule} from './pull-request/pull-request.module.js';
 		InstallationModule,
 	],
 	providers: [
-		AppConfigService,
 		GithubApiClient,
 		LabelService,
 		IssueService,
