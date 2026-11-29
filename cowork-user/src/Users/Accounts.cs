@@ -631,13 +631,13 @@ public static partial class Accounts
             "SELECT account_id, datagsm_updated_at FROM tb_gsm_student_info WHERE account_id = @accountId FOR UPDATE",
             new { accountId }, transaction).FirstOrNullAsync();
         if (student is null) throw new InvalidOperationException("DataGSM account has no student row");
-        if (!StudentEventNewer(student.Value.UpdatedAt is { } at ? Iso8601.AsUtc(at) : null, command.OccurredAt)) return;
+        if (NextDatagsmUpdatedAt(student.Value.UpdatedAt, command.OccurredAt) is not { } updatedAt) return;
         await connection.ExecuteAsync("""
             UPDATE tb_gsm_student_info
-            SET sex = @Sex, student_role = @Role, major = @Major, student_number = @studentNumber, datagsm_updated_at = @OccurredAt
+            SET sex = @Sex, student_role = @Role, major = @Major, student_number = @studentNumber, datagsm_updated_at = @updatedAt
             WHERE account_id = @accountId
             """, new { accountId, command.Sex, command.Role, command.Major,
-            studentNumber = StudentNumber(command.Grade, command.ClassNumber, command.StudentNumberInClass), command.OccurredAt }, transaction);
+            studentNumber = StudentNumber(command.Grade, command.ClassNumber, command.StudentNumberInClass), updatedAt }, transaction);
     }
 
     static Task<(long Id, DateTime? LastCommandAt)?> FindIdentityAsync(
@@ -733,7 +733,7 @@ public static partial class Accounts
                 WHERE account_id = @accountId AND datagsm_student_id = @studentId FOR UPDATE
                 """, new { accountId, studentId }, transaction).FirstOrNullAsync();
             if (account is null) throw new InvalidOperationException("Student identity changed while locking its account");
-            if (!StudentEventNewer(account.Value.DatagsmUpdatedAt is { } current ? Iso8601.AsUtc(current) : null, occurredAt))
+            if (NextDatagsmUpdatedAt(account.Value.DatagsmUpdatedAt, occurredAt) is not { } updatedAt)
                 return StudentEventResult.Stale;
 
             string? Field(string key) => NullIfBlank(payload.GetString(key));
@@ -750,7 +750,7 @@ public static partial class Accounts
                     UPDATE tb_accounts a JOIN tb_gsm_student_info s ON s.account_id = a.id
                     SET a.name = @name, a.email = @email, s.sex = @sex, a.github = {GithubUnlessLinked}, s.student_role = @studentRole,
                         s.student_number = @studentNumber, s.major = @major, s.specialty = @specialty,
-                        s.datagsm_updated_at = @occurredAt, a.updated_at = UTC_TIMESTAMP(6)
+                        s.datagsm_updated_at = @updatedAt, a.updated_at = UTC_TIMESTAMP(6)
                     WHERE a.id = @id
                     """, new
                 {
@@ -762,7 +762,7 @@ public static partial class Accounts
                     studentNumber,
                     major = Field("major"),
                     specialty = Field("specialty"),
-                    occurredAt,
+                    updatedAt,
                     id = account.Value.Id,
                 }, transaction);
             }
@@ -778,7 +778,9 @@ public static partial class Accounts
         });
     }
 
-    internal static bool StudentEventNewer(DateTime? current, DateTime incoming) => current is null || incoming > current;
+    // Returns the datagsm_updated_at to store, or null when the stored student information is as new or newer.
+    internal static DateTime? NextDatagsmUpdatedAt(DateTime? stored, DateTime occurredAt) =>
+        stored is null || occurredAt > stored ? occurredAt : null;
 
     public static async Task<SearchResult> SearchUsersAsync(long requesterUserId, IReadOnlyDictionary<string, string> query)
     {
