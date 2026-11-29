@@ -92,8 +92,11 @@ class InviteTeamMembersServiceImplTest :
                         memberRepository.existsByTeamIdAndUserId(1L, 10L)
                     } returns true
                     every { memberRepository.findAllByTeamIdForUpdate(1L) } returns listOf(owner, existing)
+                    val saved = mutableListOf<TeamMember>()
                     every { memberRepository.saveAll<TeamMember>(any()) } answers {
-                        firstArg<Iterable<TeamMember>>().toList().onEach { it.joinedAt = LocalDateTime.now() }
+                        firstArg<Iterable<TeamMember>>().toList()
+                            .onEach { it.joinedAt = LocalDateTime.now() }
+                            .also(saved::addAll)
                     }
 
                     val result = service.execute(
@@ -103,7 +106,7 @@ class InviteTeamMembersServiceImplTest :
                     )
 
                     result.map { it.userId } shouldContainExactly listOf(30L, 40L)
-                    result.all { it.role == TeamRole.MEMBER.name } shouldBe true
+                    saved.all { it.role == TeamRole.MEMBER } shouldBe true
                 }
             }
         }
