@@ -84,7 +84,9 @@ export class ProjectEventConsumer implements OnModuleInit, OnModuleDestroy {
 				occurredAt,
 				sourceVersion,
 			});
-		if (!isApplied || (event.snapshot === true) || !this.io) {
+		// Replay로 다시 적용되는 과거 레코드는 소켓 이벤트를 만들지 않는다.
+		if (!isApplied || (event.snapshot === true) || !this.io
+			|| !this.projectionReadiness.isStreamLive(PROJECTION_STREAMS.project.name)) {
 			return;
 		}
 

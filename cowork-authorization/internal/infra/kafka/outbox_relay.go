@@ -3,6 +3,7 @@ package kafka
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"log"
 	"time"
@@ -177,6 +178,8 @@ func releaseOutboxLock(conn *sql.Conn) {
 	var released sql.NullInt64
 	if err := conn.QueryRowContext(ctx, "SELECT RELEASE_LOCK(?)", outboxLockName).Scan(&released); err != nil {
 		log.Printf("failed to release authorization outbox lock: %v", err)
+		// 해제에 실패한 세션이 잠금을 쥔 채 풀로 돌아가지 않도록 물리 연결을 버린다.
+		_ = conn.Raw(func(_ any) error { return driver.ErrBadConn })
 		return
 	}
 	if !released.Valid || released.Int64 != 1 {

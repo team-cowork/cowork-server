@@ -34,20 +34,21 @@ class ProjectionRecordProcessor(
                 snapshotId(record),
             )
         }
-        projectionCheckpointStore.advance(stream, record.partition(), record.offset() + 1)
+        projectionCheckpointStore.advance(stream, record.partition(), record.offset() + 1, topicId)
         return true
     }
 
     @Transactional
     fun applyRecord(stream: ProjectionStream, record: ConsumerRecord<String, String>, applyProjection: () -> Unit) {
         applyProjection()
-        projectionCheckpointStore.advance(stream, record.partition(), record.offset() + 1)
+        projectionCheckpointStore.advance(stream, record.partition(), record.offset() + 1, requireTopicId(stream))
     }
 
     @Transactional
     fun quarantineRecord(stream: ProjectionStream, record: ConsumerRecord<String, String>, reason: String) {
-        quarantineAndLatch(stream, record, reason, requireTopicId(stream))
-        projectionCheckpointStore.advance(stream, record.partition(), record.offset() + 1)
+        val topicId = requireTopicId(stream)
+        quarantineAndLatch(stream, record, reason, topicId)
+        projectionCheckpointStore.advance(stream, record.partition(), record.offset() + 1, topicId)
     }
 
     private fun quarantineAndLatch(
@@ -62,7 +63,7 @@ class ProjectionRecordProcessor(
 
     /** completion marker 계약 검증을 통과한 record에만 사용한다. */
     private fun snapshotId(record: ConsumerRecord<String, String>): String =
-        objectMapper.readTree(record.value()).path("snapshotId").asString()
+        UUID.fromString(objectMapper.readTree(record.value()).path("snapshotId").asString()).toString()
 
     private fun requireTopicId(stream: ProjectionStream): String =
         checkNotNull(projectionTopicGenerationRegistry.topicId(stream)) {

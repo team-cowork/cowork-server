@@ -33,12 +33,15 @@ export type PullRequestDetail = {
 export type GithubPullRequestListItem = {
 	number: number;
 	title: string;
+	body: Nullable<string>;
 	state: string;
 	draft: boolean;
 	merged_at: Nullable<string>;
 	html_url: string;
 	user: Nullable<{login: string}>;
 	labels: Array<{name: string}>;
+	head: PullRequestRef;
+	base: PullRequestRef;
 	created_at: string;
 	updated_at: string;
 };

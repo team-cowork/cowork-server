@@ -10,6 +10,7 @@ import {validate} from 'class-validator';
 import {withGithubRateLimitRetry} from '../../github-rate-limit.js';
 import {GithubClientError} from '../../github.errors.js';
 import {ProjectBoardApiService} from '../project-board-api.service.js';
+import {commitKafkaOffset} from '../../kafka/commit-kafka-offset.js';
 import {ProjectItemWriteCommandEnvelopeDto} from './dto/project-item-write-command-envelope.dto.js';
 import {
 	AddItemPayloadDto,
@@ -22,7 +23,12 @@ import {
 	SetFieldPayloadDto,
 	UpdateDraftPayloadDto,
 } from './dto/project-item-write-payload.dto.js';
-import {ProjectItemEditorService, type ProjectItemTarget, type ProjectItemWriteResult} from './project-item-editor.service.js';
+import {
+	ProjectDraftOperationConflictError,
+	ProjectItemEditorService,
+	type ProjectItemTarget,
+	type ProjectItemWriteResult,
+} from './project-item-editor.service.js';
 import {type ProjectItemWriteResultEvent} from './project-item-write-result.event.js';
 import {ProjectItemWriteResultProducer} from './project-item-write-result.producer.js';
 import {PROJECT_ITEM_WRITE_COMMAND_TOPIC, ProjectItemWriteCommandType} from './project-item-write-topics.js';
@@ -173,6 +179,15 @@ export class ProjectItemWriteCommandController {
 			);
 			await this.resultProducer.send(this.result(envelope, undefined, result));
 		} catch (error) {
+			if (error instanceof ProjectDraftOperationConflictError) {
+				// 이 operationId의 결과는 원래 명령에 속하므로, 결과 없이 건너뛰어 partition이 막히지 않게 한다.
+				this.logger.error('Project draft operation reused with a different payload, skipping message', {
+					operationId: envelope.operationId,
+					idempotencyKey: envelope.idempotencyKey,
+				});
+				return;
+			}
+
 			if (error instanceof GithubClientError) {
 				this.logger.warn('GitHub rejected project item write', {
 					operationId: envelope.operationId,
@@ -196,23 +211,12 @@ export class ProjectItemWriteCommandController {
 		}
 	}
 
-	private async commitOffset(context: KafkaContext): Promise<void> {
-		const message = context.getMessage();
-		await context.getConsumer().commitOffsets([
-			{
-				topic: context.getTopic(),
-				partition: context.getPartition(),
-				offset: (Number(message.offset) + 1).toString(),
-			},
-		]);
-	}
-
 	@eventPattern(PROJECT_ITEM_WRITE_COMMAND_TOPIC)
 	async handleCommand(
 		@messagePayload() data: unknown,
 		@messageContext() context: KafkaContext,
 	): Promise<void> {
 		await withGithubRateLimitRetry(context, async () => this.processMessage(data));
-		await this.commitOffset(context);
+		await commitKafkaOffset(context);
 	}
 }

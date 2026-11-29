@@ -7,6 +7,7 @@ import {
 } from '@nestjs/microservices';
 import {plainToInstance} from 'class-transformer';
 import {validate} from 'class-validator';
+import {commitKafkaOffset} from '../kafka/commit-kafka-offset.js';
 import {GithubBackfillService, type GithubSyncTarget} from './github-backfill.service.js';
 import {GithubSyncCommandDto} from './github-sync-command.dto.js';
 
@@ -50,17 +51,6 @@ export class GithubSyncCommandController {
 		}
 	}
 
-	private async commitOffset(context: KafkaContext): Promise<void> {
-		const message = context.getMessage();
-		await context.getConsumer().commitOffsets([
-			{
-				topic: context.getTopic(),
-				partition: context.getPartition(),
-				offset: (Number(message.offset) + 1).toString(),
-			},
-		]);
-	}
-
 	// 동기화는 수 분이 걸릴 수 있어 대기열에 넣기만 하고 바로 커밋한다. 핸들러에서 기다리면 같은
 	// consumer group의 다른 커맨드(머지·승인·이슈 쓰기)가 그동안 막힌다.
 	@eventPattern(GITHUB_SYNC_COMMAND_TOPIC)
@@ -75,6 +65,6 @@ export class GithubSyncCommandController {
 			void this.backfillService.enqueue(target);
 		}
 
-		await this.commitOffset(context);
+		await commitKafkaOffset(context);
 	}
 }

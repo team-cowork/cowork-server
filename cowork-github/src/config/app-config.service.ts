@@ -11,29 +11,17 @@ import {
 
 @injectable()
 export class AppConfigService {
+	// 값은 프로세스 수명 동안 바뀌지 않으므로 파일 읽기와 base64 디코딩을 한 번만 한다.
+	private cachedKafkaClientConfig?: KafkaConfig;
+	private cachedGithubPrivateKey?: string;
+
 	constructor(private readonly configService: ConfigService) {}
 
 	private getNumber(key: string, fallback: number): number {
 		return Number(this.configService.get(key) ?? fallback);
 	}
 
-	get port(): number {
-		return this.configService.getOrThrow<number>('PORT');
-	}
-
-	get kafkaBrokers(): string[] {
-		return this.configService
-			.getOrThrow<string>('KAFKA_BOOTSTRAP_SERVERS')
-			.split(',')
-			.map(broker => broker.trim())
-			.filter(Boolean);
-	}
-
-	get kafkaGroupId(): string {
-		return this.configService.getOrThrow<string>('KAFKA_GROUP_ID');
-	}
-
-	get kafkaClientConfig(): KafkaConfig {
+	private buildKafkaClientConfig(): KafkaConfig {
 		const protocol = this.configService.getOrThrow<string>('KAFKA_SECURITY_PROTOCOL').toUpperCase();
 		if (!['PLAINTEXT', 'SSL', 'SASL_SSL'].includes(protocol)) {
 			throw new Error('KAFKA_SECURITY_PROTOCOL must be PLAINTEXT, SSL or SASL_SSL');
@@ -73,6 +61,27 @@ export class AppConfigService {
 		return config;
 	}
 
+	get port(): number {
+		return this.configService.getOrThrow<number>('PORT');
+	}
+
+	get kafkaBrokers(): string[] {
+		return this.configService
+			.getOrThrow<string>('KAFKA_BOOTSTRAP_SERVERS')
+			.split(',')
+			.map(broker => broker.trim())
+			.filter(Boolean);
+	}
+
+	get kafkaGroupId(): string {
+		return this.configService.getOrThrow<string>('KAFKA_GROUP_ID');
+	}
+
+	get kafkaClientConfig(): KafkaConfig {
+		this.cachedKafkaClientConfig ??= this.buildKafkaClientConfig();
+		return this.cachedKafkaClientConfig;
+	}
+
 	get githubAppId(): string {
 		return this.configService.getOrThrow<string>('GITHUB_APP_ID');
 	}
@@ -86,9 +95,11 @@ export class AppConfigService {
 	}
 
 	get githubPrivateKey(): string {
-		const base64Key =
-			this.configService.getOrThrow<string>('GITHUB_PRIVATE_KEY');
-		return Buffer.from(base64Key, 'base64').toString('utf8');
+		this.cachedGithubPrivateKey ??= Buffer.from(
+			this.configService.getOrThrow<string>('GITHUB_PRIVATE_KEY'),
+			'base64',
+		).toString('utf8');
+		return this.cachedGithubPrivateKey;
 	}
 
 	get redisHost(): string {

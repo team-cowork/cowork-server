@@ -46,6 +46,13 @@ describe('GithubSetupController', () => {
 		expect(authService.getInstallationAccountLogin).not.toHaveBeenCalled();
 	});
 
+	it.each(['0', '-1'])('installation_id가 %s이면 에러 안내 페이지를 반환한다', async installationId => {
+		const result = await controller.handle(installationId, 'install');
+
+		expect(result).toContain('설치 정보를 확인할 수 없습니다');
+		expect(authService.getInstallationAccountLogin).not.toHaveBeenCalled();
+	});
+
 	it('setup_action이 delete면 해제 안내 페이지를 반환하고 이벤트를 발행하지 않는다', async () => {
 		const result = await controller.handle('42', 'delete');
 

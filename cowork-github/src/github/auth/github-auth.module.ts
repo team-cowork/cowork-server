@@ -8,7 +8,6 @@ import {GithubAuthService} from './github-auth.service.js';
 @nestModule({
 	imports: [HttpModule],
 	providers: [
-		AppConfigService,
 		{
 			provide: REDIS_CLIENT,
 			useFactory: (config: AppConfigService) =>
