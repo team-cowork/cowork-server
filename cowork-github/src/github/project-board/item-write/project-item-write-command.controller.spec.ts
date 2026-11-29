@@ -1,7 +1,7 @@
 import type {KafkaContext} from '@nestjs/microservices';
 import {GithubClientError} from '../../github.errors.js';
 import type {ProjectBoardApiService} from '../project-board-api.service.js';
-import type {ProjectItemEditorService} from './project-item-editor.service.js';
+import {ProjectDraftOperationConflictError, type ProjectItemEditorService} from './project-item-editor.service.js';
 import {ProjectItemWriteCommandController} from './project-item-write-command.controller.js';
 import type {ProjectItemWriteResultProducer} from './project-item-write-result.producer.js';
 
@@ -95,6 +95,22 @@ describe('ProjectItemWriteCommandController', () => {
 		await expect(controller.handleCommand(envelope('REORDER_ITEM', {afterItemId: 'PVTI_2'}), context)).rejects.toThrow('GitHub 502');
 		expect(commitOffsets).not.toHaveBeenCalled();
 		expect(resultProducer.send).not.toHaveBeenCalled();
+	});
+
+	it('draft operationId가 다른 payload로 재사용되면 결과 없이 커밋하고 건너뛴다', async () => {
+		const editor = {createDraft: jest.fn().mockRejectedValue(new ProjectDraftOperationConflictError())};
+		controller = new ProjectItemWriteCommandController(
+			api as unknown as ProjectBoardApiService,
+			resultProducer as unknown as ProjectItemWriteResultProducer,
+			editor as unknown as ProjectItemEditorService,
+		);
+		const {itemId: _itemId, ...draft} = envelope('CREATE_DRAFT', {title: 'Title', body: 'Body'});
+
+		await controller.handleCommand(draft, context);
+
+		expect(editor.createDraft).toHaveBeenCalled();
+		expect(resultProducer.send).not.toHaveBeenCalled();
+		expect(commitOffsets).toHaveBeenCalledWith([{topic: 'github.project-item-write.command.v1', partition: 0, offset: '5'}]);
 	});
 
 	it('payload가 잘못되면 INVALID_PAYLOAD 실패를 발행한다', async () => {
