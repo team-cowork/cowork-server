@@ -1,6 +1,6 @@
 package com.cowork.applet.global.projection
 
-import java.util.{List as JavaList, Map as JavaMap}
+import java.util.{LinkedHashMap as JavaLinkedHashMap, List as JavaList, Map as JavaMap}
 import org.apache.kafka.clients.consumer.{ConsumerRecord, ConsumerRecords}
 import org.apache.kafka.common.TopicPartition
 
@@ -13,17 +13,13 @@ class KafkaProjectionStreamTest extends munit.FunSuite:
   private def record(partition: TopicPartition, offset: Long) =
     ConsumerRecord[String, String](partition.topic(), partition.partition(), offset, "key", "value")
 
-  private val records = ConsumerRecords[String, String](
-    JavaMap.of(
-      first,
-      JavaList.of(record(first, 10), record(first, 11)),
-      second,
-      JavaList.of(record(second, 20), record(second, 21)),
-      third,
-      JavaList.of(record(third, 30))
-    ),
-    JavaMap.of()
-  )
+  // Map.of는 순회 순서가 정해지지 않으므로 partition 처리 순서를 LinkedHashMap으로 고정한다.
+  private val batch = JavaLinkedHashMap[TopicPartition, JavaList[ConsumerRecord[String, String]]]()
+  batch.put(first, JavaList.of(record(first, 10), record(first, 11)))
+  batch.put(second, JavaList.of(record(second, 20), record(second, 21)))
+  batch.put(third, JavaList.of(record(third, 30)))
+
+  private val records = ConsumerRecords[String, String](batch, JavaMap.of())
 
   test("applyBatch / 모든 레코드 성공 / 실패를 반환하지 않는다") {
     // When
