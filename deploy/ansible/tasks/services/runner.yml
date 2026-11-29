@@ -5,7 +5,7 @@
     platform_binary: tofu
 - name: Install runner host dependencies
   ansible.builtin.apt:
-    name: [git, gh, jq, zlib1g]
+    name: [acl, git, gh, jq, zlib1g]
     state: present
 - name: Create the dedicated deployment runner account
   ansible.builtin.user:
@@ -56,14 +56,36 @@
   when: item.stat.exists
   no_log: true
 - name: Install the VM identities for independent certificate renewal
-  ansible.builtin.copy:
-    src: "{{ platform_state_dir }}/deploy-ssh/"
-    dest: /var/lib/cowork/platform-state/deploy-ssh/
-    owner: cowork-runner
-    group: cowork-runner
-    mode: '0600'
-    directory_mode: '0700'
-  no_log: true
+  # Production CD has already published the keys directly on this runner.
+  when: lookup('ansible.builtin.env', 'GITHUB_ACTIONS') != 'true'
+  become_user: cowork-runner
+  block:
+    - name: Stage certificate renewal identities on the runner state filesystem
+      ansible.builtin.tempfile:
+        path: /var/lib/cowork/platform-state
+        state: directory
+        prefix: .deploy-ssh-
+      register: platform_ssh_staging
+    - name: Copy only the current inventory's private keys
+      ansible.builtin.copy:
+        src: "{{ platform_state_dir }}/deploy-ssh/{{ item }}"
+        dest: "{{ platform_ssh_staging.path }}/{{ item }}"
+        mode: '0600'
+      loop: "{{ platform_active_hosts }}"
+      no_log: true
+    - name: Validate and publish the certificate renewal keys together
+      ansible.builtin.script:
+        cmd: "{{ (platform_repository ~ '/deploy/production/ssh_keys.py') | quote }} --publish-staged {{ platform_ssh_staging.path | quote }}"
+        executable: "{{ ansible_python_interpreter }}"
+      environment:
+        COWORK_PLATFORM_STATE_DIR: /var/lib/cowork/platform-state
+  always:
+    - name: Remove the previous or incomplete certificate renewal keys
+      become_user: root
+      ansible.builtin.file:
+        path: "{{ platform_ssh_staging.path }}"
+        state: absent
+      when: platform_ssh_staging.path is defined
 - name: Install the verified SSH host keys on the runner
   ansible.builtin.copy:
     src: "{{ inventory_dir }}/known_hosts"
