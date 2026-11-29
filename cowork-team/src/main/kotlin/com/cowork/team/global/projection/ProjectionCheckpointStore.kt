@@ -95,7 +95,7 @@ class ProjectionCheckpointStore(
             topicId,
         )
         check(updated == 1) {
-            "Kafka projection checkpoint가 초기화되지 않았습니다: " +
+            "Kafka projection checkpoint가 초기화되지 않았거나 topic generation이 일치하지 않습니다: " +
                 "${stream.consumerGroup}/${stream.topic}/$partition"
         }
     }
@@ -212,7 +212,7 @@ class ProjectionCheckpointStore(
             topicId,
         )
         check(updated == 1) {
-            "Kafka projection checkpoint가 초기화되지 않았습니다: " +
+            "Kafka projection checkpoint가 초기화되지 않았거나 topic generation이 일치하지 않습니다: " +
                 "${stream.consumerGroup}/${stream.topic}/${record.partition()}"
         }
     }
