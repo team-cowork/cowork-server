@@ -107,6 +107,35 @@ describe('PullRequestApiClient', () => {
 		);
 	});
 
+	it('PR 변경 파일이 100개 배수이면 빈 페이지를 받을 때까지 조회한다', async () => {
+		const page = (offset: number) => Array.from({length: 100}, (_, i) => ({filename: `f${offset + i}`}));
+		httpService.get
+			.mockReturnValueOnce(of({data: page(0)}))
+			.mockReturnValueOnce(of({data: page(100)}))
+			.mockReturnValueOnce(of({data: []}));
+
+		const result = await client.listPullRequestFiles('my-org', 'my-repo', 1);
+
+		expect(result).toHaveLength(200);
+		expect(httpService.get).toHaveBeenCalledTimes(3);
+	});
+
+	it('PR 변경 파일 조회 중 다음 페이지가 실패하면 GithubClientError로 거부한다', async () => {
+		const axiosError = new AxiosError('Not Found');
+		axiosError.response = {
+			data: {message: 'Not Found'},
+			status: 404,
+		} as unknown as AxiosResponse;
+		httpService.get
+			.mockReturnValueOnce(of({data: Array.from({length: 100}, (_, i) => ({filename: `f${i}`}))}))
+			.mockReturnValueOnce(throwError(() => axiosError));
+
+		const promise = client.listPullRequestFiles('my-org', 'my-repo', 1);
+
+		await expect(promise).rejects.toBeInstanceOf(GithubClientError);
+		await expect(promise).rejects.toMatchObject({statusCode: 404});
+	});
+
 	it('머지 시 merge_method를 squash로 호출한다', async () => {
 		httpService.put.mockReturnValue(of({data: {}}));
 
