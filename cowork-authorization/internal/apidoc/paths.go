@@ -24,7 +24,7 @@ func paths() *openapi3.Paths {
 	}})
 	paths.Set("/auth/authorize", &openapi3.PathItem{Post: &openapi3.Operation{
 		Summary:     "로그인 시작",
-		Description: "등록된 콜백 URL로 로그인 시도를 생성합니다. 로그인은 항상 GitHub로 시작합니다. provider는 생략하거나 GITHUB로 보냅니다. DATAGSM을 보내거나 GitHub가 설정되지 않은 환경에서는 400을 반환합니다. 반환된 authorization_url로 이동하고 쿠키를 유지한 채 /auth/callback에 GitHub 콜백을 전달합니다. 콜백이 202를 반환하면 그 응답의 authorization_url로 이동해 DataGSM 인증을 마치고, 202 응답의 쿠키를 유지한 채 DataGSM 콜백을 /auth/callback에 다시 전달합니다. 시도는 10분 뒤 만료됩니다.",
+		Description: "등록된 콜백 URL로 로그인 시도를 생성합니다. provider를 생략하면 GitHub로 시작합니다. GitHub가 설정되지 않은 환경에서 provider를 생략하면 400을 반환합니다. DATAGSM은 DataGSM이 이미 연결된 계정의 로그인에만 사용할 수 있습니다. 반환된 authorization_url로 이동하고 쿠키를 유지한 채 /auth/callback에 GitHub 콜백을 전달합니다. 콜백이 202를 반환하면 그 응답의 authorization_url로 이동해 DataGSM 인증을 마치고, 202 응답의 쿠키를 유지한 채 DataGSM 콜백을 /auth/callback에 다시 전달합니다. 시도는 10분 뒤 만료됩니다.",
 		Tags:        []string{"auth"},
 		RequestBody: &openapi3.RequestBodyRef{Value: &openapi3.RequestBody{
 			Description: "등록된 콜백 URL",
@@ -83,7 +83,7 @@ func paths() *openapi3.Paths {
 	}})
 	paths.Set("/auth/callback", &openapi3.PathItem{Post: &openapi3.Operation{
 		Summary:     "인가 코드로 토큰 발급",
-		Description: "각 단계에서 받은 쿠키와 공급자의 콜백을 한 번씩 전달합니다. DataGSM 인증만으로는 토큰을 발급하지 않습니다. GitHub가 확인한 gsm.hs.kr 이메일이 있고 DataGSM이 연결되지 않았으면 202 응답의 authorization_url로 이동한 뒤 DataGSM 콜백을 이 경로로 전달합니다. 두 인증을 같은 계정에 연결하면 토큰을 발급합니다. 두 로그인 수단이 서로 다른 계정에 연결되어 있으면 409를 반환합니다.",
+		Description: "각 단계에서 받은 쿠키와 공급자의 콜백을 한 번씩 전달합니다. DataGSM 단독 로그인은 DataGSM이 연결된 계정에만 토큰을 발급하고, 연결된 계정이 없으면 409를 반환합니다. GitHub가 확인한 gsm.hs.kr 이메일이 있고 DataGSM이 연결되지 않았으면 202 응답의 authorization_url로 이동한 뒤 DataGSM 콜백을 이 경로로 전달합니다. 두 인증을 같은 계정에 연결하면 토큰을 발급합니다. 두 로그인 수단이 서로 다른 계정에 연결되어 있으면 409를 반환합니다.",
 		Tags:        []string{"auth"},
 		RequestBody: &openapi3.RequestBodyRef{Value: &openapi3.RequestBody{
 			Description: "공급자 콜백",

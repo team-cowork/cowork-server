@@ -47,8 +47,8 @@ func schemas() openapi3.Schemas {
 		"internal_handler.LoginCallbackRequest": &openapi3.SchemaRef{Value: callbackSchema().WithProperty("datagsm_redirect_uri", &openapi3.Schema{Type: &openapi3.Types{"string"}, Format: "uri", Description: "GitHub와 DataGSM에 등록한 콜백 URL이 다르면 GitHub 콜백에 DataGSM용 URL을 함께 보냅니다. 생략하면 처음 사용한 URL을 재사용합니다."})},
 		"internal_handler.LoginStartRequest": &openapi3.SchemaRef{Value: &openapi3.Schema{Properties: openapi3.Schemas{
 			"redirect_uri": &openapi3.SchemaRef{Value: &openapi3.Schema{Type: &openapi3.Types{"string"}}},
-			"provider": &openapi3.SchemaRef{Value: &openapi3.Schema{Type: &openapi3.Types{"string"}, Enum: []any{"GITHUB"},
-				Description: "생략하면 GitHub로 시작합니다. DataGSM으로는 로그인을 시작할 수 없습니다."}},
+			"provider": &openapi3.SchemaRef{Value: &openapi3.Schema{Type: &openapi3.Types{"string"}, Enum: []any{"DATAGSM", "GITHUB"},
+				Description: "생략하면 GitHub로 시작합니다. DATAGSM은 DataGSM이 이미 연결된 계정만 사용할 수 있습니다."}},
 		},
 			Required: []string{"redirect_uri"},
 			Type:     &openapi3.Types{"object"}}},
