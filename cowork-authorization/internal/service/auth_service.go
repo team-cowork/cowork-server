@@ -87,6 +87,8 @@ func (s *AuthService) BeginLogin(ctx context.Context, provider, redirectURI stri
 	case s.github != nil && (provider == "" || provider == ProviderGitHub):
 		return s.github.Begin(ctx, redirectURI, 0)
 	case provider == ProviderDataGSM:
+		// TODO: Remove standalone DataGSM login, with its SIGN_IN path in CompleteLogin, after every account that has
+		// DataGSM linked also has GitHub linked. Until then, accounts created before GitHub login sign in with DataGSM only.
 		return s.login.Begin(ctx, redirectURI, 0)
 	}
 	return "", "", loginFailure("provider", ErrInvalidLoginRequest)
@@ -152,6 +154,8 @@ func (s *AuthService) CompleteLogin(ctx context.Context, session string, callbac
 	}
 	// Standalone DataGSM uses SIGN_IN, which the user service accepts only for an existing DataGSM binding,
 	// so accounts created before GitHub login keep access without allowing a DataGSM-only sign-up.
+	// TODO: Remove the SIGN_IN path with standalone DataGSM login in BeginLogin, after every account that has DataGSM
+	// linked also has GitHub linked.
 	commandType := domain.UserIdentityCommandSignIn
 	switch {
 	case attempt.Provider == providerSchoolLogin && attempt.GitHubIdentity != nil:
