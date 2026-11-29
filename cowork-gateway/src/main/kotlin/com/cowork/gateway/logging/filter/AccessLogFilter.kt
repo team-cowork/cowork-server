@@ -2,6 +2,7 @@ package com.cowork.gateway.logging.filter
 
 import com.cowork.gateway.logging.config.SdkLoggingProperties
 import net.logstash.logback.argument.StructuredArguments.entries
+import org.slf4j.MDC
 import org.springframework.cloud.gateway.filter.GatewayFilterChain
 import org.springframework.cloud.gateway.filter.GlobalFilter
 import org.springframework.core.Ordered
@@ -33,22 +34,35 @@ class AccessLogFilter(private val sdkLoggingProperties: SdkLoggingProperties) :
 
             val status = exchange.response.statusCode?.value() ?: 0
             val duration = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)
-            logger().info(
-                "{}",
-                entries(
-                    mapOf(
-                        "method" to request.method.name(),
-                        "path" to path,
-                        "status" to status,
-                        "duration" to duration,
+            // AuthHeaderMutatingFilter가 바꾼 요청 헤더를 읽고, 다른 요청이 쓰는 스레드에 값이 남지 않게 바로 지운다.
+            request.headers.getFirst("X-User-Id")?.let { MDC.put(MDC_USER_ID, it) }
+            request.headers.getFirst("X-Team-Id")?.let { MDC.put(MDC_TEAM_ID, it) }
+            try {
+                logger().info(
+                    "{}",
+                    entries(
+                        mapOf(
+                            "method" to request.method.name(),
+                            "path" to path,
+                            "status" to status,
+                            "duration" to duration,
+                        ),
                     ),
-                ),
-            )
+                )
+            } finally {
+                MDC.remove(MDC_USER_ID)
+                MDC.remove(MDC_TEAM_ID)
+            }
         }
     }
 
     private fun isExcludedLogEndpoint(path: String): Boolean {
         val normalizedPath = path.removeSuffix("/")
         return sdkLoggingProperties.notLoggingUrls.any { pathMatcher.match(it, normalizedPath) }
+    }
+
+    companion object {
+        private const val MDC_USER_ID = "userId"
+        private const val MDC_TEAM_ID = "teamId"
     }
 }

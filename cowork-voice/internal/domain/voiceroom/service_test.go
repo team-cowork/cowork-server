@@ -346,6 +346,8 @@ type stubRepository struct {
 	markParticipantLeftCalls    int
 	endSessionCalls             int
 	endSessionErr               error
+	endSessionCtxErr            error
+	endSessionHasDeadline       bool
 }
 
 func (s *stubRepository) FindActiveSession(_ context.Context, _ int64) (*Session, error) {
@@ -361,8 +363,10 @@ func (s *stubRepository) GetSession(_ context.Context, _ string) (*Session, erro
 	return s.getSessionResult, s.getSessionErr
 }
 
-func (s *stubRepository) EndSession(_ context.Context, _ string, _ time.Time) (bool, error) {
+func (s *stubRepository) EndSession(ctx context.Context, _ string, _ time.Time) (bool, error) {
 	s.endSessionCalls++
+	s.endSessionCtxErr = ctx.Err()
+	_, s.endSessionHasDeadline = ctx.Deadline()
 	return s.endSessionErr == nil, s.endSessionErr
 }
 
@@ -396,5 +400,36 @@ func TestJoinLimitsPublishingToRolePermissions(t *testing.T) {
 		if lk.tokenSpeak != access.Speak || lk.tokenScreenShare != access.ScreenShare {
 			t.Fatalf("unexpected publish permission: %+v", lk)
 		}
+	}
+}
+
+func TestJoinCompensatesWithLiveContextWhenRequestContextIsCanceled(t *testing.T) {
+	for name, livekit := range map[string]*stubLiveKitRoom{
+		"room creation failure":  {createErr: errors.New("livekit down")},
+		"token issuance failure": {tokenErr: errors.New("token failed")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo := &stubRepository{
+				createSessionResult:  &Session{SessionID: "session-1", RoomName: "voice-123-session-1"},
+				createSessionCreated: true,
+			}
+			svc := NewService(repo, &stubConnectPermissionChecker{teamID: 456}, livekit, "wss://livekit.example")
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+
+			if _, err := svc.Join(ctx, 123, 42); err == nil {
+				t.Fatal("Join() error = nil, want error")
+			}
+
+			if repo.endSessionCalls != 1 {
+				t.Fatalf("EndSession() calls = %d, want 1", repo.endSessionCalls)
+			}
+			if repo.endSessionCtxErr != nil {
+				t.Fatalf("EndSession() ctx err = %v, want nil", repo.endSessionCtxErr)
+			}
+			if !repo.endSessionHasDeadline {
+				t.Fatal("EndSession() ctx has no deadline")
+			}
+		})
 	}
 }

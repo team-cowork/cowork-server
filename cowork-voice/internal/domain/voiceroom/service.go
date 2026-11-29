@@ -21,6 +21,16 @@ func NewService(repo Repository, permissions ConnectPermissionChecker, livekit L
 	return &Service{repo: repo, permissions: permissions, livekit: livekit, livekitWsURL: livekitWsURL}
 }
 
+// compensateFailedJoin은 세션 생성 이후 단계가 실패했을 때 고아 상태로 남는 활성 세션을 종료한다.
+// ctx는 클라이언트 취소·타임아웃으로 이미 취소됐을 수 있으므로 취소되지 않는 별도 컨텍스트로 실행한다.
+func (s *Service) compensateFailedJoin(ctx context.Context, voiceSession *Session) {
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if _, endErr := s.repo.EndSession(cleanupCtx, voiceSession.SessionID, time.Now().UTC()); endErr != nil {
+		slog.Error("failed to end session", "err", endErr, "session_id", voiceSession.SessionID)
+	}
+}
+
 func (s *Service) Join(ctx context.Context, channelID, userID int64) (*JoinResponse, error) {
 	access, err := s.permissions.RequireConnect(ctx, channelID, userID)
 	if err != nil {
@@ -51,9 +61,7 @@ func (s *Service) Join(ctx context.Context, channelID, userID int64) (*JoinRespo
 
 	if err := s.livekit.CreateRoomIfNotExists(ctx, voiceSession.RoomName, uint32(access.MaxParticipants)); err != nil {
 		if sessionCreatedByUs {
-			if _, err := s.repo.EndSession(ctx, voiceSession.SessionID, time.Now().UTC()); err != nil {
-				slog.Error("failed to end session", "err", err, "session_id", voiceSession.SessionID)
-			}
+			s.compensateFailedJoin(ctx, voiceSession)
 		}
 		return nil, err
 	}
@@ -61,9 +69,7 @@ func (s *Service) Join(ctx context.Context, channelID, userID int64) (*JoinRespo
 	token, err := s.livekit.GenerateToken(userID, voiceSession.RoomName, access.Speak, access.ScreenShare)
 	if err != nil {
 		if sessionCreatedByUs {
-			if _, endErr := s.repo.EndSession(context.WithoutCancel(ctx), voiceSession.SessionID, time.Now().UTC()); endErr != nil {
-				slog.Error("failed to end session after token issuance failure", "err", endErr, "session_id", voiceSession.SessionID)
-			}
+			s.compensateFailedJoin(ctx, voiceSession)
 		}
 		return nil, err
 	}
