@@ -403,7 +403,8 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
 
 		const {userId} = client.data;
 		const room = `team:${payload.teamId}`;
-		// HandleJoin과 같은 이유로 권한 확인보다 먼저 가입한다. 팀 room 전달도 전송 시점에 다시 인가한다.
+		// 팀 room 전달은 전송 시점에 다시 인가하므로 먼저 가입한 뒤 한 번만 확인한다.
+		// 확인 도중 처리된 회수 이벤트도 이미 가입한 이 소켓을 해제 대상으로 삼을 수 있다.
 		this.joinRoom(client, room);
 		const isMember = await this.chatService.isTeamMember(payload.teamId, userId).catch((error: unknown) => {
 			this.leaveRoom(client, room);

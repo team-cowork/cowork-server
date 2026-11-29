@@ -245,7 +245,7 @@ export class ChatController {
 	/**
      메시지 내용을 수정한다. 내용이 동일하면 DB 업데이트 없이 현재 값을 반환한다.
      수정 성공 시 `chat:{channelId}` 룸에 `message:edited` 이벤트를 브로드캐스트한다.
-     ADMIN은 타인 메시지도 수정할 수 있다.
+     본인 메시지만 수정할 수 있다. 관리자 권한으로도 타인 메시지는 수정할 수 없다.
      */
 	@httpPatch('messages/:messageId')
 	@apiOperation({summary: '메시지 수정'})
@@ -266,10 +266,10 @@ export class ChatController {
 	}
 
 	/**
-     파일이 포함된 메시지와 오브젝트 스토리지 오브젝트를 함께 삭제한다.
-     오브젝트 스토리지 삭제 실패는 경고 로그만 남기고 메시지 삭제는 계속 진행한다.
-     삭제 성공 시 `chat:{channelId}` 룸에 `message:deleted` 이벤트를 브로드캐스트한다.
-     ADMIN은 타인 파일도 삭제할 수 있다.
+     파일이 포함된 메시지를 삭제한다. 첨부 삭제 의도를 먼저 기록하고, 오브젝트 스토리지 오브젝트는
+     `AttachmentCleanupPoller`가 메시지 삭제를 확인한 뒤 지운다.
+     이 요청이 삭제를 완결하면 `chat:{channelId}` 룸에 `message:deleted` 이벤트를 브로드캐스트한다.
+     타인 파일은 `message_manage` 권한이 있어야 삭제할 수 있다.
      */
 	@httpDelete('files/:fileId')
 	@apiOperation({summary: '첨부파일 삭제', description: '파일이 포함된 메시지 전체를 삭제합니다.'})
@@ -287,9 +287,9 @@ export class ChatController {
 	}
 
 	/**
-     메시지를 삭제한다.
-     삭제 성공 시 `chat:{channelId}` 룸에 `message:deleted` 이벤트를 브로드캐스트한다.
-     ADMIN은 타인 메시지도 삭제할 수 있다.
+     메시지를 삭제한다. 첨부 오브젝트는 `AttachmentCleanupPoller`가 메시지 삭제를 확인한 뒤 지운다.
+     이 요청이 삭제를 완결하면 `chat:{channelId}` 룸에 `message:deleted` 이벤트를 브로드캐스트한다.
+     타인 메시지는 `message_manage` 권한이 있어야 삭제할 수 있다.
      */
 	@httpDelete('messages/:messageId')
 	@apiOperation({summary: '메시지 삭제'})
@@ -311,7 +311,7 @@ export class ChatController {
 	/**
      메시지를 고정한다. 이미 고정된 메시지이면 400을 반환한다.
      고정 성공 시 `chat:{channelId}` 룸에 `message:pinned` 이벤트를 브로드캐스트한다.
-     ADMIN은 타인 메시지도 고정할 수 있다.
+     작성자와 관계없이 `message_pin` 권한이 있어야 고정할 수 있다.
      */
 	@httpPost('pins/:messageId')
 	@httpCode(HttpStatus.OK)
@@ -334,7 +334,7 @@ export class ChatController {
 	/**
      메시지 고정을 해제한다. 고정되지 않은 메시지이면 400을 반환한다.
      해제 성공 시 `chat:{channelId}` 룸에 `message:unpinned` 이벤트를 브로드캐스트한다.
-     ADMIN은 타인 메시지도 고정 해제할 수 있다.
+     작성자와 관계없이 `message_pin` 권한이 있어야 고정 해제할 수 있다.
      */
 	@httpDelete('pins/:messageId')
 	@httpCode(HttpStatus.NO_CONTENT)

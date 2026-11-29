@@ -8,8 +8,8 @@ const val CHAT_GITHUB_ISSUE_RESULT_TOPIC = "project.chat-github-issue.result"
 /**
  * cowork-chat 슬래시 커맨드로 시작한 GitHub 이슈 생성 요청.
  *
- * cowork-chat이 발행하고 cowork-project가 소비한다. project는 프로젝트 수정 권한
- * (프로젝트 OWNER·EDITOR 또는 팀 OWNER·ADMIN)과 프로젝트-채널 팀 경계를 검증한 뒤,
+ * cowork-chat이 발행하고 cowork-project가 소비한다. project는 `ProjectAccessGuard.requireProjectModifier`의
+ * 정책 기반 프로젝트 수정 권한과 프로젝트-채널 팀 경계를 검증한 뒤,
  * 통과하면 `github.issue.create`로 실제 이슈 생성 커맨드를 발행한다.
  * 검증 결과는 [ChatGithubIssueCreateResult]로 역방향 토픽에 응답된다.
  */

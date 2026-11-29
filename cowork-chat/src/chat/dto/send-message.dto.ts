@@ -27,7 +27,7 @@ export class AttachmentDto {
 }
 
 export class SendMessageDto {
-	@apiProperty({description: '메시지 내용 (최대 25000자). 멘션은 `<@userId>` 형식으로 포함 가능 (예: `<@123>`)', maxLength: 25_000, minLength: 1})
+	@apiProperty({description: '메시지 내용 (최대 25000자). 멘션은 `<@userId>` 형식으로 포함 가능 (예: `<@123>`)', maxLength: 25_000})
 	@isString() @maxLength(25_000) content!: string;
 
 	@apiPropertyOptional({enum: ['TEXT', 'FILE'], default: 'TEXT'})
