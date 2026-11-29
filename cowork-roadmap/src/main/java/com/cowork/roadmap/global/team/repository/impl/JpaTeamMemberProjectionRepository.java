@@ -73,7 +73,8 @@ public class JpaTeamMemberProjectionRepository implements TeamMemberProjectionRe
                 .setParameter("teamName", event.teamName())
                 .setParameter("active", active)
                 .setParameter("occurredAt", LocalDateTime.ofInstant(event.occurredAt(), ZoneOffset.UTC))
-                .setParameter("authorizationVersion", LocalDateTime.ofInstant(event.authorizationVersion(), ZoneOffset.UTC))
+                .setParameter("authorizationVersion",
+                        LocalDateTime.ofInstant(event.authorizationVersion(), ZoneOffset.UTC))
                 .executeUpdate();
     }
 }
