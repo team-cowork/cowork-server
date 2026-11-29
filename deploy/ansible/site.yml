@@ -12,6 +12,11 @@
   gather_facts: true
   serial: 4
   any_errors_fatal: true
+  handlers:
+    - name: Reload SSH
+      ansible.builtin.systemd_service:
+        name: ssh
+        state: reloaded
   tasks:
     - ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/host/base.yml"
 
@@ -54,6 +59,20 @@
   hosts: deployment_runner
   become: true
   gather_facts: true
+  any_errors_fatal: true
   tasks:
     - ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/services/runner.yml"
     - ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/certificates/certificate-renewal.yml"
+
+- name: Retire the shared deployment key after certificate renewal has switched identities
+  hosts: control_plane:nomad_clients:vault_hosts
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Remove only the previous deployment public key
+      ansible.posix.authorized_key:
+        user: "{{ ansible_user }}"
+        key: "{{ lookup('ansible.builtin.file', item) }}"
+        state: absent
+      loop: "{{ query('ansible.builtin.fileglob', platform_state_dir ~ '/deploy_ed25519.pub') }}"
+      when: hostvars[groups['deployment_runner'] | first].platform_certificate_install_complete | default(false)

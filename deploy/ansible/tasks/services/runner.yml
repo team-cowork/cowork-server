@@ -36,8 +36,6 @@
   ansible.builtin.stat:
     path: "{{ platform_state_dir }}/{{ item }}"
   loop:
-    - deploy_ed25519
-    - deploy_ed25519.pub
     - consul-bootstrap.token
     - nomad-bootstrap.token
     - consul-gossip.key
@@ -57,13 +55,14 @@
   loop: "{{ platform_runner_recovery_files.results }}"
   when: item.stat.exists
   no_log: true
-- name: Install the deployment SSH key on the runner
+- name: Install the VM identities for independent certificate renewal
   ansible.builtin.copy:
-    src: "{{ platform_state_dir }}/deploy_ed25519"
-    dest: /home/cowork-runner/.ssh/id_ed25519
+    src: "{{ platform_state_dir }}/deploy-ssh/"
+    dest: /var/lib/cowork/platform-state/deploy-ssh/
     owner: cowork-runner
     group: cowork-runner
     mode: '0600'
+    directory_mode: '0700'
   no_log: true
 - name: Install the verified SSH host keys on the runner
   ansible.builtin.copy:

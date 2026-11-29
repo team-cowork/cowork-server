@@ -11,7 +11,8 @@ vault_recovery_file: "{{ lookup('ansible.builtin.env', 'COWORK_VAULT_BOOTSTRAP_F
 platform_agent_hosts: "{{ groups['control_plane'] + groups['nomad_clients'] }}"
 platform_active_hosts: "{{ platform_agent_hosts + groups['vault_hosts'] }}"
 platform_agent_ips: "{{ platform_agent_hosts | map('extract', hostvars, 'private_ip') | list }}"
-ansible_ssh_common_args: "-o UserKnownHostsFile={{ inventory_dir }}/known_hosts -o StrictHostKeyChecking=yes"
+ansible_ssh_private_key_file: "{{ platform_state_dir }}/deploy-ssh/{{ inventory_hostname }}"
+ansible_ssh_common_args: "-o IdentitiesOnly=yes -o UserKnownHostsFile={{ inventory_dir }}/known_hosts -o StrictHostKeyChecking=yes"
 platform_data_volumes:
   authorization: [{name: authorization-mysql, uid: 999}]
   user: [{name: user-mysql, uid: 999}, {name: user-seaweedfs, uid: 10001}]

@@ -45,13 +45,6 @@
     mode: '0600'
     force: false
   no_log: true
-- name: Generate the deployment SSH identity
-  community.crypto.openssh_keypair:
-    path: "{{ platform_state_dir }}/deploy_ed25519"
-    type: ed25519
-    comment: cowork-deployment-runner
-    mode: '0600'
-  no_log: true
 - name: Create the private platform CA key
   community.crypto.openssl_privatekey:
     path: "{{ platform_state_dir }}/pki/ca.key"
