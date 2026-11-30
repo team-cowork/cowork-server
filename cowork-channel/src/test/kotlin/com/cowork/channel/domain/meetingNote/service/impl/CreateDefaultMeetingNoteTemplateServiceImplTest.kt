@@ -57,6 +57,43 @@ class CreateDefaultMeetingNoteTemplateServiceImplTest {
     }
 
     @Test
+    fun `createDefaultTemplate은 채널명이 90자이면 자르지 않고 100자 이름으로 저장`() {
+        val name = "가".repeat(90)
+
+        val templateName = savedTemplateName(channel(name = name))
+
+        assertEquals("$name - 회의록 템플릿", templateName)
+        assertEquals(100, templateName.codePointCount(0, templateName.length))
+    }
+
+    @Test
+    fun `createDefaultTemplate은 채널명이 91자 이상이면 이름을 100자에 맞게 자른다`() {
+        val templateName = savedTemplateName(channel(name = "가".repeat(100)))
+
+        assertEquals("${"가".repeat(90)} - 회의록 템플릿", templateName)
+        assertEquals(100, templateName.codePointCount(0, templateName.length))
+    }
+
+    @Test
+    fun `createDefaultTemplate은 보충 평면 문자를 코드 포인트 단위로 자른다`() {
+        val emoji = "\uD83D\uDE00"
+
+        val templateName = savedTemplateName(channel(name = emoji.repeat(100)))
+
+        assertEquals("${emoji.repeat(90)} - 회의록 템플릿", templateName)
+        assertEquals(100, templateName.codePointCount(0, templateName.length))
+    }
+
+    private fun savedTemplateName(channel: Channel): String {
+        val savedTemplate = slot<MeetingNoteTemplate>()
+        every { templateRepository.save(capture(savedTemplate)) } answers { savedTemplate.captured }
+
+        service.createDefaultTemplate(channel)
+
+        return savedTemplate.captured.name
+    }
+
+    @Test
     fun `createDefaultTemplate은 기본 섹션 6개를 올바른 타입으로 생성`() {
         val ch = channel()
         val savedTemplate = slot<MeetingNoteTemplate>()
