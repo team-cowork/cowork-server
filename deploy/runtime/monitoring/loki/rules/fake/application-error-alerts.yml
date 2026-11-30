@@ -1,12 +1,12 @@
 groups:
   - name: cowork-application-errors
     rules:
-      # Logback writes stack_trace only when an exception reaches log.error; handled errors such as validation failures are not logged that way.
+      # Logback writes stack_trace and log4j2 ECS (cowork-preference) writes error.stack_trace only when an exception reaches log.error; handled errors such as validation failures are not logged that way.
       - alert: coworkUnhandledException
         expr: |
-          sum by (env, service, exception) (count_over_time({level="ERROR"} |= `"stack_trace":`
-            | json exception="stack_trace" | drop __error__, __error_details__
-            | label_format exception=`{{ regexReplaceAll "(?s)^(?:play[.]api[.]UnexpectedException:.*?\nCaused by: )?([A-Za-z0-9_.$]+).*" .exception "${1}" }}`
+          sum by (env, service, exception) (count_over_time({level="ERROR"} |= `stack_trace":`
+            | json exception="stack_trace", ecs_exception=`["error.stack_trace"]` | drop __error__, __error_details__
+            | label_format exception=`{{ regexReplaceAll "(?s)^(?:play[.]api[.]UnexpectedException:.*?\nCaused by: )?([A-Za-z0-9_.$]+).*" (or .exception .ecs_exception) "${1}" }}`
             | exception=~"[A-Za-z0-9_.$]{1,120}" [5m])) > 0
         labels:
           severity: warning
@@ -17,9 +17,9 @@ groups:
           log_view: viewPanel=3&var-level=ERROR
           # 예외 메시지에는 요청 값이 들어갈 수 있어 최근 한 줄의 식별 정보만 발췌한다.
           log_excerpt: |-
-            {{- $q := `topk(1, max_over_time({env=%q, service=%q, level="ERROR"} |= "\"stack_trace\":"
-              | json exception="stack_trace", component="module" | drop __error__, __error_details__
-              | label_format exception="{{ regexReplaceAll \"(?s)^(?:play[.]api[.]UnexpectedException:.*?\\nCaused by: )?([A-Za-z0-9_.$]+).*\" .exception \"${1}\" }}"
+            {{- $q := `topk(1, max_over_time({env=%q, service=%q, level="ERROR"} |= "stack_trace\":"
+              | json exception="stack_trace", ecs_exception="[\"error.stack_trace\"]", component="module" | drop __error__, __error_details__
+              | label_format exception="{{ regexReplaceAll \"(?s)^(?:play[.]api[.]UnexpectedException:.*?\\nCaused by: )?([A-Za-z0-9_.$]+).*\" (or .exception .ecs_exception) \"${1}\" }}"
               | exception=%q | component=~"[A-Za-z0-9_.$-]{0,80}"
               | label_format ts="{{ __timestamp__ | unixEpoch }}" | unwrap ts | __error__="" [5m])
               by (host, task, component))` -}}
