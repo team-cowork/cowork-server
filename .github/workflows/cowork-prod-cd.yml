@@ -330,6 +330,29 @@ jobs:
         run: |
           python3 -m pip install -r deploy/production/requirements/deploy.txt
           ansible-galaxy collection install -r deploy/ansible/requirements.yml
+      - name: Install VM deployment SSH identities
+        if: needs.prepare.outputs.mode != 'plan'
+        env:
+          DEPLOY_SSH_KEY_CHANNEL: ${{ secrets.DEPLOY_SSH_KEY_CHANNEL }}
+          DEPLOY_SSH_KEY_TEAM: ${{ secrets.DEPLOY_SSH_KEY_TEAM }}
+          DEPLOY_SSH_KEY_NOTIFICATION: ${{ secrets.DEPLOY_SSH_KEY_NOTIFICATION }}
+          DEPLOY_SSH_KEY_GATEWAY: ${{ secrets.DEPLOY_SSH_KEY_GATEWAY }}
+          DEPLOY_SSH_KEY_AUTHORIZATION: ${{ secrets.DEPLOY_SSH_KEY_AUTHORIZATION }}
+          DEPLOY_SSH_KEY_USER: ${{ secrets.DEPLOY_SSH_KEY_USER }}
+          DEPLOY_SSH_KEY_CHAT: ${{ secrets.DEPLOY_SSH_KEY_CHAT }}
+          DEPLOY_SSH_KEY_PREFERENCE: ${{ secrets.DEPLOY_SSH_KEY_PREFERENCE }}
+          DEPLOY_SSH_KEY_VAULT: ${{ secrets.DEPLOY_SSH_KEY_VAULT }}
+          DEPLOY_SSH_KEY_VOICE: ${{ secrets.DEPLOY_SSH_KEY_VOICE }}
+          DEPLOY_SSH_KEY_PROJECT: ${{ secrets.DEPLOY_SSH_KEY_PROJECT }}
+          DEPLOY_SSH_KEY_GITHUB: ${{ secrets.DEPLOY_SSH_KEY_GITHUB }}
+          DEPLOY_SSH_KEY_ROADMAP: ${{ secrets.DEPLOY_SSH_KEY_ROADMAP }}
+          DEPLOY_SSH_KEY_APPLET: ${{ secrets.DEPLOY_SSH_KEY_APPLET }}
+          DEPLOY_SSH_KEY_MONITORING: ${{ secrets.DEPLOY_SSH_KEY_MONITORING }}
+          DEPLOY_SSH_KEY_KAFKA: ${{ secrets.DEPLOY_SSH_KEY_KAFKA }}
+          DEPLOY_SSH_KEY_REDIS: ${{ secrets.DEPLOY_SSH_KEY_REDIS }}
+          DEPLOY_SSH_KEY_LIVEKIT: ${{ secrets.DEPLOY_SSH_KEY_LIVEKIT }}
+          DEPLOY_SSH_KEY_CONTROL: ${{ secrets.DEPLOY_SSH_KEY_CONTROL }}
+        run: flock "$COWORK_PLATFORM_STATE_DIR/deploy.lock" python3 -m deploy.production.ssh_keys
       - name: Create Cluster Deployment Record
         if: needs.prepare.outputs.mode != 'plan'
         id: deployment
