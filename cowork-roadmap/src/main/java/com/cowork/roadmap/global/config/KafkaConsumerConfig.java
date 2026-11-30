@@ -2,7 +2,6 @@ package com.cowork.roadmap.global.config;
 
 import java.util.HashMap;
 import java.util.Map;
-import java.util.function.BooleanSupplier;
 
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.common.serialization.StringDeserializer;
@@ -21,7 +20,6 @@ import com.cowork.roadmap.global.team.projection.readiness.ProjectionReadiness;
 import com.cowork.roadmap.global.team.projection.topic.ProjectionTopicGenerationRegistry;
 import com.cowork.roadmap.global.team.projection.topic.ProjectionTopicIdentityProvider;
 import com.cowork.roadmap.global.team.repository.ProjectionCheckpointRepository;
-import com.cowork.roadmap.global.team.repository.TeamMemberProjectionRepository;
 
 @Configuration
 @EnableKafka
@@ -41,40 +39,33 @@ public class KafkaConsumerConfig {
 
     @Bean
     ProjectionReadiness teamMemberProjectionReadiness(ProjectionCheckpointRepository checkpoints,
-            ProjectionTopicIdentityProvider broker,
-            TeamMemberProjectionRepository teamMemberProjectionRepository) {
-        return readiness(checkpoints,
-                broker,
-                TEAM_MEMBER_GROUP,
-                TEAM_MEMBER_TOPIC,
-                teamMemberProjectionRepository::allActiveMembersHaveAuthorizationVersion);
+            ProjectionTopicIdentityProvider broker) {
+        return readiness(checkpoints, broker, TEAM_MEMBER_GROUP, TEAM_MEMBER_TOPIC);
     }
 
     @Bean
     ProjectionReadiness accountPolicyReadiness(ProjectionCheckpointRepository checkpoints,
             ProjectionTopicIdentityProvider broker) {
-        return readiness(checkpoints, broker, ACCOUNT_POLICY_GROUP, ACCOUNT_POLICY_TOPIC, () -> true);
+        return readiness(checkpoints, broker, ACCOUNT_POLICY_GROUP, ACCOUNT_POLICY_TOPIC);
     }
 
     @Bean
     ProjectionReadiness teamAccessReadiness(ProjectionCheckpointRepository checkpoints,
             ProjectionTopicIdentityProvider broker) {
-        return readiness(checkpoints, broker, TEAM_ACCESS_GROUP, TEAM_ACCESS_TOPIC, () -> true);
+        return readiness(checkpoints, broker, TEAM_ACCESS_GROUP, TEAM_ACCESS_TOPIC);
     }
 
     private ProjectionReadiness readiness(ProjectionCheckpointRepository checkpoints,
             ProjectionTopicIdentityProvider broker,
             String group,
-            String topic,
-            BooleanSupplier projectionDataReady) {
+            String topic) {
         return new ProjectionReadiness(checkpoints,
                 broker,
                 new ProjectionTopicGenerationRegistry(),
                 group,
                 topic,
                 retryBackoff,
-                retryTimeout,
-                projectionDataReady);
+                retryTimeout);
     }
 
     @Bean

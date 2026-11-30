@@ -5,7 +5,7 @@ import {ConfigModule, ConfigService} from '@nestjs/config';
 import {LoggerModule} from 'nestjs-pino';
 import {multistream} from 'pino';
 import {AppController} from './app.controller.js';
-import {AppConfigService} from './config/app-config.service.js';
+import {AppConfigModule} from './config/app-config.module.js';
 import {envValidationSchema} from './config/env.validation.js';
 import {stripSensitiveQuery} from './log-url.js';
 import {GithubModule} from './github/github.module.js';
@@ -88,9 +88,9 @@ const EXCLUDED_AUTO_LOGGING_PATHS = new Set(['/health', '/metrics']);
 				};
 			},
 		}),
+		AppConfigModule,
 		GithubModule,
 	],
-	providers: [AppConfigService],
 	controllers: [AppController, MetricsController],
 })
 export class AppModule {}

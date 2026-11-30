@@ -1,5 +1,4 @@
 import {Module as nestModule} from '@nestjs/common';
-import {AppConfigService} from '../../config/app-config.service.js';
 import {KafkaProducerModule} from '../../kafka/kafka-producer.module.js';
 import {GithubAuthModule} from '../auth/github-auth.module.js';
 import {IssueHttpModule} from '../issue-http/issue-http.module.js';
@@ -10,7 +9,7 @@ import {IssueWriteResultProducer} from './issue-write-result.producer.js';
 
 @nestModule({
 	imports: [GithubAuthModule, IssueHttpModule, KafkaProducerModule, LabelHttpModule],
-	providers: [AppConfigService, CreateCommentHistory, IssueWriteResultProducer],
+	providers: [CreateCommentHistory, IssueWriteResultProducer],
 	controllers: [IssueWriteCommandController],
 })
 export class IssueWriteModule {}

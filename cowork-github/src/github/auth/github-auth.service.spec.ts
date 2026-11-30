@@ -269,6 +269,15 @@ describe('GithubAuthService', () => {
 		);
 	});
 
+	it('설치 목록이 계속 가득 찬 페이지로 오면 최대 페이지 수까지만 조회하고 false를 반환한다', async () => {
+		httpService.post.mockReturnValue(of({data: {[githubField.accessToken]: 'user-token'}}));
+		const fullPage = Array.from({length: 100}, (_, index) => ({id: index + 1000}));
+		httpService.get.mockImplementation(() => of({data: {installations: fullPage}}));
+
+		await expect(service.canUserAccessInstallation('user-code', 42)).resolves.toBe(false);
+		expect(httpService.get).toHaveBeenCalledTimes(100);
+	});
+
 	it('사용자 설치 목록에 installationId가 없으면 false를 반환한다', async () => {
 		httpService.post.mockReturnValue(of({data: {[githubField.accessToken]: 'user-token'}}));
 		httpService.get.mockReturnValue(of({data: {installations: [{id: 7}]}}));

@@ -106,8 +106,7 @@ class ProjectAccessGuard(
         val administrator = actorRoles.any {
             RolePolicy.allows(it.permissions, "administrator")
         }
-        val project = requireNotNull(projectRepository.findForRead(client, projectId))
-        if (administrator) return RoleActor(project.teamId, true, Int.MAX_VALUE)
+        if (administrator) return RoleActor(actorTeamId, true, Int.MAX_VALUE)
         val effective = roles.effectivePermissions(projectId, requester.userId, client)
         if (!effective.read || actorRoles.none { it.permissions["manage_roles"] == true }) {
             throw ResourceAccessDeniedException("프로젝트 역할을 관리할 권한이 없습니다.")
@@ -128,7 +127,7 @@ class ProjectAccessGuard(
         if (!removing && permissions.map.any { (key, value) -> value == true && held[key] != true }) {
             throw ResourceAccessDeniedException("보유하지 않은 프로젝트 권한은 부여할 수 없습니다.")
         }
-        return RoleActor(project.teamId, false, actorRoles.maxOfOrNull { it.priority } ?: 0)
+        return RoleActor(actorTeamId, false, actorRoles.maxOfOrNull { it.priority } ?: 0)
     }
 
     private suspend fun requireManageableTargets(
@@ -145,14 +144,11 @@ class ProjectAccessGuard(
                 return@forEach
             }
             if (actor.administrator) return@forEach
-            if (teamRoles.findAccountRoles(client, actor.teamId, accountId).any {
-                    RolePolicy.allows(it.permissions, "administrator")
-                }
-            ) {
+            val targetRoles = teamRoles.findAccountRoles(client, actor.teamId, accountId)
+            if (targetRoles.any { RolePolicy.allows(it.permissions, "administrator") }) {
                 throw ResourceAccessDeniedException("팀 관리자의 프로젝트 역할은 변경할 수 없습니다.")
             }
-            val targetPriority =
-                teamRoles.findAccountRoles(client, actor.teamId, accountId).maxOfOrNull { it.priority } ?: 0
+            val targetPriority = targetRoles.maxOfOrNull { it.priority } ?: 0
             if (targetPriority >= actor.maxPriority) {
                 throw ResourceAccessDeniedException("자신의 최상위 역할보다 높거나 같은 멤버의 프로젝트 역할은 변경할 수 없습니다.")
             }

@@ -34,14 +34,11 @@ ENV JAVA_HOME=/opt/java/openjdk PATH="/flyway:/opt/java/openjdk/bin:${PATH}"
 COPY --from=flyway /opt/java/openjdk /opt/java/openjdk
 COPY --from=flyway /flyway /flyway
 RUN groupadd -r -g 10001 cowork \
-    && useradd -r -u 10001 -g cowork cowork \
-    && mkdir -p /var/log/cowork/user \
-    && chown -R cowork:cowork /var/log/cowork
+    && useradd -r -u 10001 -g cowork cowork
 
 COPY --chown=cowork:cowork --from=builder /out ./
 RUN test -f /app/CoworkUser.dll \
     && test -n "$(find /app/db/migration -name 'V*__*.sql' -print -quit)"
-RUN test "$(stat -c %u /var/log/cowork)" = 10001
 USER cowork
 RUN flyway -v
 EXPOSE 8082

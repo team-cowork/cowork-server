@@ -197,6 +197,20 @@ describe('GithubWebhookController', () => {
 		},
 	);
 
+	it.each([
+		['pull_request', 'pullRequest', {[githubField.pullRequest]: {number: 7, user: {login: 'octocat'}}}],
+		['issues', 'issue', {issue: {number: 3, user: {login: 'octocat'}}}],
+	] as const)('%s state 발행이 실패하면 재시도 중복을 막도록 알림을 발행하지 않는다', async (eventName, key, body) => {
+		readModelProducers[key].send.mockRejectedValue(new Error('kafka down'));
+
+		await expect(controller.handle(eventName, {
+			action: 'edited',
+			repository: {[githubField.fullName]: 'my-org/my-repo'},
+			...body,
+		})).rejects.toThrow('kafka down');
+		expect(repoEventProducer.send).not.toHaveBeenCalled();
+	});
+
 	it('알림(github.repo.event) 발행이 실패해도 ok를 반환하고 PR state는 발행된다', async () => {
 		repoEventProducer.send.mockRejectedValue(new Error('kafka down'));
 

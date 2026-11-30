@@ -68,7 +68,7 @@ export class GithubSetupController {
 		@requestQuery('code') code?: string,
 	): Promise<string> {
 		const installationId = Number(installationIdRaw);
-		if (installationIdRaw === '' || !Number.isSafeInteger(installationId)) {
+		if (installationIdRaw === '' || !Number.isSafeInteger(installationId) || installationId <= 0) {
 			return this.page('설치 정보를 확인할 수 없습니다. 다시 시도해주세요.');
 		}
 

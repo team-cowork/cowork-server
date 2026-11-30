@@ -16,6 +16,8 @@ export const DEFAULT_GITHUB_TOKEN_CACHE_TTL_SECONDS = 3300;
 export const DEFAULT_GITHUB_INSTALLATION_CACHE_TTL_SECONDS = 86_400;
 export const DEFAULT_GITHUB_ISSUE_MAX_RETRIES = 3;
 export const GITHUB_USER_INSTALLATIONS_PAGE_SIZE = 100;
+// 잘못된 페이지 응답이 무한 반복을 만들지 않도록 조회 페이지 수를 제한한다.
+export const GITHUB_USER_INSTALLATIONS_MAX_PAGES = 100;
 
 export const GITHUB_PR_MERGE_METHOD = 'squash' as const;
 export const GITHUB_PR_WRITE_PERMISSIONS = [

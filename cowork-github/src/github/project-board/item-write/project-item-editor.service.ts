@@ -16,6 +16,14 @@ import {ProjectDraftHistory} from './project-draft-history.js';
 export type ProjectItemTarget = {owner: string; projectNodeId: string; itemId?: Nullable<string>};
 export type ProjectItemWriteResult = {itemId: string};
 
+// 같은 operationId를 다른 payload로 재사용하면 재시도해도 성공하지 않으므로 메시지를 건너뛰게 한다.
+export class ProjectDraftOperationConflictError extends Error {
+	constructor() {
+		super('Project draft operation reused with a different payload');
+		this.name = 'ProjectDraftOperationConflictError';
+	}
+}
+
 const draftMarker = (operationId: string): string => `<!-- cowork-project-draft:${operationId} -->`;
 
 @injectable()
@@ -115,7 +123,7 @@ export class ProjectItemEditorService {
 		const fingerprint = createHash('sha256').update(JSON.stringify([target.owner, target.projectNodeId, payload.title, payload.body])).digest('hex');
 		const {record, claimed} = await this.history.claim(operationId, fingerprint);
 		if (record.fingerprint !== fingerprint) {
-			throw new Error('Project draft operation reused with a different payload');
+			throw new ProjectDraftOperationConflictError();
 		}
 
 		if (record.error !== undefined) {

@@ -155,7 +155,8 @@ public static partial class Accounts
             }
             try
             {
-                var payload = JsonDocument.Parse((string)value!).RootElement;
+                using var document = JsonDocument.Parse((string)value!);
+                var payload = document.RootElement;
                 if (payload.Get("name") is { } name && payload.Get("nickname") is { } nickname)
                     result[id] = new DisplayName(id, name.GetString()!, nickname.ValueKind == JsonValueKind.Null ? null : nickname.GetString());
             }

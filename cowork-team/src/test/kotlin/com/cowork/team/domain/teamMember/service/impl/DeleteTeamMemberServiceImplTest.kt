@@ -140,7 +140,7 @@ class DeleteTeamMemberServiceImplTest :
                     every { memberRepository.findByTeamIdAndUserIdForUpdate(1L, 20L) } returns
                         TeamMember(teamId = team.id, userId = 20L)
                     every { memberRepository.findByTeamIdAndUserIdForUpdate(1L, 30L) } returns
-                        TeamMember(teamId = team.id, userId = 30L, role = TeamRole.ADMIN)
+                        TeamMember(teamId = team.id, userId = 30L)
                     every { access.permissions(1L, 20L) } returns setOf("kick_members")
                     every { roleReader.getMemberRoles(1L, 20L) } returns listOf(role(10))
                     every { roleReader.getMemberRoles(1L, 30L) } returns
@@ -152,9 +152,9 @@ class DeleteTeamMemberServiceImplTest :
                 }
             }
 
-            context("ADMIN이 일반 멤버를 제거하면") {
+            context("관리자 정책을 가진 멤버가 일반 멤버를 제거하면") {
                 it("대상 멤버십을 삭제한다") {
-                    val admin = TeamMember(teamId = team.id, userId = 20L, role = TeamRole.ADMIN)
+                    val admin = TeamMember(teamId = team.id, userId = 20L)
                     every { access.permissions(1L, 20L) } returns setOf("kick_members")
                     every { roleReader.getMemberRoles(1L, 20L) } returns
                         listOf(role(Int.MAX_VALUE - 1).copy(permissions = mapOf("administrator" to true)))

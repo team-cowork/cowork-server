@@ -131,7 +131,6 @@ class SecurityConfig(
                     .pathMatchers(
                         HttpMethod.GET,
                         "/api/chat/health",
-                        "/api/chat/chat/health/ready",
                         "/api/authorization/health",
                         "/api/voice/health",
                         "/api/github/health",

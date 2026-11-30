@@ -190,7 +190,7 @@ func TestServerManagedLogin(t *testing.T) {
 	}
 }
 func TestLoginAttemptBoundaries(t *testing.T) {
-	for _, name := range []string{"different client", "state mismatch", "expired attempt", "provider denial", "duplicate code"} {
+	for _, name := range []string{"different client", "state mismatch", "expired attempt", "provider denial", "duplicate code", "missing provider"} {
 		t.Run(name, func(t *testing.T) {
 			f := newLoginFixture(t)
 			session, callback := f.begin(t)
@@ -206,6 +206,11 @@ func TestLoginAttemptBoundaries(t *testing.T) {
 				callback.Set("error", "access_denied")
 			case "duplicate code":
 				callback.Add("code", "another")
+			case "missing provider":
+				key := HashToken(session)
+				attempt := f.store.attempts[key]
+				attempt.Provider = ""
+				f.store.attempts[key] = attempt
 			}
 			if _, err := f.complete(session, callback); !errors.Is(err, ErrAuthenticationRejected) || f.calls != 0 {
 				t.Fatalf("err=%v provider calls=%d", err, f.calls)

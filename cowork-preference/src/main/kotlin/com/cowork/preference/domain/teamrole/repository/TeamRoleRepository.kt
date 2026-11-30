@@ -61,13 +61,6 @@ class TeamRoleRepository {
         return rows.firstOrNull()?.toTeamRoleDefinition()
     }
 
-    // TODO(2026-11-17T06:59:44Z): Remove this method when legacy ADMIN migration is retired; drop its ledger in a new
-    // migration.
-    internal suspend fun markPolicyMigrated(client: SqlClient, teamId: Long, accountId: Long): Boolean =
-        client.preparedQuery(
-            "INSERT INTO tb_team_policy_migrations (team_id, account_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
-        ).execute(Tuple.of(teamId, accountId)).coAwait().rowCount() == 1
-
     internal suspend fun isTeamDeleted(client: SqlClient, teamId: Long): Boolean {
         val rows = client.preparedQuery(
             "SELECT EXISTS (SELECT 1 FROM tb_team_role_domain_tombstones WHERE team_id = $1) AS deleted",

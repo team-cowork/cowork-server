@@ -40,24 +40,13 @@ const (
 )
 
 type LoginAttempt struct {
-	// Provider is empty in attempts saved before GitHub login; those are DataGSM attempts.
-	// TODO(2026-11-23T07:19:58Z): Make provider required and remove the empty value fallback in provider() after this
-	// release has run for longer than LoginAttemptTTL, because every attempt saved without provider has expired by then.
-	Provider      string              `json:"provider,omitempty"`
+	Provider      string              `json:"provider"`
 	Authorization oauth.Authorization `json:"authorization"`
 	RedirectURI   string              `json:"redirect_uri"`
 	ExpiresAt     time.Time           `json:"expires_at"`
 	// LinkUserID binds a link attempt to the signed-in cowork user. Login attempts leave it zero.
 	LinkUserID     int64                  `json:"link_user_id,omitempty"`
 	GitHubIdentity *domain.GitHubIdentity `json:"github_identity,omitempty"`
-}
-
-func (a LoginAttempt) provider() string {
-	// TODO(2026-11-23T07:19:58Z): Remove this fallback with the optional provider field.
-	if a.Provider == "" {
-		return ProviderDataGSM
-	}
-	return a.Provider
 }
 
 type LoginAttemptStore interface {
@@ -184,7 +173,7 @@ func (s *DataGSMLogin) take(ctx context.Context, session string) (LoginAttempt, 
 
 func (s *DataGSMLogin) CompleteAttempt(ctx context.Context, attempt LoginAttempt, callback url.Values) (*oauth.UserInfo, error) {
 	client := s.clients[attempt.RedirectURI]
-	if client == nil || (attempt.provider() != ProviderDataGSM && attempt.provider() != providerSchoolLogin) {
+	if client == nil || (attempt.Provider != ProviderDataGSM && attempt.Provider != providerSchoolLogin) {
 		return nil, loginFailure("attempt_purpose", ErrAuthenticationRejected)
 	}
 	code, err := attempt.Authorization.Code(callback)
