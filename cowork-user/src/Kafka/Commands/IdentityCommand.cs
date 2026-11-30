@@ -1,7 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
 using CoworkUser.Platform;
-using CoworkUser.Config;
 using CoworkUser.Users;
 using Dapper;
 using MySqlConnector;
@@ -30,8 +29,7 @@ public static class IdentityCommand
             return;
         }
 
-        var command = IdentityCommandContract.Parse(payload.Value, record.KeyText,
-            record.Topic == AppConfig.LegacyProviderCommandTopic ? 3 : IdentityCommandContract.CommandSchemaVersion);
+        var command = IdentityCommandContract.Parse(payload.Value, record.KeyText);
         if (command is null)
         {
             await Quarantine(IdentityCommandContract.CorrelationOperationId(payload.Value), ":invalid_user_identity_command");

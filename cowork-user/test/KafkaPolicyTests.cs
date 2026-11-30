@@ -314,12 +314,10 @@ public class ContractTests
     }
 
     [Fact]
-    public void Retained_v3_commands_only_use_their_original_contract()
+    public void Identity_commands_only_use_the_current_schema_version()
     {
         var legacy = IdentityCommand.Replace("\"schemaVersion\":4", "\"schemaVersion\":3");
-        Assert.NotNull(IdentityCommandContract.Parse(Json(legacy), "DATAGSM:7", 3));
         Assert.Null(IdentityCommandContract.Parse(Json(legacy), "DATAGSM:7"));
-        Assert.Null(IdentityCommandContract.Parse(Json(legacy.Replace("UPSERT", "SIGN_IN")), "DATAGSM:7", 3));
         Assert.NotNull(IdentityCommandContract.Parse(Json(IdentityCommand.Replace("UPSERT", "SIGN_IN")), "DATAGSM:7"));
     }
 
