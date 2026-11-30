@@ -174,6 +174,7 @@ public class ContractTests
     [InlineData(0)]
     [InlineData(1)]
     [InlineData(2)]
+    [InlineData(3)]
     public void Stored_identity_command_hashes_from_unsupported_rules_are_refused(long hashVersion) =>
         Assert.Null(IdentityCommandHandler.HashFor(hashVersion, IdentityCommandContract.Parse(Json(IdentityCommand), "DATAGSM:7")!));
 
@@ -313,12 +314,10 @@ public class ContractTests
     }
 
     [Fact]
-    public void Retained_v3_commands_only_use_their_original_contract()
+    public void Identity_commands_only_use_the_current_schema_version()
     {
         var legacy = IdentityCommand.Replace("\"schemaVersion\":4", "\"schemaVersion\":3");
-        Assert.NotNull(IdentityCommandContract.Parse(Json(legacy), "DATAGSM:7", 3));
         Assert.Null(IdentityCommandContract.Parse(Json(legacy), "DATAGSM:7"));
-        Assert.Null(IdentityCommandContract.Parse(Json(legacy.Replace("UPSERT", "SIGN_IN")), "DATAGSM:7", 3));
         Assert.NotNull(IdentityCommandContract.Parse(Json(IdentityCommand.Replace("UPSERT", "SIGN_IN")), "DATAGSM:7"));
     }
 
@@ -332,7 +331,6 @@ public class ContractTests
         Assert.NotEqual(IdentityCommandHandler.HashFor(4, link), IdentityCommandHandler.HashFor(4, otherAccount));
         // Redelivery must match the exact digest stored under each rule.
         var student = IdentityCommandContract.Parse(Json(IdentityCommand), "DATAGSM:7")!;
-        Assert.Equal("c3b0f344e291c6dabc6080083a60b4997ea395b5c8aedc0c5c64a226a7c67e0a", IdentityCommandHandler.HashFor(3, student));
         Assert.Equal("0c2547e71ae71a47644ac016bc54f342d2df0872331cc012c51cf018190035a2", IdentityCommandHandler.HashFor(4, student));
     }
 

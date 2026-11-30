@@ -23,18 +23,10 @@ private const val EXPIRY_LOCK_KEY = "status:expiry:lock"
 private const val LOCK_TTL_SECONDS = 55L
 private val OPERATION_TIMEOUT = 500.milliseconds
 
-/** version 없는 값을 쓰는 구형 인스턴스와 key를 나눠, 그 기록이 version 비교 없이 새 인스턴스에 읽히지 않게 한다. */
 private const val KEY_PREFIX = "pref:v2:"
 
-/** 구형 인스턴스가 읽는 key다. 모든 인스턴스가 [KEY_PREFIX]를 쓰게 되면 이 key 삭제와 함께 제거한다. */
-private const val LEGACY_KEY_PREFIX = "pref:"
-
-/**
- * KEYS[1]의 version이 ARGV[1]보다 작을 때만 settings를 바꾼다. 같은 version은 같은 DB 상태이므로 그대로 둔다.
- * KEYS[2]가 있으면 구형 인스턴스가 읽는 unversioned key를 지운다.
- */
+/** KEYS[1]의 version이 ARGV[1]보다 작을 때만 settings를 바꾼다. 같은 version은 같은 DB 상태이므로 그대로 둔다. */
 private const val WRITE_IF_NEWER_SCRIPT = """
-for i = 2, #KEYS do redis.call('DEL', KEYS[i]) end
 local current = redis.call('HGET', KEYS[1], 'version')
 if current and tonumber(current) >= tonumber(ARGV[1]) then return 0 end
 redis.call('HSET', KEYS[1], 'version', ARGV[1], 'settings', ARGV[2])
@@ -76,7 +68,7 @@ class PreferenceCache(private val redis: Redis, meterRegistry: MeterRegistry) {
      */
     suspend fun populateSettings(resourceType: ResourceType, resourceId: Long, settings: VersionedSettings) {
         val key = settingKey(resourceType, resourceId)
-        attempt(CacheOperation.SET, key) { redis.send(writeIfNewer(listOf(key), settings)).coAwait() }
+        attempt(CacheOperation.SET, key) { writeIfNewer(key, settings) }
     }
 
     /**
@@ -85,14 +77,14 @@ class PreferenceCache(private val redis: Redis, meterRegistry: MeterRegistry) {
      */
     suspend fun setSettings(resourceType: ResourceType, resourceId: Long, settings: VersionedSettings) {
         val key = settingKey(resourceType, resourceId)
-        val written = attempt(CacheOperation.SET, key) { writeCommitted(key, settings) }.isSuccess
+        val written = attempt(CacheOperation.SET, key) { writeIfNewer(key, settings) }.isSuccess
         if (written) repairQueue.markRepaired(key, settings.version) else repairQueue.schedule(key, settings)
     }
 
     /** circuit이 열려 있으면 만료 정리만 하고 Redis 기록은 시도하지 않는다. */
     suspend fun repairPending() {
         repairQueue.repairDue(canAttempt = { !circuitBreaker.isOpen(it) }) { key, settings ->
-            attempt(CacheOperation.REPAIR, key) { writeCommitted(key, settings) }.isSuccess
+            attempt(CacheOperation.REPAIR, key) { writeIfNewer(key, settings) }.isSuccess
         }
     }
 
@@ -105,19 +97,12 @@ class PreferenceCache(private val redis: Redis, meterRegistry: MeterRegistry) {
             ?.toString() == "OK"
     }.getOrDefault(true)
 
-    private fun writeIfNewer(keys: List<String>, settings: VersionedSettings): Request {
-        val request = Request.cmd(Command.EVAL).arg(WRITE_IF_NEWER_SCRIPT).arg(keys.size)
-        keys.forEach { request.arg(it) }
-        return request
+    private suspend fun writeIfNewer(key: String, settings: VersionedSettings) {
+        val request = Request.cmd(Command.EVAL).arg(WRITE_IF_NEWER_SCRIPT).arg(1).arg(key)
             .arg(ChronoUnit.MICROS.between(Instant.EPOCH, settings.version))
             .arg(settings.settings.encode())
             .arg(TTL_SECONDS)
-    }
-
-    /** commit된 값을 기록하면서 구형 인스턴스가 읽는 key는 지운다. */
-    private suspend fun writeCommitted(key: String, settings: VersionedSettings) {
-        val legacyKey = LEGACY_KEY_PREFIX + key.removePrefix(KEY_PREFIX)
-        redis.send(writeIfNewer(listOf(key, legacyKey), settings)).coAwait()
+        redis.send(request).coAwait()
     }
 
     private suspend fun <T> attempt(operation: CacheOperation, target: String, block: suspend () -> T): Result<T> {

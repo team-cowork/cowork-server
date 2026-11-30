@@ -148,9 +148,9 @@ class UpdateTeamMemberNicknameServiceImplTest :
                 }
             }
 
-            context("닉네임 관리 권한을 가진 멤버가 ADMIN의 닉네임을 바꾸면") {
+            context("닉네임 관리 권한을 가진 멤버가 관리자 정책을 가진 멤버의 닉네임을 바꾸면") {
                 it("FORBIDDEN으로 거부한다") {
-                    val target = TeamMember(teamId = team.id, userId = 8L, role = TeamRole.ADMIN)
+                    val target = TeamMember(teamId = team.id, userId = 8L)
                     stubActor(TeamMember(teamId = team.id, userId = 7L))
                     stubTarget(target)
                     every { access.permissions(5L, 7L) } returns setOf("manage_nicknames")
@@ -167,10 +167,10 @@ class UpdateTeamMemberNicknameServiceImplTest :
                 }
             }
 
-            context("ADMIN이 멤버의 닉네임을 바꾸면") {
+            context("관리자 정책을 가진 멤버가 멤버의 닉네임을 바꾸면") {
                 it("자신보다 낮은 역할의 닉네임을 변경한다") {
                     val target = TeamMember(teamId = team.id, userId = 8L)
-                    stubActor(TeamMember(teamId = team.id, userId = 7L, role = TeamRole.ADMIN))
+                    stubActor(TeamMember(teamId = team.id, userId = 7L))
                     every { access.permissions(5L, 7L) } returns setOf("manage_nicknames")
                     every { roleReader.getMemberRoles(5L, 7L) } returns
                         listOf(role(Int.MAX_VALUE - 1).copy(permissions = mapOf("administrator" to true)))
@@ -184,10 +184,10 @@ class UpdateTeamMemberNicknameServiceImplTest :
                 }
             }
 
-            context("ADMIN이 OWNER의 닉네임을 바꾸면") {
+            context("관리자 정책을 가진 멤버가 OWNER의 닉네임을 바꾸면") {
                 it("FORBIDDEN으로 거부한다") {
                     val owner = TeamMember(teamId = team.id, userId = 1L, role = TeamRole.OWNER)
-                    stubActor(TeamMember(teamId = team.id, userId = 7L, role = TeamRole.ADMIN))
+                    stubActor(TeamMember(teamId = team.id, userId = 7L))
                     every { access.permissions(5L, 7L) } returns setOf("manage_nicknames")
                     every { roleReader.getMemberRoles(5L, 7L) } returns
                         listOf(role(Int.MAX_VALUE - 1).copy(permissions = mapOf("administrator" to true)))

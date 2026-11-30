@@ -26,7 +26,7 @@ public static partial class IdentityCommandContract
     static readonly HashSet<string> StudentKeys =
         ["sex", "role", "grade", "classNumber", "studentNumberInClass", "major", "githubId", "dataGSMStudentId"];
 
-    public static Command? Parse(JsonElement payload, string? key, int version = CommandSchemaVersion)
+    public static Command? Parse(JsonElement payload, string? key)
     {
         var provider = payload.GetString("provider");
         var subject = payload.GetString("providerSubject");
@@ -37,10 +37,10 @@ public static partial class IdentityCommandContract
         if (provider == "GITHUB") keys.UnionWith(["githubLogin", "gsmEmailVerified"]);
         if (commandType == "LINK") keys.Add("accountId");
         if (commandType == "SCHOOL_LOGIN") keys.Add("githubIdentity");
-        if (version is not (3 or CommandSchemaVersion) || payload.Get("schemaVersion").Integer() != version
+        if (payload.Get("schemaVersion").Integer() != CommandSchemaVersion
             || !ContractFields.ExactKeys(payload, keys)
             || commandType is not ("UPSERT" or "LINK" or "SIGN_IN" or "SCHOOL_LOGIN") || operation is null
-            || (commandType is "SIGN_IN" or "SCHOOL_LOGIN") && (version != CommandSchemaVersion || provider != "DATAGSM")
+            || (commandType is "SIGN_IN" or "SCHOOL_LOGIN") && provider != "DATAGSM"
             || !ContractFields.RequiredString(payload.Get("idempotencyKey"), MaxIdempotencyKeyLength)
             || !ContractFields.RequiredString(payload.Get("name"), 50) || !ContractFields.RequiredString(payload.Get("email"), 255)
             || subject is null || key != provider + ":" + subject

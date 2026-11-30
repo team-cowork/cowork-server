@@ -10,16 +10,12 @@ data class TeamSummaryResponse(
     val name: String,
     @field:Schema(description = "팀 아이콘 URL", example = "https://example.com/icon.png")
     val iconUrl: String?,
-    // TODO(2026-11-17T06:59:44Z): Remove this legacy label after clients use assigned role policies and ownerId.
-    @field:Schema(description = "권한 판정에 사용하지 않는 멤버십 표시값", deprecated = true)
-    val myRole: String,
 ) {
     companion object {
-        fun of(team: Team, myRole: String): TeamSummaryResponse = TeamSummaryResponse(
+        fun of(team: Team): TeamSummaryResponse = TeamSummaryResponse(
             id = team.id,
             name = team.name,
             iconUrl = team.iconUrl,
-            myRole = myRole,
         )
     }
 }
