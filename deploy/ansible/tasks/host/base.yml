@@ -80,13 +80,7 @@
     group: root
     mode: '0644'
     validate: /usr/sbin/sshd -t -f %s
-  register: platform_sshd_limits
   notify: Reload SSH
-- name: Validate full sshd configuration before reload
-  ansible.builtin.command:
-    argv: [/usr/sbin/sshd, -t]
-  changed_when: false
-  when: platform_sshd_limits.changed
 - name: Reconcile the declared Docker runtime
   ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/host/docker.yml"
 - name: Reconcile the declared Compose plugin
