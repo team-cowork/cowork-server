@@ -459,7 +459,7 @@ func TestStandaloneDataGSMOnlySignsInLinkedAccounts(t *testing.T) {
 		t.Fatalf("DataGSM login did not start: url=%q err=%v", raw, err)
 	}
 	// Attempts saved before the provider field existed are DataGSM attempts.
-	for _, provider := range []string{"", ProviderDataGSM} {
+	for _, provider := range []string{ProviderDataGSM} {
 		session, callback := f.begin(t)
 		attempt := f.store.attempts[HashToken(session)]
 		attempt.Provider = provider

@@ -160,7 +160,7 @@ func (s *AuthService) CompleteLogin(ctx context.Context, session string, callbac
 	switch {
 	case attempt.Provider == providerSchoolLogin && attempt.GitHubIdentity != nil:
 		commandType = domain.UserIdentityCommandSchoolLogin
-	case attempt.provider() != ProviderDataGSM:
+	case attempt.Provider != ProviderDataGSM:
 		return nil, loginFailure("attempt_purpose", ErrAuthenticationRejected)
 	}
 	userInfo, err := s.login.CompleteAttempt(ctx, attempt, callback)
