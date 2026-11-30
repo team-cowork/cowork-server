@@ -504,13 +504,6 @@
         "segment.ms": "3600000"
       }
     },
-    "user.identity.command.v3": {
-      "partitions": 1,
-      "config": {
-        "cleanup.policy": "delete",
-        "retention.ms": "604800000"
-      }
-    },
     "user.identity.command.v4": {
       "partitions": 1,
       "config": {
@@ -756,7 +749,6 @@
         "user.profile.event.v2",
         "user.presence.event",
         "team.member.event",
-        "user.identity.command.v3",
         "user.identity.command.v4",
         "user.identity.result.v2"
       ]
