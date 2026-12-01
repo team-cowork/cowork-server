@@ -7,16 +7,16 @@
       "version": "20261201.0"
     },
     "authorization": {
-      "image": "ghcr.io/team-cowork/cowork-authorization@sha256:d4d008bf4a06e719d4c5e6972b0a3ba6a8a22f69c3ef499ebdbfc863c48441e5",
-      "image_source_sha": "79440adb1e6c904631e2da44d32873555b618a05",
+      "image": "ghcr.io/team-cowork/cowork-authorization@sha256:b9c233eeded3e9963b93b72a67fbe6816021012f18e752f10cefecb4f191b855",
+      "image_source_sha": "0fe077ca5bc430f5010c9bc4c94a8530b048b6bd",
       "secret_version": 5,
-      "version": "20261201.0"
+      "version": "20261201.1"
     },
     "channel": {
-      "image": "ghcr.io/team-cowork/cowork-channel@sha256:1c0fe5a76eb6481aa9a6883b2ec8a0aa32d28fc932fedca4cdbae82a4df31c61",
-      "image_source_sha": "79440adb1e6c904631e2da44d32873555b618a05",
+      "image": "ghcr.io/team-cowork/cowork-channel@sha256:8ad3bd81ecc31694557e95873983dd320a106ff2e439c96059220f9193f48286",
+      "image_source_sha": "0fe077ca5bc430f5010c9bc4c94a8530b048b6bd",
       "secret_version": 5,
-      "version": "20261201.0"
+      "version": "20261201.1"
     },
     "chat": {
       "image": "ghcr.io/team-cowork/cowork-chat@sha256:edd488f1815e35ffbff98a77c4b3d8b10e8c0bb0ce560e0e53e4788366f59325",
@@ -61,10 +61,10 @@
       "version": "20261201.0"
     },
     "team": {
-      "image": "ghcr.io/team-cowork/cowork-team@sha256:3c2e937d1ee548588458cf262a102f7a60ae45c1eaaf9dda0a7cee7361706b8c",
-      "image_source_sha": "79440adb1e6c904631e2da44d32873555b618a05",
+      "image": "ghcr.io/team-cowork/cowork-team@sha256:1a6b7698b6e6a61bd2c5c238242e04f3dede81ba84d898740cb4f1038520bf47",
+      "image_source_sha": "0fe077ca5bc430f5010c9bc4c94a8530b048b6bd",
       "secret_version": 3,
-      "version": "20261201.0"
+      "version": "20261201.1"
     },
     "user": {
       "image": "ghcr.io/team-cowork/cowork-user@sha256:76c3cfb925fa3cd7ff0a99a552f9c8c99031379c012406eb8b713512c21050f6",
@@ -108,7 +108,7 @@
   "platform_secret_versions": {
     "monitoring": 4
   },
-  "release_version": "20261201.0",
+  "release_version": "20261201.1",
   "schema_version": 1,
-  "source_sha": "79440adb1e6c904631e2da44d32873555b618a05"
+  "source_sha": "0fe077ca5bc430f5010c9bc4c94a8530b048b6bd"
 }
