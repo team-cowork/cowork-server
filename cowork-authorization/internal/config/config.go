@@ -9,6 +9,8 @@ import (
 	"time"
 
 	mysqlDriver "github.com/go-sql-driver/mysql"
+
+	"github.com/cowork/authorization/internal/domain"
 )
 
 const (
@@ -17,6 +19,7 @@ const (
 	ProviderResultGroup           = "cowork-authorization.user-identity-result.v2"
 	ProviderResultDLT             = ProviderResultTopic + "-dlt"
 	defaultJWTAccessExpire        = "30m"
+	defaultJWTAgentAccessExpire   = "10m"
 	defaultJWTRefreshExpire       = "2160h"
 	defaultIdentityCommandTimeout = "5s"
 )
@@ -44,9 +47,15 @@ type AppConfig struct {
 	KafkaIdentityCommandTimeout time.Duration
 	KafkaTopicUserPresence      string
 
-	JWTSecret        string
-	JWTAccessExpire  time.Duration
-	JWTRefreshExpire time.Duration
+	JWTSecret            string
+	JWTAccessExpire      time.Duration
+	JWTAgentAccessExpire time.Duration
+	JWTRefreshExpire     time.Duration
+
+	// PublicAPIBaseURL is the MCP OAuth issuer. MCP OAuth stays off while it is empty.
+	PublicAPIBaseURL string
+	MCPResourceURL   string
+	OAuthConsentURL  string
 }
 
 func Load() (*AppConfig, error) {
@@ -57,6 +66,10 @@ func Load() (*AppConfig, error) {
 	accessExpire, err := time.ParseDuration(getEnvOrDefault("JWT_ACCESS_EXPIRE", defaultJWTAccessExpire))
 	if err != nil {
 		return nil, fmt.Errorf("invalid JWT_ACCESS_EXPIRE: %w", err)
+	}
+	agentAccessExpire, err := parseJWTAgentAccessExpire(os.Getenv("JWT_AGENT_ACCESS_EXPIRE"))
+	if err != nil {
+		return nil, err
 	}
 	refreshExpire, err := time.ParseDuration(getEnvOrDefault("JWT_REFRESH_EXPIRE", defaultJWTRefreshExpire))
 	if err != nil {
@@ -79,7 +92,10 @@ func Load() (*AppConfig, error) {
 		KafkaTopicUserSync:          getEnvOrDefault("KAFKA_TOPIC_USER_SYNC", "user.data.sync"),
 		KafkaIdentityCommandTimeout: identityCommandTimeout,
 		KafkaTopicUserPresence:      getEnvOrDefault("KAFKA_TOPIC_USER_PRESENCE", "user.presence.event"),
-		JWTSecret:                   os.Getenv("JWT_SECRET"), JWTAccessExpire: accessExpire, JWTRefreshExpire: refreshExpire,
+		JWTSecret:                   os.Getenv("JWT_SECRET"),
+		JWTAccessExpire:             accessExpire,
+		JWTAgentAccessExpire:        agentAccessExpire,
+		JWTRefreshExpire:            refreshExpire,
 	}
 	cfg.DevAccounts, err = ParseDevAccounts(os.Getenv("DEV_SIGNIN_ACCOUNTS"))
 	if err != nil {
@@ -90,6 +106,9 @@ func Load() (*AppConfig, error) {
 		return nil, err
 	}
 	if err := cfg.loadGitHubLogin(); err != nil {
+		return nil, err
+	}
+	if err := cfg.loadMCPOAuth(); err != nil {
 		return nil, err
 	}
 	cfg.DBDSN, err = mysqlDSN()
@@ -127,6 +146,37 @@ func (cfg *AppConfig) loadGitHubLogin() error {
 	return err
 }
 
+// loadMCPOAuth reads the MCP OAuth authorization server settings.
+func (cfg *AppConfig) loadMCPOAuth() error {
+	if raw := os.Getenv("PUBLIC_API_BASE_URL"); raw != "" {
+		u, err := url.Parse(raw)
+		if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" ||
+			strings.Contains(raw, "#") || (u.Scheme != "https" && !domain.IsLoopbackHTTPURL(u)) {
+			return fmt.Errorf("PUBLIC_API_BASE_URL must be an HTTPS or loopback HTTP URL without credentials, query or fragment")
+		}
+		cfg.PublicAPIBaseURL = strings.TrimRight(raw, "/")
+	}
+	resource := os.Getenv("MCP_RESOURCE_URL")
+	if resource == "" && cfg.PublicAPIBaseURL != "" {
+		resource = cfg.PublicAPIBaseURL + "/mcp"
+	}
+	if resource != "" {
+		canonical, err := domain.CanonicalizeResourceURI(resource)
+		if err != nil {
+			return fmt.Errorf("MCP_RESOURCE_URL: %w", err)
+		}
+		cfg.MCPResourceURL = canonical
+	}
+	consent := getEnvOrDefault("OAUTH_CONSENT_URL", "cowork://oauth/consent")
+	u, err := url.Parse(consent)
+	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" ||
+		strings.Contains(consent, "#") || (u.Scheme != "cowork" && u.Scheme != "https" && !domain.IsLoopbackHTTPURL(u)) {
+		return fmt.Errorf("OAUTH_CONSENT_URL must be a cowork, HTTPS or loopback HTTP URL without credentials, query or fragment")
+	}
+	cfg.OAuthConsentURL = consent
+	return nil
+}
+
 func parseRedirectURIs(name, raw string) ([]string, error) {
 	var result []string
 	seen := make(map[string]bool)
@@ -150,6 +200,17 @@ func parseRedirectURIs(name, raw string) ([]string, error) {
 		return nil, fmt.Errorf("%s must contain at least one registered callback URL", name)
 	}
 	return result, nil
+}
+
+func parseJWTAgentAccessExpire(raw string) (time.Duration, error) {
+	if raw == "" {
+		raw = defaultJWTAgentAccessExpire
+	}
+	d, err := time.ParseDuration(raw)
+	if err != nil || d <= 0 {
+		return 0, fmt.Errorf("invalid JWT_AGENT_ACCESS_EXPIRE")
+	}
+	return d, nil
 }
 
 func getEnvOrDefault(key, fallback string) string {

@@ -263,10 +263,28 @@ type tableExpectation struct {
 	columns []string
 }
 
-// V11 is the squashed baseline of the former V1 to V11 migrations. V11 and V12
+// V11 is the squashed baseline of the former V1 to V11 migrations. V11 to V13
 // only create tables, and MySQL creates each table atomically, so the presence
 // of every table and column shows that the migration completed.
 func migrationExpectations(version int) ([]tableExpectation, bool) {
+	if version == 13 {
+		return []tableExpectation{
+			{
+				name: "tb_oauth_consents",
+				columns: []string{
+					"id", "user_id", "client_id", "client_name", "scopes", "resource",
+					"consented_at", "last_used_at", "revoked_at", "active", "created_at",
+				},
+			},
+			{
+				name: "tb_oauth_refresh_tokens",
+				columns: []string{
+					"id", "consent_id", "token_hash", "scopes", "resource", "expires_at",
+					"replaced_at", "revoked_at", "created_at",
+				},
+			},
+		}, true
+	}
 	if version == 12 {
 		return []tableExpectation{{
 			name: "tb_agent_tokens",
