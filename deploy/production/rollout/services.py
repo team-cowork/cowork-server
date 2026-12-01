@@ -4,6 +4,8 @@ import re
 import subprocess
 import time
 
+from .platform import matches_app_image
+
 STATE_KEY = 'cowork:deployment:services'
 SET_STATE = """local current=redis.call('HGET',KEYS[1],ARGV[1]);
 if current then local ok,value=pcall(cjson.decode,current);
@@ -102,12 +104,42 @@ class Services:
             job = self.platform.api('job/' + job_id, missing=True)
             if job is None:
                 continue  # OpenTofu creates missing jobs.
-            images = [task['Config'].get('image') for group in job['TaskGroups'] if group['Name'] == 'app'
-                      for task in group['Tasks'] if task['Name'] == 'app']
-            if images != [app_images[job_id]]:
-                print(job_id + ': registered app image differs from release', flush=True)
+            if not matches_app_image(job, app_images[job_id]):
+                print(job_id + ': app is stopped or its image differs from release', flush=True)
                 drifted[job_id] = job
         return drifted
+
+    def verify_release_jobs(self, app_images, indices):
+        for job_id, image in app_images.items():
+            job = self.platform.api('job/' + job_id)
+            if job['JobModifyIndex'] != indices[job_id] or not matches_app_image(job, image):
+                raise RuntimeError(job_id + ': release image or job index changed before accepting the rollout')
+
+    def rollback_jobs(self, flagged, previous):
+        restored = {}
+        for job_id in sorted(flagged):
+            before = previous.get(job_id)
+            current = self.platform.api('job/' + job_id, missing=True)
+            if current is None:
+                if before is not None:
+                    raise RuntimeError(job_id + ': job disappeared before rollback')
+                continue
+            index = current['JobModifyIndex']
+            if before is None or index != before['JobModifyIndex']:
+                # OpenTofu's refresh can observe someone else's write, even after a partial apply.
+                version = before['Version'] + 1 if before is not None else 0
+                if (not current.get('NomadTokenID') or current['NomadTokenID'] not in self.platform.nomad_accessors
+                        or current['Version'] != version
+                        or (before is not None and current['CreateIndex'] != before['CreateIndex'])):
+                    raise RuntimeError(job_id + ': refusing to roll back a job revision not owned by this run')
+                if before is None:
+                    # Nomad's purge API has no index precondition. Stop our revision with CAS instead.
+                    self.platform.register_job({**current, 'Stop': True}, index)
+                    continue
+                index = self.platform.register_previous_job(job_id, before, expected_index=index)
+            if not before.get('Stop'):
+                restored[job_id] = index
+        self.platform.wait_jobs(restored, previous)
 
     def apply(self, variables, plan_file, changed, app_images, specs, run_id, *, gateway_available):
         drifted = self.image_drift(app_images, planned=changed)
@@ -118,8 +150,8 @@ class Services:
                 job = self.platform.api('job/' + job_id, missing=True)
                 if job is not None:
                     previous[job_id] = job
+        active_before = {job_id for job_id, job in previous.items() if not job.get('Stop')}
         flagged = set()
-        repaired = {}
         started = False
         try:
             for job_id in sorted(flag_services):
@@ -132,14 +164,14 @@ class Services:
             started = True
             indices = self.platform.tofu_apply_plan('apps', variables, plan_file)
             for job_id, job in drifted.items():
-                repaired[job_id] = self.platform.register_job(specs[job_id], job['JobModifyIndex'])
-            indices.update(repaired)
-            self.platform.wait_jobs(indices, specs)
+                indices[job_id] = self.platform.register_job(specs[job_id], job['JobModifyIndex'])
+            self.platform.wait_jobs(indices, specs, app_images=app_images)
             # The active Gateway has no upstream for a service's first deployment.
-            if gateway_available and (existing := flagged & previous.keys()):
+            if gateway_available and (existing := flagged & active_before):
                 self.gateway.wait_upstreams(existing)
             if not gateway_available or 'cowork-authorization' in flagged:
                 self.wait_authorization_consumer()
+            self.verify_release_jobs(app_images, indices)
             for job_id in sorted(flagged):
                 if gateway_available:
                     self.state_clear(job_id, run_id)
@@ -165,21 +197,10 @@ class Services:
             if not gateway_available:
                 raise RuntimeError('Gateway is unavailable; business jobs and recovery flags remain '
                                    'for the next CD run') from error
-            existing = flagged & previous.keys()
+            existing = flagged & active_before
             if started:
                 try:
-                    # Restore initial absence so retries still recognize a first deployment.
-                    for job_id in sorted(flagged - previous.keys()):
-                        self.platform.api('job/' + job_id + '?purge=true', method='DELETE', missing=True)
-                    restored = {}
-                    for job_id in sorted(existing):
-                        if job_id in drifted and job_id not in repaired:
-                            # No confirmed write. Wait on the original index without overwriting another writer.
-                            restored[job_id] = previous[job_id]['JobModifyIndex']
-                        else:
-                            restored[job_id] = self.platform.register_previous_job(
-                                job_id, previous[job_id], expected_index=repaired.get(job_id))
-                    self.platform.wait_jobs(restored, previous)
+                    self.rollback_jobs(flagged, previous)
                 except Exception as error:
                     raise RuntimeError('Business deployment and automatic rollback both failed (' +
                                        type(error).__name__ + '); recovery flags remain') from None
