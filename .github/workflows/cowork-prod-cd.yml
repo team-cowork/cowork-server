@@ -314,18 +314,25 @@ jobs:
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
           permission-contents: write
       - name: Fast-forward Or Merge The Manifest Commit
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
           MANIFEST_SHA: ${{ needs.manifest.outputs.sha }}
-        run: |
-          if gh api --silent --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/develop" \
-              -f sha="$MANIFEST_SHA" -F force=false; then
-            exit 0
-          fi
-          # develop may have advanced while the release was being built.
-          gh api --silent --method POST "repos/$GITHUB_REPOSITORY/merges" \
-            -f base=develop -f head="$MANIFEST_SHA" \
-            -f commit_message="Merge release ${MANIFEST_SHA:0:7} into develop"
+        with:
+          github-token: ${{ steps.app.outputs.token }}
+          script: |
+            const sha = process.env.MANIFEST_SHA;
+            try {
+              await github.rest.git.updateRef({ ...context.repo, ref: 'heads/develop', sha, force: false });
+              return;
+            } catch (error) {
+              if (![409, 422].includes(error.status) || error.response?.data?.message !== 'Update is not a fast forward') {
+                throw error;
+              }
+            }
+            await github.rest.repos.merge({
+              ...context.repo, base: 'develop', head: sha,
+              commit_message: `Merge release ${sha.slice(0, 7)} into develop`,
+            });
 
   apply:
     name: Apply All Production VMs
@@ -473,7 +480,7 @@ jobs:
       - name: Determine Status
         id: status
         env:
-          RESULTS: "${{ needs.prepare.result }} ${{ needs.build-images.result }} ${{ needs.sync-secrets.result }} ${{ needs.manifest.result }} ${{ needs.sync-develop.result }} ${{ needs.apply.result }} ${{ needs.publish.result }}"
+          RESULTS: "${{ needs.prepare.result }} ${{ needs.build-images.result }} ${{ needs.sync-secrets.result }} ${{ needs.manifest.result }} ${{ needs.apply.result }} ${{ needs.publish.result }}"
           APPLY_RESULT: ${{ needs.apply.result }}
           MODE: ${{ needs.prepare.outputs.mode || inputs.operation || 'release' }}
         run: |
