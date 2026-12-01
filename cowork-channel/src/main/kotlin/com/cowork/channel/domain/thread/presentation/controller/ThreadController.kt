@@ -16,6 +16,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse
 import io.swagger.v3.oas.annotations.responses.ApiResponses
 import io.swagger.v3.oas.annotations.security.SecurityRequirement
 import io.swagger.v3.oas.annotations.tags.Tag
+import jakarta.validation.Valid
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
 import org.springframework.data.domain.Sort
@@ -142,7 +143,7 @@ class ThreadController(
     fun createThread(
         @Parameter(hidden = true) @RequestHeader("X-User-Id") userId: Long,
         @PathVariable channelId: Long,
-        @RequestBody request: CreateThreadRequest,
+        @Valid @RequestBody request: CreateThreadRequest,
     ): ThreadResponse = createThreadService.createThread(userId, channelId, request)
 
     @Operation(summary = "스레드 목록 조회", security = [SecurityRequirement(name = "BearerAuth")])
@@ -261,6 +262,6 @@ class ThreadController(
         @Parameter(hidden = true) @RequestHeader("X-User-Id") userId: Long,
         @PathVariable channelId: Long,
         @PathVariable threadId: Long,
-        @RequestBody request: UpdateThreadRequest,
+        @Valid @RequestBody request: UpdateThreadRequest,
     ): ThreadResponse = updateThreadService.updateThread(userId, channelId, threadId, request)
 }

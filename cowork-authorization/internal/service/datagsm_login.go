@@ -113,11 +113,6 @@ func (s *DataGSMLogin) AllowsOrigin(origin string) bool {
 	return false
 }
 
-// Begin creates a login attempt. A positive linkUserID makes it a link attempt for that cowork user.
-func (s *DataGSMLogin) Begin(ctx context.Context, redirectURI string, linkUserID int64) (string, string, error) {
-	return s.begin(ctx, redirectURI, LoginAttempt{Provider: ProviderDataGSM, LinkUserID: linkUserID})
-}
-
 func (s *DataGSMLogin) begin(ctx context.Context, redirectURI string, loginAttempt LoginAttempt) (string, string, error) {
 	client := s.clients[redirectURI]
 	if client == nil {

@@ -300,6 +300,40 @@ jobs:
           RELEASE_APP_SLUG: ${{ steps.app.outputs.app-slug }}
         run: python3 -m deploy.production.release commit-manifest
 
+  sync-develop:
+    name: Sync Release Commit To develop
+    needs: manifest
+    if: ${{ !cancelled() && needs.manifest.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3
+        id: app
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+      - name: Fast-forward Or Merge The Manifest Commit
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
+        env:
+          MANIFEST_SHA: ${{ needs.manifest.outputs.sha }}
+        with:
+          github-token: ${{ steps.app.outputs.token }}
+          script: |
+            const sha = process.env.MANIFEST_SHA;
+            try {
+              await github.rest.git.updateRef({ ...context.repo, ref: 'heads/develop', sha, force: false });
+              return;
+            } catch (error) {
+              if (![409, 422].includes(error.status) || error.response?.data?.message !== 'Update is not a fast forward') {
+                throw error;
+              }
+            }
+            await github.rest.repos.merge({
+              ...context.repo, base: 'develop', head: sha,
+              commit_message: `Merge release ${sha.slice(0, 7)} into develop`,
+            });
+
   apply:
     name: Apply All Production VMs
     needs: [prepare, manifest]
@@ -425,7 +459,7 @@ jobs:
   notify:
     name: Send Deployment Notification
     runs-on: ubuntu-latest
-    needs: [prepare, build-images, sync-secrets, manifest, apply, publish]
+    needs: [prepare, build-images, sync-secrets, manifest, sync-develop, apply, publish]
     env:
       RESULT_LABELS: '{"success":"성공","failure":"실패","cancelled":"취소됨","skipped":"건너뜀","neutral":"중립","timed_out":"시간 초과","action_required":"조치 필요","stale":"만료됨"}'
     if: >-
@@ -497,6 +531,7 @@ jobs:
             **이미지 빌드:** ${{ fromJSON(env.RESULT_LABELS)[needs.build-images.result] || '확인 불가' }}
             **설정 동기화:** ${{ fromJSON(env.RESULT_LABELS)[needs.sync-secrets.result] || '확인 불가' }}
             **매니페스트 반영:** ${{ fromJSON(env.RESULT_LABELS)[needs.manifest.result] || '확인 불가' }}
+            **develop 동기화:** ${{ fromJSON(env.RESULT_LABELS)[needs.sync-develop.result] || '확인 불가' }}
             **${{ steps.status.outputs.apply_label }}:** ${{ fromJSON(env.RESULT_LABELS)[needs.apply.result] || '확인 불가' }}
             **릴리스 게시:** ${{ fromJSON(env.RESULT_LABELS)[needs.publish.result] || '확인 불가' }}
 

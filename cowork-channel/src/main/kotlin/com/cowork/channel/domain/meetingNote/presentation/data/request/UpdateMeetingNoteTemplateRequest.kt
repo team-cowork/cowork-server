@@ -1,3 +1,8 @@
 package com.cowork.channel.domain.meetingNote.presentation.data.request
 
-data class UpdateMeetingNoteTemplateRequest(val name: String)
+import org.hibernate.validator.constraints.CodePointLength
+
+data class UpdateMeetingNoteTemplateRequest(
+    @field:CodePointLength(max = 100, message = "회의록 템플릿 이름은 100자를 초과할 수 없습니다.")
+    val name: String,
+)

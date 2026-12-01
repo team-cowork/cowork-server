@@ -9,11 +9,11 @@ func Document() *openapi3.T {
 		Info: &openapi3.Info{
 			Title:       "cowork Authorization API",
 			Version:     "20261201.0",
-			Description: "DataGSM 또는 GitHub 계정으로 로그인하고 cowork 토큰을 발급하거나 갱신합니다.",
+			Description: "GitHub 로그인, DataGSM 학생 정보 연결, cowork 토큰 발급과 갱신을 제공합니다.",
 		},
 		Servers: openapi3.Servers{{URL: "/api/authorization", Description: "Gateway"}},
 		Tags: openapi3.Tags{
-			{Name: "auth", Description: "로그인, 로그인 수단 연결, 토큰 발급, 갱신, 로그아웃을 처리합니다."},
+			{Name: "auth", Description: "로그인, 외부 계정 연결, 토큰 발급, 갱신, 로그아웃을 처리합니다."},
 			{Name: "agent-tokens", Description: "AI 코딩 에이전트 전용 토큰을 발급, 조회, 폐기하고 액세스 토큰으로 교환합니다."},
 			{Name: "events", Description: "DataGSM의 사용자 변경 이벤트를 수신합니다."},
 		},
