@@ -21,7 +21,6 @@ const (
 	UserIdentityCommandUpsert        = "UPSERT"
 	UserIdentityCommandLink          = "LINK"
 	UserIdentityCommandSchoolLogin   = "SCHOOL_LOGIN"
-	UserIdentityCommandSignIn        = "SIGN_IN"
 	UserIdentityPending              = "PENDING"
 	UserIdentitySucceeded            = "SUCCEEDED"
 	UserIdentityFailed               = "FAILED"
@@ -154,10 +153,6 @@ func ValidateUserIdentityCommand(command UserIdentityCommand) error {
 		if command.AccountID != nil || command.Provider != "DATAGSM" || gh == nil || !gh.GSMEmailVerified ||
 			gh.ID <= 0 || !ValidGitHubLogin(gh.Login) || !validText(gh.Name, 50) || !validText(gh.Email, 255) {
 			return errors.New("SCHOOL_LOGIN requires verified GitHub and DataGSM identities")
-		}
-	case UserIdentityCommandSignIn:
-		if command.AccountID != nil || command.Provider != "DATAGSM" {
-			return errors.New("SIGN_IN requires DATAGSM")
 		}
 	case UserIdentityCommandUpsert:
 		if command.AccountID != nil {

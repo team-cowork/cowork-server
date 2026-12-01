@@ -24,7 +24,7 @@ func paths() *openapi3.Paths {
 	}})
 	paths.Set("/auth/authorize", &openapi3.PathItem{Post: &openapi3.Operation{
 		Summary:     "로그인 시작",
-		Description: "등록된 콜백 URL로 로그인 시도를 생성합니다. provider를 생략하면 GitHub로 시작합니다. GitHub가 설정되지 않은 환경에서 provider를 생략하면 400을 반환합니다. DATAGSM은 DataGSM이 이미 연결된 계정의 로그인에만 사용할 수 있습니다. 반환된 authorization_url로 이동하고 쿠키를 유지한 채 /auth/callback에 GitHub 콜백을 전달합니다. 콜백이 202를 반환하면 그 응답의 authorization_url로 이동해 DataGSM 인증을 마치고, 202 응답의 쿠키를 유지한 채 DataGSM 콜백을 /auth/callback에 다시 전달합니다. 시도는 10분 뒤 만료됩니다.",
+		Description: "등록된 콜백 URL로 GitHub 로그인을 시작합니다. GitHub가 설정되지 않은 환경에서는 400을 반환합니다. 반환된 authorization_url로 이동하고 쿠키를 유지한 채 /auth/callback에 GitHub 콜백을 전달합니다. 콜백이 202를 반환하면 그 응답의 authorization_url로 이동해 DataGSM 인증을 마치고, 202 응답의 쿠키를 유지한 채 DataGSM 콜백을 /auth/callback에 다시 전달합니다. 시도는 10분 뒤 만료됩니다.",
 		Tags:        []string{"auth"},
 		RequestBody: &openapi3.RequestBodyRef{Value: &openapi3.RequestBody{
 			Description: "등록된 콜백 URL",
@@ -42,8 +42,8 @@ func paths() *openapi3.Paths {
 		),
 	}})
 	paths.Set("/auth/link/authorize", &openapi3.PathItem{Post: &openapi3.Operation{
-		Summary:     "로그인 수단 연결 시작",
-		Description: "현재 계정에 GitHub 또는 DataGSM 로그인을 연결하는 시도를 생성합니다. 반환된 authorization_url로 이동하고 쿠키를 유지한 채 /auth/link/callback에 콜백을 전달합니다. 시도는 시작한 사용자만 완료할 수 있고 10분 뒤 만료됩니다.",
+		Summary:     "외부 계정 연결 시작",
+		Description: "현재 cowork 계정에 GitHub 계정이나 DataGSM 학생 정보를 연결합니다. 반환된 authorization_url로 이동하고 쿠키를 유지한 채 /auth/link/callback에 콜백을 전달합니다. 시도는 시작한 사용자만 완료할 수 있고 10분 뒤 만료됩니다.",
 		Tags:        []string{"auth"},
 		Security:    &openapi3.SecurityRequirements{{"BearerAuth": {}}},
 		RequestBody: &openapi3.RequestBodyRef{Value: &openapi3.RequestBody{
@@ -62,8 +62,8 @@ func paths() *openapi3.Paths {
 		),
 	}})
 	paths.Set("/auth/link/callback", &openapi3.PathItem{Post: &openapi3.Operation{
-		Summary:     "로그인 수단 연결 완료",
-		Description: "연결 시작 때 받은 쿠키와 콜백의 state, code 또는 error를 전달합니다. 연결해도 세션은 바뀌지 않습니다. 공통 프로필도 바뀌지 않지만, GitHub를 연결하면 GitHub 아이디를 GitHub가 확인한 값으로 바꿉니다. DataGSM을 연결하면 DataGSM에서 조회한 학생 정보가 추가됩니다. 이후 학생 정보는 DataGSM 학생 정보 변경 이벤트로 갱신됩니다. 다른 계정에 연결된 로그인 수단이나 DataGSM 학생 ID, 같은 공급자가 이미 연결된 계정, 학생 정보가 이미 있는 계정에는 연결할 수 없습니다.",
+		Summary:     "외부 계정 연결 완료",
+		Description: "연결 시작 때 받은 쿠키와 콜백의 state, code 또는 error를 전달합니다. 연결해도 세션은 바뀌지 않습니다. 공통 프로필도 바뀌지 않지만, GitHub를 연결하면 GitHub 아이디를 GitHub가 확인한 값으로 바꿉니다. DataGSM을 연결하면 DataGSM에서 조회한 학생 정보가 추가됩니다. 이후 학생 정보는 DataGSM 학생 정보 변경 이벤트로 갱신됩니다. 다른 계정에 연결된 외부 계정이나 DataGSM 학생 ID, 같은 공급자가 이미 연결된 계정, 학생 정보가 이미 있는 계정에는 연결할 수 없습니다.",
 		Tags:        []string{"auth"},
 		Security:    &openapi3.SecurityRequirements{{"BearerAuth": {}}},
 		RequestBody: &openapi3.RequestBodyRef{Value: &openapi3.RequestBody{
@@ -76,14 +76,14 @@ func paths() *openapi3.Paths {
 			openapi3.WithName("204", openapi3.NewResponse().WithDescription("연결 완료. 응답 본문은 없습니다.")),
 			openapi3.WithName("400", jsonResponse("필수 요청 값이 없거나 형식이 잘못됨", "github_com_cowork_authorization_internal_apidoc.Error")),
 			openapi3.WithName("401", jsonResponse("인증 실패 또는 다른 사용자가 시작한 연결 시도", "github_com_cowork_authorization_internal_apidoc.Error")),
-			openapi3.WithName("409", jsonResponse("이미 연결된 로그인 수단", "github_com_cowork_authorization_internal_apidoc.Error")),
+			openapi3.WithName("409", jsonResponse("이미 연결된 외부 계정", "github_com_cowork_authorization_internal_apidoc.Error")),
 			openapi3.WithName("429", jsonResponse("요청 한도 초과", "github_com_cowork_authorization_internal_apidoc.Error")),
 			openapi3.WithName("503", jsonResponse("인증 서비스를 일시적으로 사용할 수 없음", "github_com_cowork_authorization_internal_apidoc.Error")),
 		),
 	}})
 	paths.Set("/auth/callback", &openapi3.PathItem{Post: &openapi3.Operation{
 		Summary:     "인가 코드로 토큰 발급",
-		Description: "각 단계에서 받은 쿠키와 공급자의 콜백을 한 번씩 전달합니다. DataGSM 단독 로그인은 DataGSM이 연결된 계정에만 토큰을 발급하고, 연결된 계정이 없으면 409를 반환합니다. GitHub가 확인한 gsm.hs.kr 이메일이 있고 DataGSM이 연결되지 않았으면 202 응답의 authorization_url로 이동한 뒤 DataGSM 콜백을 이 경로로 전달합니다. 두 인증을 같은 계정에 연결하면 토큰을 발급합니다. 두 로그인 수단이 서로 다른 계정에 연결되어 있으면 409를 반환합니다.",
+		Description: "각 단계에서 받은 쿠키와 공급자의 콜백을 한 번씩 전달합니다. GitHub가 확인한 gsm.hs.kr 이메일이 있고 DataGSM이 연결되지 않았으면 202 응답의 authorization_url로 이동한 뒤 DataGSM 콜백을 이 경로로 전달합니다. 두 인증을 같은 계정에 연결하면 토큰을 발급합니다. GitHub와 DataGSM이 서로 다른 cowork 계정에 연결되어 있으면 409를 반환합니다.",
 		Tags:        []string{"auth"},
 		RequestBody: &openapi3.RequestBodyRef{Value: &openapi3.RequestBody{
 			Description: "공급자 콜백",
@@ -94,10 +94,10 @@ func paths() *openapi3.Paths {
 		}},
 		Responses: openapi3.NewResponses(
 			openapi3.WithName("200", cookieResponse("새 토큰 쌍", "github_com_cowork_authorization_internal_apidoc.Success-github_com_cowork_authorization_internal_service_TokenPair", "WebSocket 인증 쿠키(cowork_ws_token, Path=/ws)")),
-			openapi3.WithName("202", cookieResponse("DataGSM 로그인 필요", "internal_handler.AcceptedLoginStartResponse", "DataGSM 콜백에 필요한 일회성 로그인 쿠키")),
+			openapi3.WithName("202", cookieResponse("DataGSM 학생 인증 필요", "internal_handler.AcceptedLoginStartResponse", "DataGSM 콜백에 필요한 일회성 로그인 쿠키")),
 			openapi3.WithName("400", jsonResponse("필수 요청 값이 없거나 형식이 잘못됨", "github_com_cowork_authorization_internal_apidoc.Error")),
 			openapi3.WithName("401", jsonResponse("인가 코드 검증 실패", "github_com_cowork_authorization_internal_apidoc.Error")),
-			openapi3.WithName("409", jsonResponse("기존 계정과 충돌하거나 GitHub로 가입해야 함", "github_com_cowork_authorization_internal_apidoc.Error")),
+			openapi3.WithName("409", jsonResponse("기존 계정과 충돌", "github_com_cowork_authorization_internal_apidoc.Error")),
 			openapi3.WithName("429", jsonResponse("요청 한도 초과", "github_com_cowork_authorization_internal_apidoc.Error")),
 			openapi3.WithName("503", jsonResponse("인증 서비스를 일시적으로 사용할 수 없음", "github_com_cowork_authorization_internal_apidoc.Error")),
 		),

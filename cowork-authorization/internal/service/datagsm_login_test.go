@@ -133,7 +133,7 @@ func newLoginFixture(t *testing.T) *loginFixture {
 }
 func (f *loginFixture) begin(t *testing.T) (string, url.Values) {
 	t.Helper()
-	raw, session, err := f.login.Begin(context.Background(), "https://app.example/callback", 0)
+	raw, session, err := f.login.begin(context.Background(), "https://app.example/callback", LoginAttempt{Provider: ProviderDataGSM, LinkUserID: 7})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +152,7 @@ func (f *loginFixture) begin(t *testing.T) (string, url.Values) {
 	return session, url.Values{"state": {q.Get("state")}, "code": {"provider-code"}}
 }
 
-// complete follows the CompleteLogin path: it consumes the attempt, then completes it.
+// complete consumes the saved attempt before verifying the provider callback.
 func (f *loginFixture) complete(session string, callback url.Values) (*oauth.UserInfo, error) {
 	attempt, err := f.login.take(context.Background(), session)
 	if err != nil {
@@ -335,11 +335,11 @@ func TestLoginStorageAndOriginPolicy(t *testing.T) {
 			t.Fatal(origin)
 		}
 	}
-	if _, _, err := f.login.Begin(context.Background(), "https://evil.example/callback", 0); !errors.Is(err, ErrInvalidLoginRequest) {
+	if _, _, err := f.login.begin(context.Background(), "https://evil.example/callback", LoginAttempt{Provider: ProviderDataGSM, LinkUserID: 7}); !errors.Is(err, ErrInvalidLoginRequest) {
 		t.Fatal(err)
 	}
 	f.store.err = errors.New("Redis unavailable")
-	if _, _, err := f.login.Begin(context.Background(), "https://app.example/callback", 0); !errors.Is(err, ErrAuthenticationUnavailable) {
+	if _, _, err := f.login.begin(context.Background(), "https://app.example/callback", LoginAttempt{Provider: ProviderDataGSM, LinkUserID: 7}); !errors.Is(err, ErrAuthenticationUnavailable) {
 		t.Fatal(err)
 	}
 }
@@ -446,34 +446,25 @@ func TestDataGSMLinkIsBoundToTheUserWhoStartedItAndCarriesTheStudent(t *testing.
 	}
 }
 
-func TestStandaloneDataGSMOnlySignsInLinkedAccounts(t *testing.T) {
-	f := newLoginFixture(t)
-	cfg := &config.AppConfig{JWTSecret: "unit-secret", JWTAccessExpire: time.Minute, JWTRefreshExpire: time.Hour}
-	identity := &fakeIdentityCoordinator{userID: 7}
-	svc := NewAuthService(cfg, identity, &fakeRefreshTokenStore{}, NewTokenService(cfg), f.login, nil)
-	if _, _, err := svc.BeginLogin(context.Background(), "", "https://app.example/callback"); !errors.Is(err, ErrInvalidLoginRequest) {
-		t.Fatalf("an empty provider started DataGSM without GitHub: err=%v", err)
-	}
-	raw, _, err := svc.BeginLogin(context.Background(), ProviderDataGSM, "https://app.example/callback")
-	if err != nil || !strings.Contains(raw, "nonce=") {
-		t.Fatalf("DataGSM login did not start: url=%q err=%v", raw, err)
-	}
-	// Attempts saved before the provider field existed are DataGSM attempts.
-	for _, provider := range []string{ProviderDataGSM} {
-		session, callback := f.begin(t)
-		attempt := f.store.attempts[HashToken(session)]
-		attempt.Provider = provider
-		f.store.attempts[HashToken(session)] = attempt
-		result, err := svc.CompleteLogin(context.Background(), session, callback, "")
-		if err != nil || result.Tokens == nil || identity.command.CommandType != domain.UserIdentityCommandSignIn ||
-			identity.command.Provider != ProviderDataGSM || identity.command.GitHubIdentity != nil {
-			t.Fatalf("provider %q: result=%+v err=%v command=%+v", provider, result, err, identity.command)
-		}
-	}
-	// The user service refuses SIGN_IN without a DataGSM binding, so no account is created.
-	identity.err = ErrGitHubLoginRequired
-	session, callback := f.begin(t)
-	if result, err := svc.CompleteLogin(context.Background(), session, callback, ""); !errors.Is(err, ErrGitHubLoginRequired) || result != nil {
-		t.Fatalf("unlinked DataGSM signed in: result=%+v err=%v", result, err)
+func TestDataGSMLoginCallbackRequiresPriorGitHubAuthentication(t *testing.T) {
+	for _, provider := range []string{ProviderDataGSM, providerSchoolLogin} {
+		t.Run(provider, func(t *testing.T) {
+			f := newLoginFixture(t)
+			identity := &fakeIdentityCoordinator{userID: 7}
+			store := &fakeRefreshTokenStore{}
+			cfg := &config.AppConfig{JWTSecret: "unit-secret", JWTAccessExpire: time.Minute, JWTRefreshExpire: time.Hour}
+			svc := NewAuthService(cfg, identity, store, NewTokenService(cfg), f.login, nil)
+
+			session, callback := f.begin(t)
+			key := HashToken(session)
+			attempt := f.store.attempts[key]
+			attempt.Provider, attempt.LinkUserID = provider, 0
+			f.store.attempts[key] = attempt
+
+			result, err := svc.CompleteLogin(context.Background(), session, callback, "")
+			if !errors.Is(err, ErrAuthenticationRejected) || result != nil || f.calls != 0 || identity.calls != 0 || store.createdToken != nil {
+				t.Fatalf("result=%v err=%v provider calls=%d identity calls=%d", result, err, f.calls, identity.calls)
+			}
+		})
 	}
 }

@@ -2,10 +2,10 @@
 
 ## 역할
 
-DataGSM/GitHub 로그인과 인증 토큰/로그인 세션을 관리합니다.
+GitHub 로그인, DataGSM 학생 정보 연결, 인증 토큰과 로그인 세션을 관리합니다.
 
-- OAuth2 PKCE·OIDC 로그인과 cowork JWT 발급/갱신/로그아웃
-- GitHub OAuth 로그인, 검증된 학교 이메일이 있는 계정의 DataGSM 연결, 기존 계정의 로그인 수단 연결
+- GitHub OAuth PKCE 로그인과 cowork JWT 발급/갱신/로그아웃
+- 검증된 학교 이메일이 있는 계정의 DataGSM OIDC 학생 인증과 로그인 후 외부 계정 연결
 - AI 코딩 에이전트 전용 토큰 발급·조회·폐기와 scope를 담은 액세스 JWT 교환
 - 고정 개발 계정 로그인. 클라이언트는 Gateway에 `X-Dev-Credential` 헤더를 보내고 요청 본문에 `id`와 `password`를 보냅니다.
 - 사용자 계정·프로필 소유 서비스인 cowork-user에 로그인 정보 동기화 요청
