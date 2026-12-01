@@ -1,6 +1,7 @@
 package com.cowork.channel.domain.channel.presentation.data.request
 
 import io.swagger.v3.oas.annotations.media.Schema
+import org.hibernate.validator.constraints.CodePointLength
 
 data class CreateChannelRequest(
     val teamId: Long,
@@ -13,6 +14,7 @@ data class CreateChannelRequest(
     var name: String,
     val type: String,
     val viewType: String,
+    @field:CodePointLength(max = 500, message = "채널 설명은 500자를 초과할 수 없습니다.")
     val description: String? = null,
     val isPrivate: Boolean = false,
 
