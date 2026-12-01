@@ -241,10 +241,16 @@ func TestGitHubLoginStartRequiresAConfiguredProviderAndCallback(t *testing.T) {
 	if _, _, err := f.svc.BeginLogin(context.Background(), "GOOGLE", githubCallback); !errors.Is(err, ErrInvalidLoginRequest) {
 		t.Fatalf("unknown provider err=%v", err)
 	}
+	if _, _, err := f.svc.BeginLogin(context.Background(), ProviderDataGSM, "https://app.example/callback"); !errors.Is(err, ErrInvalidLoginRequest) || len(f.store.attempts) != 0 {
+		t.Fatalf("standalone DataGSM login err=%v, attempts=%d", err, len(f.store.attempts))
+	}
 	if _, _, err := f.svc.BeginLink(context.Background(), 7, "DEV", "https://app.example/callback"); !errors.Is(err, ErrInvalidLoginRequest) {
 		t.Fatalf("developer link err=%v", err)
 	}
 	f.svc.github = nil
+	if _, _, err := f.svc.BeginLogin(context.Background(), "", "https://app.example/callback"); !errors.Is(err, ErrInvalidLoginRequest) {
+		t.Fatalf("defaulted to another provider without GitHub: %v", err)
+	}
 	if _, _, err := f.svc.BeginLogin(context.Background(), ProviderGitHub, githubCallback); !errors.Is(err, ErrInvalidLoginRequest) {
 		t.Fatalf("disabled provider err=%v", err)
 	}
