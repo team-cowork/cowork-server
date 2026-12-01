@@ -1,9 +1,6 @@
 package config
 
-import (
-	"testing"
-	"time"
-)
+import "testing"
 
 func TestRegisteredRedirectURIs(t *testing.T) {
 	for _, tc := range []struct {
@@ -75,29 +72,6 @@ func TestMCPOAuthConfiguration(t *testing.T) {
 		}
 		if tc.valid && (cfg.PublicAPIBaseURL != tc.wantBase || cfg.MCPResourceURL != tc.wantResource || cfg.OAuthConsentURL != tc.wantConsent) {
 			t.Fatalf("case=%+v cfg=%+v", tc, cfg)
-		}
-	}
-}
-
-func TestJWTAgentAccessExpireConfiguration(t *testing.T) {
-	for _, tc := range []struct {
-		raw   string
-		want  time.Duration
-		valid bool
-	}{
-		{"", 10 * time.Minute, true},
-		{"5m", 5 * time.Minute, true},
-		{"15m", 15 * time.Minute, true},
-		{"0s", 0, false},
-		{"-5m", 0, false},
-		{"invalid", 0, false},
-	} {
-		got, err := parseJWTAgentAccessExpire(tc.raw)
-		if (err == nil) != tc.valid {
-			t.Fatalf("raw=%q err=%v want valid=%v", tc.raw, err, tc.valid)
-		}
-		if tc.valid && got != tc.want {
-			t.Fatalf("raw=%q got=%v want=%v", tc.raw, got, tc.want)
 		}
 	}
 }

@@ -54,7 +54,6 @@ DataGSM/GitHub 로그인과 인증 토큰/로그인 세션을 관리합니다.
 | `MCP_RESOURCE_URL` | 선택. MCP OAuth 토큰을 받을 cowork MCP 서버 주소. 기본값 `PUBLIC_API_BASE_URL` + `/mcp` |
 | `OAUTH_CONSENT_URL` | 선택. MCP OAuth 동의 화면 주소. 기본값 `cowork://oauth/consent` |
 | `JWT_ACCESS_EXPIRE`                                           | Access JWT 유효기간                                                                                                                               |
-| `JWT_AGENT_ACCESS_EXPIRE`                                     | 선택. 에이전트 토큰 교환·MCP OAuth 액세스 JWT 유효기간. 기본값 `10m`                                                                              |
 | `JWT_REFRESH_EXPIRE`                                          | Refresh JWT 유효기간                                                                                                                              |
 | `KAFKA_BOOTSTRAP_SERVERS`                                     | Kafka broker 목록                                                                                                                                 |
 | `KAFKA_SECURITY_PROTOCOL`                                     | 운영에서는 SASL_SSL                                                                                                                               |

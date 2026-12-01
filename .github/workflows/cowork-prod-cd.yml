@@ -202,7 +202,6 @@ jobs:
           GH_VARIABLE_GRAFANA_ROOT_URL: ${{ contains(matrix.variable_names, 'GRAFANA_ROOT_URL') && vars.GRAFANA_ROOT_URL || '' }}
           GH_VARIABLE_JIRA_ACCOUNT_SHARE_CLIENT_ID: ${{ contains(matrix.variable_names, 'JIRA_ACCOUNT_SHARE_CLIENT_ID') && vars.JIRA_ACCOUNT_SHARE_CLIENT_ID || '' }}
           GH_VARIABLE_JWT_ACCESS_EXPIRE: ${{ contains(matrix.variable_names, 'JWT_ACCESS_EXPIRE') && vars.JWT_ACCESS_EXPIRE || '' }}
-          GH_VARIABLE_JWT_AGENT_ACCESS_EXPIRE: ${{ contains(matrix.variable_names, 'JWT_AGENT_ACCESS_EXPIRE') && vars.JWT_AGENT_ACCESS_EXPIRE || '' }}
           GH_VARIABLE_JWT_REFRESH_EXPIRE: ${{ contains(matrix.variable_names, 'JWT_REFRESH_EXPIRE') && vars.JWT_REFRESH_EXPIRE || '' }}
           GH_VARIABLE_LIVEKIT_WS_URL: ${{ contains(matrix.variable_names, 'LIVEKIT_WS_URL') && vars.LIVEKIT_WS_URL || '' }}
           GH_VARIABLE_MCP_RESOURCE_URL: ${{ contains(matrix.variable_names, 'MCP_RESOURCE_URL') && vars.MCP_RESOURCE_URL || '' }}

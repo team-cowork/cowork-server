@@ -13,6 +13,8 @@ import (
 	"github.com/cowork/authorization/internal/domain"
 )
 
+const agentAccessExpire = 10 * time.Minute
+
 type Claims struct {
 	jwt.RegisteredClaims
 	Email   string `json:"email"`
@@ -91,10 +93,7 @@ func (s *TokenService) AccessExpire() time.Duration {
 }
 
 func (s *TokenService) AgentAccessExpire() time.Duration {
-	if s.cfg.JWTAgentAccessExpire > 0 {
-		return s.cfg.JWTAgentAccessExpire
-	}
-	return s.cfg.JWTAccessExpire
+	return agentAccessExpire
 }
 
 func (s *TokenService) GenerateRefreshToken() (rawToken, tokenHash string, err error) {

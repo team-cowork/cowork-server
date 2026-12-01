@@ -73,10 +73,9 @@ func (s *fakeAgentTokenStore) MarkUsed(_ context.Context, id int64, at time.Time
 func newUnitAgentTokenService(now time.Time) (*AgentTokenService, *fakeAgentTokenStore) {
 	store := &fakeAgentTokenStore{tokens: map[string]*domain.AgentToken{}}
 	tokenSvc := NewTokenService(&config.AppConfig{
-		JWTSecret:            "unit-test-secret",
-		JWTAccessExpire:      30 * time.Minute,
-		JWTAgentAccessExpire: 10 * time.Minute,
-		JWTRefreshExpire:     time.Hour,
+		JWTSecret:        "unit-test-secret",
+		JWTAccessExpire:  30 * time.Minute,
+		JWTRefreshExpire: time.Hour,
 	})
 	svc := NewAgentTokenService(store, tokenSvc)
 	svc.now = func() time.Time { return now }

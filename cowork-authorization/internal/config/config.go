@@ -19,7 +19,6 @@ const (
 	ProviderResultGroup           = "cowork-authorization.user-identity-result.v2"
 	ProviderResultDLT             = ProviderResultTopic + "-dlt"
 	defaultJWTAccessExpire        = "30m"
-	defaultJWTAgentAccessExpire   = "10m"
 	defaultJWTRefreshExpire       = "2160h"
 	defaultIdentityCommandTimeout = "5s"
 )
@@ -47,10 +46,9 @@ type AppConfig struct {
 	KafkaIdentityCommandTimeout time.Duration
 	KafkaTopicUserPresence      string
 
-	JWTSecret            string
-	JWTAccessExpire      time.Duration
-	JWTAgentAccessExpire time.Duration
-	JWTRefreshExpire     time.Duration
+	JWTSecret        string
+	JWTAccessExpire  time.Duration
+	JWTRefreshExpire time.Duration
 
 	PublicAPIBaseURL string
 	MCPResourceURL   string
@@ -65,10 +63,6 @@ func Load() (*AppConfig, error) {
 	accessExpire, err := time.ParseDuration(getEnvOrDefault("JWT_ACCESS_EXPIRE", defaultJWTAccessExpire))
 	if err != nil {
 		return nil, fmt.Errorf("invalid JWT_ACCESS_EXPIRE: %w", err)
-	}
-	agentAccessExpire, err := parseJWTAgentAccessExpire(os.Getenv("JWT_AGENT_ACCESS_EXPIRE"))
-	if err != nil {
-		return nil, err
 	}
 	refreshExpire, err := time.ParseDuration(getEnvOrDefault("JWT_REFRESH_EXPIRE", defaultJWTRefreshExpire))
 	if err != nil {
@@ -93,7 +87,6 @@ func Load() (*AppConfig, error) {
 		KafkaTopicUserPresence:      getEnvOrDefault("KAFKA_TOPIC_USER_PRESENCE", "user.presence.event"),
 		JWTSecret:                   os.Getenv("JWT_SECRET"),
 		JWTAccessExpire:             accessExpire,
-		JWTAgentAccessExpire:        agentAccessExpire,
 		JWTRefreshExpire:            refreshExpire,
 	}
 	cfg.DevAccounts, err = ParseDevAccounts(os.Getenv("DEV_SIGNIN_ACCOUNTS"))
@@ -199,17 +192,6 @@ func parseRedirectURIs(name, raw string) ([]string, error) {
 		return nil, fmt.Errorf("%s must contain at least one registered callback URL", name)
 	}
 	return result, nil
-}
-
-func parseJWTAgentAccessExpire(raw string) (time.Duration, error) {
-	if raw == "" {
-		raw = defaultJWTAgentAccessExpire
-	}
-	d, err := time.ParseDuration(raw)
-	if err != nil || d <= 0 {
-		return 0, fmt.Errorf("invalid JWT_AGENT_ACCESS_EXPIRE")
-	}
-	return d, nil
 }
 
 func getEnvOrDefault(key, fallback string) string {

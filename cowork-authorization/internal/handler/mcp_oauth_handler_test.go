@@ -198,7 +198,7 @@ func newOAuthTestServer() *oauthTestServer {
 		store: &fakeOAuthStore{},
 	}
 	cfg := &config.AppConfig{
-		JWTSecret: testJWTSecret, JWTAccessExpire: 30 * time.Minute, JWTAgentAccessExpire: 10 * time.Minute, JWTRefreshExpire: 24 * time.Hour,
+		JWTSecret: testJWTSecret, JWTAccessExpire: 30 * time.Minute, JWTRefreshExpire: 24 * time.Hour,
 		PublicAPIBaseURL: testIssuer, MCPResourceURL: testResource, OAuthConsentURL: testConsentURL,
 	}
 	svc := service.NewMCPOAuthService(cfg, server.fetcher, server.state, server.store, service.NewTokenService(cfg))
