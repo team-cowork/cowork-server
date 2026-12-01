@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto';
-import {Inject as inject, Injectable as injectable, type OnModuleDestroy} from '@nestjs/common';
+import {Inject as inject, Injectable as injectable, type OnApplicationShutdown} from '@nestjs/common';
 import type {Redis} from 'ioredis';
 import {AppConfigService} from '../../config/app-config.service.js';
 import {KafkaProducerService} from '../../kafka/kafka-producer.service.js';
@@ -14,7 +14,7 @@ import {TimelineApiClient, type TimelineParent} from './timeline-api.client.js';
 const TOPIC = 'github.timeline.state.v1';
 
 @injectable()
-export class TimelineSyncService implements OnModuleDestroy {
+export class TimelineSyncService implements OnApplicationShutdown {
 	private readonly manifestRedis: Redis;
 
 	constructor(
@@ -39,7 +39,7 @@ export class TimelineSyncService implements OnModuleDestroy {
 		}
 	}
 
-	onModuleDestroy(): void {
+	onApplicationShutdown(): void {
 		this.manifestRedis.disconnect();
 	}
 

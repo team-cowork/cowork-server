@@ -3,7 +3,7 @@ import {
 	Inject as inject,
 	Logger,
 	Module as nestModule,
-	type OnModuleDestroy,
+	type OnApplicationShutdown,
 } from '@nestjs/common';
 import {Redis} from 'ioredis';
 import {AppConfigService} from '../../config/app-config.service.js';
@@ -37,10 +37,11 @@ export function logRedisErrors(redis: Redis): Redis {
 	],
 	exports: [GithubAuthService, REDIS_CLIENT],
 })
-export class GithubAuthModule implements OnModuleDestroy {
+export class GithubAuthModule implements OnApplicationShutdown {
 	constructor(@inject(REDIS_CLIENT) private readonly redis: Redis) {}
 
-	onModuleDestroy(): void {
+	// HTTP 서버와 Kafka consumer가 닫힌 뒤에 연결을 끊는다. onModuleDestroy는 그보다 먼저 실행된다.
+	onApplicationShutdown(): void {
 		this.redis.disconnect();
 	}
 }

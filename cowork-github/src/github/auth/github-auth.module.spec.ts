@@ -23,10 +23,10 @@ describe('GithubAuthModule Redis client', () => {
 		expect(loggerError).toHaveBeenCalledWith('Redis connection error: connect ECONNREFUSED');
 	});
 
-	it('closes the Redis connection when the module is destroyed', () => {
+	it('closes the Redis connection after the HTTP server and Kafka consumer stop', () => {
 		const redis = {disconnect: jest.fn()};
 
-		new GithubAuthModule(redis as unknown as Redis).onModuleDestroy();
+		new GithubAuthModule(redis as unknown as Redis).onApplicationShutdown();
 
 		expect(redis.disconnect).toHaveBeenCalledTimes(1);
 	});
