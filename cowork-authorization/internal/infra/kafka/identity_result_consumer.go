@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -64,7 +64,7 @@ func (c *IdentityResultConsumer) Run(ctx context.Context) {
 			if ctx.Err() != nil {
 				return
 			}
-			log.Printf("failed to fetch user identity command result: %v", err)
+			slog.Error("failed to fetch user identity command result", "err", err)
 			time.Sleep(time.Second)
 			continue
 		}
@@ -86,12 +86,12 @@ func (c *IdentityResultConsumer) Run(ctx context.Context) {
 
 			if permanent {
 				if err := c.deadLetter(ctx, message, processErr); err != nil {
-					log.Printf(
-						"failed to dead-letter user identity result topic=%s partition=%d offset=%d: %v",
-						message.Topic,
-						message.Partition,
-						message.Offset,
-						err,
+					slog.Error(
+						"failed to dead-letter user identity result",
+						"topic", message.Topic,
+						"partition", message.Partition,
+						"offset", message.Offset,
+						"err", err,
 					)
 					time.Sleep(time.Second)
 					continue
@@ -101,12 +101,12 @@ func (c *IdentityResultConsumer) Run(ctx context.Context) {
 			}
 			if processErr != nil {
 				// Storage failures are transient: keep retrying this exact record.
-				log.Printf(
-					"user identity command result persistence failed topic=%s partition=%d offset=%d: %v",
-					message.Topic,
-					message.Partition,
-					message.Offset,
-					processErr,
+				slog.Error(
+					"user identity command result persistence failed",
+					"topic", message.Topic,
+					"partition", message.Partition,
+					"offset", message.Offset,
+					"err", processErr,
 				)
 				time.Sleep(time.Second)
 				continue
@@ -137,12 +137,12 @@ func (c *IdentityResultConsumer) deadLetter(
 	); err != nil {
 		return err
 	}
-	log.Printf(
-		"dead-lettered invalid user identity result topic=%s partition=%d offset=%d reason=%v",
-		message.Topic,
-		message.Partition,
-		message.Offset,
-		reason,
+	slog.Warn(
+		"dead-lettered invalid user identity result",
+		"topic", message.Topic,
+		"partition", message.Partition,
+		"offset", message.Offset,
+		"reason", reason,
 	)
 	return nil
 }
@@ -150,7 +150,7 @@ func (c *IdentityResultConsumer) deadLetter(
 func (c *IdentityResultConsumer) commit(ctx context.Context, message kafka.Message) {
 	for ctx.Err() == nil {
 		if err := c.reader.CommitMessages(ctx, message); err != nil {
-			log.Printf("failed to commit user identity command result: %v", err)
+			slog.Error("failed to commit user identity command result", "err", err)
 			time.Sleep(time.Second)
 			continue
 		}
