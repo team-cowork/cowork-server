@@ -72,7 +72,7 @@
   {{ end }}
   {{ with .Annotations.log_dashboard }}
     {{ $anchor := now }}{{ if eq $alert.Status "resolved" }}{{ $anchor = $alert.EndsAt }}{{ end }}
-    {{ $url := printf "%s/d/%s?viewPanel=6&time=%d&time.window=3600000" $grafana (urlquery .) $anchor.UnixMilli }}
+    {{ $url := printf "%s/d/%s?%s&time=%d&time.window=3600000" $grafana (urlquery .) (or $alert.Annotations.log_view "viewPanel=6") $anchor.UnixMilli }}
     {{ with $alert.Labels.env }}{{ $url = printf "%s&var-env=%s" $url (urlquery .) }}{{ end }}
     {{ if eq . "cowork-logs" }}{{ $url = printf "%s&var-service=%s" $url (urlquery $alert.Labels.service) }}{{ end }}
     {{ if and $grafana (le (len $url) 400) }}{{ $log = printf "%s\n[Grafana에서 로그 열기](%s)" $log $url }}{{ end }}
