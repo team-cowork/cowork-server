@@ -50,7 +50,7 @@ func TestMCPOAuthConfiguration(t *testing.T) {
 		wantBase, wantResource, wantConsent string
 		valid                               bool
 	}{
-		{"", "", "", "", "", "cowork://oauth/consent", true},
+		{"", "", "", "", "", "", false},
 		{"https://api.cowork.example/", "", "", "https://api.cowork.example", "https://api.cowork.example/mcp", "cowork://oauth/consent", true},
 		{"https://api.cowork.example", "https://MCP.cowork.example:443/mcp/", "https://web.cowork.example/oauth/consent", "https://api.cowork.example", "https://mcp.cowork.example/mcp", "https://web.cowork.example/oauth/consent", true},
 		{"http://localhost:8080", "", "http://127.0.0.1:3000/consent", "http://localhost:8080", "http://localhost:8080/mcp", "http://127.0.0.1:3000/consent", true},

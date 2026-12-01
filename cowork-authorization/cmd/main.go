@@ -200,10 +200,7 @@ func main() {
 		auth.POST("/agent-tokens/exchange", agentTokenHandler.Exchange)
 	}
 
-	// MCP OAuth stays unmounted until PUBLIC_API_BASE_URL sets its issuer.
-	if cfg.PublicAPIBaseURL != "" {
-		mcpOAuthHandler.Register(router)
-	}
+	mcpOAuthHandler.Register(router)
 
 	events := router.Group("/events")
 	{

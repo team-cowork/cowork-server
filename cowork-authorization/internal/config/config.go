@@ -52,7 +52,6 @@ type AppConfig struct {
 	JWTAgentAccessExpire time.Duration
 	JWTRefreshExpire     time.Duration
 
-	// PublicAPIBaseURL is the MCP OAuth issuer. MCP OAuth stays off while it is empty.
 	PublicAPIBaseURL string
 	MCPResourceURL   string
 	OAuthConsentURL  string
@@ -148,27 +147,27 @@ func (cfg *AppConfig) loadGitHubLogin() error {
 
 // loadMCPOAuth reads the MCP OAuth authorization server settings.
 func (cfg *AppConfig) loadMCPOAuth() error {
-	if raw := os.Getenv("PUBLIC_API_BASE_URL"); raw != "" {
-		u, err := url.Parse(raw)
-		if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" ||
-			strings.Contains(raw, "#") || (u.Scheme != "https" && !domain.IsLoopbackHTTPURL(u)) {
-			return fmt.Errorf("PUBLIC_API_BASE_URL must be an HTTPS or loopback HTTP URL without credentials, query or fragment")
-		}
-		cfg.PublicAPIBaseURL = strings.TrimRight(raw, "/")
+	raw := os.Getenv("PUBLIC_API_BASE_URL")
+	if raw == "" {
+		return fmt.Errorf(`required configuration "PUBLIC_API_BASE_URL" is not set`)
 	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" ||
+		strings.Contains(raw, "#") || (u.Scheme != "https" && !domain.IsLoopbackHTTPURL(u)) {
+		return fmt.Errorf("PUBLIC_API_BASE_URL must be an HTTPS or loopback HTTP URL without credentials, query or fragment")
+	}
+	cfg.PublicAPIBaseURL = strings.TrimRight(raw, "/")
 	resource := os.Getenv("MCP_RESOURCE_URL")
-	if resource == "" && cfg.PublicAPIBaseURL != "" {
+	if resource == "" {
 		resource = cfg.PublicAPIBaseURL + "/mcp"
 	}
-	if resource != "" {
-		canonical, err := domain.CanonicalizeResourceURI(resource)
-		if err != nil {
-			return fmt.Errorf("MCP_RESOURCE_URL: %w", err)
-		}
-		cfg.MCPResourceURL = canonical
+	canonical, err := domain.CanonicalizeResourceURI(resource)
+	if err != nil {
+		return fmt.Errorf("MCP_RESOURCE_URL: %w", err)
 	}
+	cfg.MCPResourceURL = canonical
 	consent := getEnvOrDefault("OAUTH_CONSENT_URL", "cowork://oauth/consent")
-	u, err := url.Parse(consent)
+	u, err = url.Parse(consent)
 	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" ||
 		strings.Contains(consent, "#") || (u.Scheme != "cowork" && u.Scheme != "https" && !domain.IsLoopbackHTTPURL(u)) {
 		return fmt.Errorf("OAUTH_CONSENT_URL must be a cowork, HTTPS or loopback HTTP URL without credentials, query or fragment")

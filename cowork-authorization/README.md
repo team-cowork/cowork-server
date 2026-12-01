@@ -50,7 +50,7 @@ DataGSM/GitHub 로그인과 인증 토큰/로그인 세션을 관리합니다.
 | `DATAGSM_WEBHOOK_SECRET`                                      | Gateway와 공유하는 DataGSM webhook 검증 값. 새 키를 적용한 Authorization은 이전 키로 서명된 대기 항목을 `invalid`로 분류해 로그·지표 기록 후 삭제 |
 | `REDIS_HOST`                                                  | 로그인 시도·MCP OAuth 요청·DataGSM webhook 대기열 Redis 접속 호스트. 운영에서는 Consul Envoy loopback 사용                                                                    |
 | `REDIS_PORT`                                                  | 로그인 시도·MCP OAuth 요청·DataGSM webhook 대기열 Redis 접속 포트. 운영에서는 Consul Envoy loopback 사용                                                                     |
-| `PUBLIC_API_BASE_URL` | 선택. 외부에서 접근하는 Gateway 주소. MCP OAuth의 issuer이며 비어 있으면 MCP OAuth 경로를 열지 않습니다. |
+| `PUBLIC_API_BASE_URL` | 필수. 외부에서 접근하는 Gateway 주소. MCP OAuth의 issuer로 사용합니다. |
 | `MCP_RESOURCE_URL` | 선택. MCP OAuth 토큰을 받을 cowork MCP 서버 주소. 기본값 `PUBLIC_API_BASE_URL` + `/mcp` |
 | `OAUTH_CONSENT_URL` | 선택. MCP OAuth 동의 화면 주소. 기본값 `cowork://oauth/consent` |
 | `JWT_ACCESS_EXPIRE`                                           | Access JWT 유효기간                                                                                                                               |
