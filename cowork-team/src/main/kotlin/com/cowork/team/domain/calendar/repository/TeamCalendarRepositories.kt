@@ -39,7 +39,7 @@ interface TeamCalendarEventRepository : JpaRepository<TeamCalendarEvent, Long> {
 }
 
 interface TeamCalendarReminderDeliveryRepository : JpaRepository<TeamCalendarReminderDelivery, Long> {
-    fun existsByEventIdAndOriginalStartAtAndStartAtAndMinutesBefore(
+    fun existsByEventIdAndOriginalStartAtAndStartAtAndMinutesBeforeEquals(
         eventId: Long,
         originalStartAt: Instant,
         startAt: Instant,

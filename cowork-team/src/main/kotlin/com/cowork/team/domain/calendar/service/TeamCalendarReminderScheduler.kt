@@ -55,7 +55,7 @@ class TeamCalendarReminderScheduler(
         candidates.forEach { event ->
             CalendarReminderPolicy.due(event.series(), event.reminders, after, now).forEach { due ->
                 val alreadySent = teamCalendarReminderDeliveryRepository
-                    .existsByEventIdAndOriginalStartAtAndStartAtAndMinutesBefore(
+                    .existsByEventIdAndOriginalStartAtAndStartAtAndMinutesBeforeEquals(
                         event.id,
                         due.occurrence.originalStartAt,
                         due.occurrence.startAt,
