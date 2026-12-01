@@ -53,7 +53,7 @@ require (
 	github.com/pierrec/lz4/v4 v4.1.30 // indirect
 	github.com/pion/datachannel v1.6.3 // indirect
 	// Keep the Pion transport/v4 API used by webrtc/v4 v4.2.20.
-	github.com/pion/dtls/v3 v3.1.8 // indirect
+	github.com/pion/dtls/v3 v3.1.13 // indirect
 	// Newer ICE and SRTP patches require the incompatible transport/v5 API.
 	github.com/pion/ice/v4 v4.4.2 // indirect
 	github.com/pion/interceptor v0.1.49 // indirect
