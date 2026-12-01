@@ -25,6 +25,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse
 import io.swagger.v3.oas.annotations.responses.ApiResponses
 import io.swagger.v3.oas.annotations.security.SecurityRequirement
 import io.swagger.v3.oas.annotations.tags.Tag
+import jakarta.validation.Valid
 import org.springframework.http.HttpStatus
 import org.springframework.web.bind.annotation.*
 import team.themoment.sdk.response.CommonApiResponse
@@ -198,7 +199,7 @@ class MeetingNoteTemplateController(
     fun createTemplate(
         @Parameter(hidden = true) @RequestHeader("X-User-Id") userId: Long,
         @PathVariable channelId: Long,
-        @RequestBody request: CreateMeetingNoteTemplateRequest,
+        @Valid @RequestBody request: CreateMeetingNoteTemplateRequest,
     ): MeetingNoteTemplateResponse = createMeetingNoteTemplateService.createTemplate(userId, channelId, request)
 
     @Operation(
@@ -305,7 +306,7 @@ class MeetingNoteTemplateController(
         @Parameter(hidden = true) @RequestHeader("X-User-Id") userId: Long,
         @PathVariable channelId: Long,
         @PathVariable templateId: Long,
-        @RequestBody request: UpdateMeetingNoteTemplateRequest,
+        @Valid @RequestBody request: UpdateMeetingNoteTemplateRequest,
     ): MeetingNoteTemplateResponse =
         updateMeetingNoteTemplateService.updateTemplate(userId, channelId, templateId, request)
 
@@ -515,7 +516,7 @@ class MeetingNoteTemplateController(
         @Parameter(hidden = true) @RequestHeader("X-User-Id") userId: Long,
         @PathVariable channelId: Long,
         @PathVariable templateId: Long,
-        @RequestBody request: CreateTemplateSectionRequest,
+        @Valid @RequestBody request: CreateTemplateSectionRequest,
     ): TemplateSectionResponse = addTemplateSectionService.addSection(userId, channelId, templateId, request)
 
     @Operation(summary = "섹션 수정", security = [SecurityRequirement(name = "BearerAuth")])
@@ -573,7 +574,7 @@ class MeetingNoteTemplateController(
         @PathVariable channelId: Long,
         @PathVariable templateId: Long,
         @PathVariable sectionId: Long,
-        @RequestBody request: UpdateTemplateSectionRequest,
+        @Valid @RequestBody request: UpdateTemplateSectionRequest,
     ): TemplateSectionResponse =
         updateTemplateSectionService.updateSection(userId, channelId, templateId, sectionId, request)
 

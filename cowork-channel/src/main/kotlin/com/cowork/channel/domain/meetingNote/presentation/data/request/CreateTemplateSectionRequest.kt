@@ -1,8 +1,12 @@
 package com.cowork.channel.domain.meetingNote.presentation.data.request
 
+import org.hibernate.validator.constraints.CodePointLength
+
 data class CreateTemplateSectionRequest(
+    @field:CodePointLength(max = 100, message = "템플릿 섹션 제목은 100자를 초과할 수 없습니다.")
     val title: String,
     val type: String,
+    @field:CodePointLength(max = 255, message = "템플릿 섹션 입력 안내문은 255자를 초과할 수 없습니다.")
     val placeholder: String? = null,
     val isRequired: Boolean = false,
 )
