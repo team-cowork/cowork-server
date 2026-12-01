@@ -38,9 +38,10 @@ def main():
     mount = os.environ.get('VAULT_KV_MOUNT', 'secret')
     with closing(platform), tempfile.TemporaryDirectory(prefix='cowork-release-', dir=state) as temp:
         directory = Path(temp)
-        business_services = {'cowork-' + name for name in manifest['applications'] if name != 'gateway'}
+        app_images = {'cowork-' + name: app['image'] for name, app in manifest['applications'].items()
+                      if name != 'gateway'}
         if args.recover_state:
-            if args.recover_state not in business_services:
+            if args.recover_state not in app_images:
                 raise ValueError('Recover only a declared business application service')
             services.recover_state(args.recover_state)
             return
@@ -59,7 +60,10 @@ def main():
         edge_variables = variables['edge']
         if args.check:
             for stage in STAGES:
-                platform.tofu(stage, variables[stage], check=True)
+                drift = platform.tofu(stage, variables[stage], check=True)
+                if stage == 'apps' and services.image_drift(app_images):
+                    drift = True
+                print(f'{stage}: ' + ('drift detected' if drift else 'matches Git'), flush=True)
             return
         if previous_gateway:
             gateway.snapshot(previous_gateway)
@@ -98,9 +102,8 @@ def main():
             if changed_edge != {'cowork-gateway'}:
                 raise RuntimeError('Gateway alternate-port plan did not change exactly one job')
         run_id = (os.environ.get('GITHUB_RUN_ID') or manifest['source_sha']) + ':' + uuid.uuid4().hex
-        services.apply(variables['apps'], apps_plan, changed_apps, specs, run_id,
-                       gateway_available=bool(previous_gateway),
-                       flag_services=changed_apps if previous_gateway else business_services)
+        services.apply(variables['apps'], apps_plan, changed_apps, app_images, specs, run_id,
+                       gateway_available=bool(previous_gateway))
         if previous_gateway is None:
             gateway.apply_cold(edge_variables, edge_plan, specs, directory, current_target_port)
         elif changed_edge:

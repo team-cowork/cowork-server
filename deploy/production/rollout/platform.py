@@ -146,8 +146,7 @@ class Platform:
                                          '-var-file=' + str(variables)], env=self.env,
                          allowed=(0, 2) if check else (0,))
         if check:
-            print(f'{stage}: ' + ('drift detected' if result.returncode == 2 else 'matches Git'), flush=True)
-            return {}
+            return result.returncode == 2
         # Nomad provider 2.6.1 keeps planned indices when only hcl2.vars change.
         command(prefix + ['apply', '-refresh-only', '-auto-approve', '-input=false',
                           '-lock-timeout=120s', '-var-file=' + str(variables)], env=self.env)
@@ -198,17 +197,21 @@ class Platform:
                         '-t=false', '-task=' + task, allocation_id, *argv], env=self.env,
                        capture=True, input=input, timeout=30).stdout.strip()
 
-    def register_previous_job(self, job_id, previous, *, canary=0):
-        current = self.api('job/' + job_id)
+    def register_job(self, job, expected_index):
+        result = self.api('jobs', method='POST', body={'Job': job, 'EnforceIndex': True,
+                          'JobModifyIndex': expected_index})
+        return result['JobModifyIndex']
+
+    def register_previous_job(self, job_id, previous, *, canary=0, expected_index=None):
+        if expected_index is None:
+            expected_index = self.api('job/' + job_id)['JobModifyIndex']
         restored = json.loads(json.dumps(previous))
         for group in restored.get('TaskGroups') or []:
             update = group.get('Update') or {}
             update['Canary'] = canary
             update['AutoPromote'] = False
             group['Update'] = update
-        result = self.api('jobs', method='POST', body={'Job': restored, 'EnforceIndex': True,
-                          'JobModifyIndex': current['JobModifyIndex']})
-        return result['JobModifyIndex']
+        return self.register_job(restored, expected_index)
 
     def report_allocation(self, job_id, details):
         print(f'{job_id}: allocation {details["ID"]} is {details.get("ClientStatus")}', file=sys.stderr, flush=True)

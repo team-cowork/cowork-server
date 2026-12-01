@@ -95,15 +95,31 @@ class Services:
         except (RuntimeError, subprocess.TimeoutExpired):
             return None
 
-    def apply(self, variables, plan_file, changed, specs, run_id,
-                            *, gateway_available, flag_services):
-        previous = {}
+    def image_drift(self, app_images, *, planned=()):
+        # A rollback registered directly in Nomad can leave OpenTofu's saved image unchanged.
+        drifted = {}
+        for job_id in sorted(app_images.keys() - planned):
+            job = self.platform.api('job/' + job_id, missing=True)
+            if job is None:
+                continue  # OpenTofu creates missing jobs.
+            images = [task['Config'].get('image') for group in job['TaskGroups'] if group['Name'] == 'app'
+                      for task in group['Tasks'] if task['Name'] == 'app']
+            if images != [app_images[job_id]]:
+                print(job_id + ': registered app image differs from release', flush=True)
+                drifted[job_id] = job
+        return drifted
+
+    def apply(self, variables, plan_file, changed, app_images, specs, run_id, *, gateway_available):
+        drifted = self.image_drift(app_images, planned=changed)
+        flag_services = changed | drifted.keys() if gateway_available else app_images.keys()
+        previous = drifted.copy()
         if gateway_available:
             for job_id in changed:
                 job = self.platform.api('job/' + job_id, missing=True)
                 if job is not None:
                     previous[job_id] = job
         flagged = set()
+        repaired = {}
         started = False
         try:
             for job_id in sorted(flag_services):
@@ -115,6 +131,9 @@ class Services:
                 self.gateway.wait_drain(flagged)
             started = True
             indices = self.platform.tofu_apply_plan('apps', variables, plan_file)
+            for job_id, job in drifted.items():
+                repaired[job_id] = self.platform.register_job(specs[job_id], job['JobModifyIndex'])
+            indices.update(repaired)
             self.platform.wait_jobs(indices, specs)
             # The active Gateway has no upstream for a service's first deployment.
             if gateway_available and (existing := flagged & previous.keys()):
@@ -152,7 +171,14 @@ class Services:
                     # Restore initial absence so retries still recognize a first deployment.
                     for job_id in sorted(flagged - previous.keys()):
                         self.platform.api('job/' + job_id + '?purge=true', method='DELETE', missing=True)
-                    restored = {job_id: self.platform.register_previous_job(job_id, previous[job_id]) for job_id in sorted(existing)}
+                    restored = {}
+                    for job_id in sorted(existing):
+                        if job_id in drifted and job_id not in repaired:
+                            # No confirmed write. Wait on the original index without overwriting another writer.
+                            restored[job_id] = previous[job_id]['JobModifyIndex']
+                        else:
+                            restored[job_id] = self.platform.register_previous_job(
+                                job_id, previous[job_id], expected_index=repaired.get(job_id))
                     self.platform.wait_jobs(restored, previous)
                 except Exception as error:
                     raise RuntimeError('Business deployment and automatic rollback both failed (' +
