@@ -90,7 +90,14 @@ func (t OAuthRefreshToken) RotationScopes(
 			return nil, ErrOAuthInvalidTarget
 		}
 	}
-	return NormalizeRefreshScopes(requestedScope, strings.Fields(t.Scopes))
+	consentScopes := strings.Fields(consent.Scopes)
+	granted := slices.DeleteFunc(strings.Fields(t.Scopes), func(s string) bool {
+		return !slices.Contains(consentScopes, s)
+	})
+	if len(granted) == 0 {
+		return nil, ErrOAuthInvalidGrant
+	}
+	return NormalizeRefreshScopes(requestedScope, granted)
 }
 
 // NormalizeOAuthScopes grants every agent scope when the request omits scope.

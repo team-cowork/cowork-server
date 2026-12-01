@@ -311,10 +311,14 @@ func TestRotationScopes(t *testing.T) {
 
 	now := time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC)
 	past := now.Add(-time.Minute)
-	consent := OAuthConsent{ID: 1, ClientID: "https://client.example/c"}
+	consent := OAuthConsent{ID: 1, ClientID: "https://client.example/c", Scopes: "chat:read workspace:read"}
 	active := OAuthRefreshToken{
 		ConsentID: 1, Scopes: "chat:read workspace:read", Resource: "https://api.example.com/mcp", ExpiresAt: now.Add(time.Hour),
 	}
+	narrowedConsent := consent
+	narrowedConsent.Scopes = "chat:read"
+	disjointConsent := consent
+	disjointConsent.Scopes = "chat:write"
 	revokedConsent := consent
 	revokedConsent.RevokedAt = &past
 	replaced, revoked, expired := active, active, active
@@ -334,6 +338,9 @@ func TestRotationScopes(t *testing.T) {
 	}{
 		{name: "keep scopes", token: active, consent: consent, clientID: consent.ClientID, want: []string{"chat:read", "workspace:read"}},
 		{name: "narrow scopes", token: active, consent: consent, clientID: consent.ClientID, scope: "chat:read", want: []string{"chat:read"}},
+		{name: "narrowed by consent", token: active, consent: narrowedConsent, clientID: consent.ClientID, want: []string{"chat:read"}},
+		{name: "removed scope requested", token: active, consent: narrowedConsent, clientID: consent.ClientID, scope: "workspace:read", wantErr: ErrInvalidAgentScope},
+		{name: "no overlapping consent scopes", token: active, consent: disjointConsent, clientID: consent.ClientID, wantErr: ErrOAuthInvalidGrant},
 		{name: "same resource", token: active, consent: consent, clientID: consent.ClientID, resource: "https://API.example.com/mcp/", want: []string{"chat:read", "workspace:read"}},
 		{name: "other client", token: replaced, consent: consent, clientID: "https://evil.example/c", wantErr: ErrOAuthInvalidGrant},
 		{name: "reused", token: replaced, consent: consent, clientID: consent.ClientID, wantErr: ErrOAuthRefreshTokenReused},

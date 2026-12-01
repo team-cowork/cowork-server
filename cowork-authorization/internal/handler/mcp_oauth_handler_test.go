@@ -622,8 +622,8 @@ func TestMCPOAuthRepeatedApprovalSharesConsentAndDisconnect(t *testing.T) {
 	}
 	first = decodeTokens(t, refresh(first.RefreshToken))
 	second = decodeTokens(t, refresh(second.RefreshToken))
-	if first.Scope != "chat:read workspace:read" || second.Scope != "chat:read" {
-		t.Fatalf("refresh scopes = %q and %q", first.Scope, second.Scope)
+	if first.Scope != "chat:read" || second.Scope != "chat:read" {
+		t.Fatalf("refresh scopes = %q and %q, want both chat:read", first.Scope, second.Scope)
 	}
 
 	if rec := server.do(t, http.MethodDelete, "/oauth/consents/1", "7", nil); rec.Code != http.StatusNoContent {
