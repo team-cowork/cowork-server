@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"io"
-	"log"
 	"log/slog"
 	"net"
 	"net/http"
@@ -53,7 +52,8 @@ func main() {
 
 	cfg, err := config.Load()
 	if err != nil {
-		log.Fatalf("failed to load config: %v", err)
+		slog.Error("failed to load config", "err", err)
+		os.Exit(1)
 	}
 
 	// gorm 기본 로거는 stdout에 plain text를 남기므로 JSON 로그 규약을 따르는 slog로 보낸다.
@@ -65,21 +65,25 @@ func main() {
 		}),
 	})
 	if err != nil {
-		log.Fatalf("failed to connect to database: %v", err)
+		slog.Error("failed to connect to database", "err", err)
+		os.Exit(1)
 	}
 
 	sqlDB, err := db.DB()
 	if err != nil {
-		log.Fatalf("failed to get sql.DB: %v", err)
+		slog.Error("failed to get sql.DB", "err", err)
+		os.Exit(1)
 	}
 	sqlDB.SetMaxIdleConns(10)
 	sqlDB.SetMaxOpenConns(100)
 	sqlDB.SetConnMaxLifetime(time.Hour)
 	if err := sqlDB.Ping(); err != nil {
-		log.Fatalf("database is not reachable: %v", err)
+		slog.Error("database is not reachable", "err", err)
+		os.Exit(1)
 	}
 	if err := mysqlinfra.Migrate(context.Background(), db, cfg.DBDSN); err != nil {
-		log.Fatalf("failed to migrate schema: %v", err)
+		slog.Error("failed to migrate schema", "err", err)
+		os.Exit(1)
 	}
 	refreshTokenRepo := repository.NewRefreshTokenRepository(db)
 	webhookInbox := repository.NewWebhookInboxRepository(sqlDB)
@@ -90,7 +94,8 @@ func main() {
 		time.Now().UTC().Truncate(time.Microsecond),
 		cfg.KafkaTopicUserPresence,
 	); err != nil {
-		log.Fatalf("failed to reconcile expired refresh sessions: %v", err)
+		slog.Error("failed to reconcile expired refresh sessions", "err", err)
+		os.Exit(1)
 	}
 
 	tokenSvc := service.NewTokenService(cfg)
@@ -103,12 +108,14 @@ func main() {
 	defer func() { _ = loginAttempts.Close() }()
 	login, err := service.NewDataGSMLogin(cfg, loginAttempts, nil)
 	if err != nil {
-		log.Fatalf("failed to configure DataGSM login: %v", err)
+		slog.Error("failed to configure DataGSM login", "err", err)
+		os.Exit(1)
 	}
 	defer login.Close()
 	githubLogin, err := service.NewGitHubLogin(cfg, loginAttempts, nil)
 	if err != nil {
-		log.Fatalf("failed to configure GitHub login: %v", err)
+		slog.Error("failed to configure GitHub login", "err", err)
+		os.Exit(1)
 	}
 	authSvc := service.NewAuthService(cfg, identityCoordinator, refreshTokenRepo, tokenSvc, login, githubLogin)
 	outboxRelay := kafkainfra.NewOutboxRelay(sqlDB, kafkaProducer)
@@ -213,9 +220,10 @@ func main() {
 	}
 
 	go func() {
-		log.Printf("cowork-authorization listening on :%s", cfg.Port)
+		slog.Info("cowork-authorization listening", "port", cfg.Port)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Fatalf("server error: %v", err)
+			slog.Error("server error", "err", err)
+			os.Exit(1)
 		}
 	}()
 
@@ -231,7 +239,7 @@ func main() {
 					time.Now().UTC().Truncate(time.Microsecond),
 					cfg.KafkaTopicUserPresence,
 				); err != nil {
-					log.Printf("failed to reconcile expired refresh sessions: %v", err)
+					slog.Error("failed to reconcile expired refresh sessions", "err", err)
 				}
 				if err := mcpOAuthRepo.DeleteExpiredRefreshTokens(
 					context.Background(),
@@ -250,44 +258,45 @@ func main() {
 	<-quit
 	close(stopCleanup)
 
-	log.Println("shutting down server...")
+	slog.Info("shutting down server")
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := srv.Shutdown(ctx); err != nil {
-		log.Fatalf("server forced to shutdown: %v", err)
+		slog.Error("server forced to shutdown", "err", err)
+		os.Exit(1)
 	}
 	stopOutboxRelay()
 	select {
 	case <-webhookStreamDone:
 	case <-time.After(5 * time.Second):
-		log.Println("Webhook stream consumer did not stop within 5 seconds")
+		slog.Warn("Webhook stream consumer did not stop within 5 seconds")
 	}
 	select {
 	case <-webhookMaintenanceDone:
 	case <-time.After(5 * time.Second):
-		log.Println("Webhook maintenance did not stop within 5 seconds")
+		slog.Warn("Webhook maintenance did not stop within 5 seconds")
 	}
 	if err := identityResultConsumer.Close(); err != nil {
-		log.Printf("failed to close user identity result consumer: %v", err)
+		slog.Error("failed to close user identity result consumer", "err", err)
 	}
 	select {
 	case <-outboxDone:
 	case <-time.After(5 * time.Second):
-		log.Println("authorization outbox relay did not stop within 5 seconds")
+		slog.Warn("authorization outbox relay did not stop within 5 seconds")
 	}
 	select {
 	case <-snapshotBarrierDone:
 	case <-time.After(5 * time.Second):
-		log.Println("authorization snapshot marker publisher did not stop within 5 seconds")
+		slog.Warn("authorization snapshot marker publisher did not stop within 5 seconds")
 	}
 	select {
 	case <-identityResultDone:
 	case <-time.After(5 * time.Second):
-		log.Println("authorization identity result consumer did not stop within 5 seconds")
+		slog.Warn("authorization identity result consumer did not stop within 5 seconds")
 	}
 	if err := kafkaProducer.Close(); err != nil {
-		log.Printf("failed to close Kafka producer: %v", err)
+		slog.Error("failed to close Kafka producer", "err", err)
 	}
-	log.Println("server exited")
+	slog.Info("server exited")
 }

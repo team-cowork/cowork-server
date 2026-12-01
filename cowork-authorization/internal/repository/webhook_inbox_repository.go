@@ -6,7 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -127,13 +127,13 @@ func (r *WebhookInboxRepository) RunMaintenance(ctx context.Context) {
 	cleanup := func() {
 		if err := r.CleanupExpired(ctx); err != nil && ctx.Err() == nil {
 			monitoring.RecordWebhookMaintenanceFailure("cleanup")
-			log.Println("Failed to clean expired webhook receipts")
+			slog.Error("Failed to clean expired webhook receipts")
 		}
 	}
 	observe := func() {
 		if err := r.refreshMetrics(ctx); err != nil && ctx.Err() == nil {
 			monitoring.RecordWebhookMaintenanceFailure("observe")
-			log.Println("Failed to observe webhook backlog")
+			slog.Error("Failed to observe webhook backlog")
 		}
 	}
 	cleanup()

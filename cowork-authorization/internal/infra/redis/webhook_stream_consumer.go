@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log"
+	"log/slog"
 	"strconv"
 	"strings"
 	"time"
@@ -50,7 +50,7 @@ func NewWebhookStreamConsumer(address string, processor WebhookProcessor) *Webho
 func (c *WebhookStreamConsumer) Run(ctx context.Context) {
 	defer func() {
 		if err := c.client.Close(); err != nil {
-			log.Printf("failed to close webhook stream client: %v", err)
+			slog.Error("failed to close webhook stream client", "err", err)
 		}
 	}()
 	delay := 2 * time.Second
@@ -66,7 +66,7 @@ func (c *WebhookStreamConsumer) Run(ctx context.Context) {
 		}
 		monitoring.WebhookStreamConnected(false)
 		monitoring.RecordWebhookStreamFailure("redis")
-		log.Println("DataGSM webhook stream unavailable; retrying")
+		slog.Warn("DataGSM webhook stream unavailable; retrying")
 		if !wait(ctx, delay) {
 			return
 		}
@@ -162,15 +162,15 @@ func (c *WebhookStreamConsumer) process(ctx context.Context, message redis.XMess
 		monitoring.RecordWebhookStreamFailure(kind)
 		if kind == "invalid" {
 			// After a key change, this also removes webhooks accepted with the previous key.
-			log.Printf("reject invalid DataGSM webhook stream entry: stream_id=%q event_id=%q",
-				message.ID, queuedWebhookEventID(message))
+			slog.Warn("reject invalid DataGSM webhook stream entry",
+				"stream_id", message.ID, "event_id", queuedWebhookEventID(message))
 			if ackErr := c.ackAndDelete(ctx, message.ID); ackErr != nil {
 				monitoring.RecordWebhookStreamFailure("processing")
-				log.Printf("failed to discard invalid DataGSM webhook stream entry: stream_id=%q: %v", message.ID, ackErr)
+				slog.Error("failed to discard invalid DataGSM webhook stream entry", "stream_id", message.ID, "err", ackErr)
 			}
 			return
 		}
-		log.Printf("DataGSM webhook stream entry remains pending: stream_id=%q", message.ID)
+		slog.Warn("DataGSM webhook stream entry remains pending", "stream_id", message.ID)
 		return
 	}
 	monitoring.RecordWebhookStreamProcessed(string(result))

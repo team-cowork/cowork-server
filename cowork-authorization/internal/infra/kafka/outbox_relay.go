@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"errors"
-	"log"
+	"log/slog"
 	"time"
 
 	"github.com/cowork/authorization/internal/monitoring"
@@ -64,7 +64,7 @@ func (r *OutboxRelay) relayOnce(ctx context.Context) {
 	conn, err := r.db.Conn(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
-			log.Printf("failed to acquire authorization outbox connection: %v", err)
+			slog.Error("failed to acquire authorization outbox connection", "err", err)
 		}
 		return
 	}
@@ -73,7 +73,7 @@ func (r *OutboxRelay) relayOnce(ctx context.Context) {
 	locked, err := acquireOutboxLock(ctx, conn)
 	if err != nil {
 		if ctx.Err() == nil {
-			log.Printf("failed to acquire authorization outbox lock: %v", err)
+			slog.Error("failed to acquire authorization outbox lock", "err", err)
 		}
 		return
 	}
@@ -88,7 +88,7 @@ func (r *OutboxRelay) relayOnce(ctx context.Context) {
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		if ctx.Err() == nil {
-			log.Printf("failed to begin authorization outbox relay transaction: %v", err)
+			slog.Error("failed to begin authorization outbox relay transaction", "err", err)
 		}
 		return
 	}
@@ -97,7 +97,7 @@ func (r *OutboxRelay) relayOnce(ctx context.Context) {
 	records, err := loadOutboxBatch(ctx, tx)
 	if err != nil {
 		if ctx.Err() == nil {
-			log.Printf("failed to load authorization outbox: %v", err)
+			slog.Error("failed to load authorization outbox", "err", err)
 		}
 		return
 	}
@@ -129,14 +129,14 @@ func (r *OutboxRelay) relayOnce(ctx context.Context) {
 				}
 				markOutboxFailure(ctx, tx, record.id, failure)
 				if record.webhook {
-					log.Println("Failed to publish webhook outbox row")
+					slog.Error("Failed to publish webhook outbox row")
 				} else {
-					log.Printf("failed to publish authorization outbox row %d to %s: %v", record.id, record.topic, err)
+					slog.Error("failed to publish authorization outbox row", "id", record.id, "topic", record.topic, "err", err)
 				}
 			}
 			if commitErr := tx.Commit(); commitErr != nil {
 				if ctx.Err() == nil {
-					log.Println("Failed to commit authorization outbox failure state")
+					slog.Error("Failed to commit authorization outbox failure state")
 				}
 			} else {
 				monitoring.RecordWebhookPublished(completedWebhooks)
@@ -146,7 +146,7 @@ func (r *OutboxRelay) relayOnce(ctx context.Context) {
 
 		if _, err := tx.ExecContext(ctx, "DELETE FROM tb_kafka_outbox WHERE id = ?", record.id); err != nil {
 			if ctx.Err() == nil {
-				log.Printf("failed to delete published authorization outbox row %d: %v", record.id, err)
+				slog.Error("failed to delete published authorization outbox row", "id", record.id, "err", err)
 			}
 			return
 		}
@@ -156,7 +156,7 @@ func (r *OutboxRelay) relayOnce(ctx context.Context) {
 	}
 	if err := tx.Commit(); err != nil {
 		if ctx.Err() == nil {
-			log.Println("Failed to commit authorization outbox relay transaction")
+			slog.Error("Failed to commit authorization outbox relay transaction")
 		}
 	} else {
 		monitoring.RecordWebhookPublished(completedWebhooks)
@@ -177,13 +177,13 @@ func releaseOutboxLock(conn *sql.Conn) {
 
 	var released sql.NullInt64
 	if err := conn.QueryRowContext(ctx, "SELECT RELEASE_LOCK(?)", outboxLockName).Scan(&released); err != nil {
-		log.Printf("failed to release authorization outbox lock: %v", err)
+		slog.Error("failed to release authorization outbox lock", "err", err)
 		// 해제에 실패한 세션이 잠금을 쥔 채 풀로 돌아가지 않도록 물리 연결을 버린다.
 		_ = conn.Raw(func(_ any) error { return driver.ErrBadConn })
 		return
 	}
 	if !released.Valid || released.Int64 != 1 {
-		log.Printf("authorization outbox lock was not held while releasing it")
+		slog.Warn("authorization outbox lock was not held while releasing it")
 	}
 }
 
@@ -229,6 +229,6 @@ func markOutboxFailure(ctx context.Context, tx *sql.Tx, id int64, publishErr err
 		string(message),
 		id,
 	); err != nil {
-		log.Printf("failed to record authorization outbox row %d failure: %v", id, err)
+		slog.Error("failed to record authorization outbox row failure", "id", id, "err", err)
 	}
 }

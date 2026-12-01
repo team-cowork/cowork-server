@@ -170,11 +170,21 @@ public static class Router
         }
         finally
         {
-            Metrics.Record(RouteLabel(context), context.Response.StatusCode, stopwatch.Elapsed);
-            logger.LogInformation("{Method} {Path} -> {Status} in {Elapsed}ms request_id={RequestId}",
-                request.Method, request.Path.Value, context.Response.StatusCode, stopwatch.ElapsedMilliseconds, requestId);
+            if (!IsOperationalPath(request.Path.Value))
+            {
+                Metrics.Record(RouteLabel(context), context.Response.StatusCode, stopwatch.Elapsed);
+                logger.LogInformation("{Method} {Path} -> {Status} in {Elapsed}ms request_id={RequestId}",
+                    request.Method, request.Path.Value, context.Response.StatusCode, stopwatch.ElapsedMilliseconds, requestId);
+            }
         }
     }
+
+    // Consul health checks and Prometheus scrapes would otherwise dominate request metrics and INFO logs.
+    internal static bool IsOperationalPath(string? path) =>
+        path is not null && (path.Equals("/actuator", StringComparison.OrdinalIgnoreCase)
+            || path.StartsWith("/actuator/", StringComparison.OrdinalIgnoreCase)
+            || path.Equals("/v3/api-docs", StringComparison.OrdinalIgnoreCase)
+            || path.Equals("/swagger-ui.html", StringComparison.OrdinalIgnoreCase));
 
     // The route template keeps the metric's uri label bounded; unmatched paths share one value.
     static string RouteLabel(HttpContext context) =>

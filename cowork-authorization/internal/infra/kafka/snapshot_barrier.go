@@ -9,7 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"sort"
 	"time"
 
@@ -77,7 +77,7 @@ func (p *SnapshotBarrierPublisher) Run(ctx context.Context) {
 				delay = snapshotFailureDelay(err)
 				continue
 			}
-			log.Printf("failed to enqueue authorization projection snapshot marker: %v", err)
+			slog.Error("failed to enqueue authorization projection snapshot marker", "err", err)
 			delay = snapshotFailureDelay(err)
 			continue
 		}
