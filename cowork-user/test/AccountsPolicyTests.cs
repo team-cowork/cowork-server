@@ -192,13 +192,16 @@ public class AccountsPolicyTests
     }
 
     [Fact]
-    public void Student_events_apply_only_when_newer()
+    public void Student_information_is_stored_only_when_newer()
     {
-        var current = new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc);
-        Assert.True(Accounts.StudentEventNewer(null, current));
-        Assert.True(Accounts.StudentEventNewer(current, current.AddTicks(10)));
-        Assert.False(Accounts.StudentEventNewer(current, current));
-        Assert.False(Accounts.StudentEventNewer(current, current.AddSeconds(-1)));
+        var stored = new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc);
+        Assert.Equal(stored, Accounts.NextDatagsmUpdatedAt(null, stored));
+        Assert.Equal(stored.AddTicks(10), Accounts.NextDatagsmUpdatedAt(stored, stored.AddTicks(10)));
+        // Duplicate and late events, and a link read before an already applied event, keep the stored information.
+        Assert.Null(Accounts.NextDatagsmUpdatedAt(stored, stored));
+        Assert.Null(Accounts.NextDatagsmUpdatedAt(stored, stored.AddSeconds(-1)));
+        // MySQL returns datetime values without a kind.
+        Assert.Equal(stored.AddMinutes(1), Accounts.NextDatagsmUpdatedAt(DateTime.SpecifyKind(stored, DateTimeKind.Unspecified), stored.AddMinutes(1)));
     }
 
     [Fact]

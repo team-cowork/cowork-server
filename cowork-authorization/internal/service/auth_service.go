@@ -81,18 +81,15 @@ func NewAuthService(
 	}
 }
 
-// BeginLogin defaults to GitHub when configured.
+// BeginLogin starts a public login with GitHub. DataGSM alone only signs in accounts that already have it linked.
 func (s *AuthService) BeginLogin(ctx context.Context, provider, redirectURI string) (string, string, error) {
-	if provider == "" && s.github != nil {
-		provider = ProviderGitHub
-	}
-	switch provider {
-	case "", ProviderDataGSM:
+	switch {
+	case s.github != nil && (provider == "" || provider == ProviderGitHub):
+		return s.github.Begin(ctx, redirectURI, 0)
+	case provider == ProviderDataGSM:
+		// TODO: Remove standalone DataGSM login, with its SIGN_IN path in CompleteLogin, after every account that has
+		// DataGSM linked also has GitHub linked. Until then, accounts created before GitHub login sign in with DataGSM only.
 		return s.login.Begin(ctx, redirectURI, 0)
-	case ProviderGitHub:
-		if s.github != nil {
-			return s.github.Begin(ctx, redirectURI, 0)
-		}
 	}
 	return "", "", loginFailure("provider", ErrInvalidLoginRequest)
 }
@@ -155,16 +152,20 @@ func (s *AuthService) CompleteLogin(ctx context.Context, session string, callbac
 		}
 		return &LoginResult{Tokens: tokens}, nil
 	}
+	// Standalone DataGSM uses SIGN_IN, which the user service accepts only for an existing DataGSM binding,
+	// so accounts created before GitHub login keep access without allowing a DataGSM-only sign-up.
+	// TODO: Remove the SIGN_IN path with standalone DataGSM login in BeginLogin, after every account that has DataGSM
+	// linked also has GitHub linked.
+	commandType := domain.UserIdentityCommandSignIn
+	switch {
+	case attempt.Provider == providerSchoolLogin && attempt.GitHubIdentity != nil:
+		commandType = domain.UserIdentityCommandSchoolLogin
+	case attempt.Provider != ProviderDataGSM:
+		return nil, loginFailure("attempt_purpose", ErrAuthenticationRejected)
+	}
 	userInfo, err := s.login.CompleteAttempt(ctx, attempt, callback)
 	if err != nil {
 		return nil, err
-	}
-	commandType := domain.UserIdentityCommandUpsert
-	switch {
-	case attempt.Provider == providerSchoolLogin:
-		commandType = domain.UserIdentityCommandSchoolLogin
-	case s.github != nil:
-		commandType = domain.UserIdentityCommandSignIn
 	}
 	command, err := s.dataGSMCommand(commandType, userInfo, nil, attempt.GitHubIdentity)
 	if err != nil {
