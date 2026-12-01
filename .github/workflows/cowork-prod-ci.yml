@@ -44,37 +44,9 @@ jobs:
             const { data: pullRequest } = await github.rest.pulls.get({
               ...context.repo, pull_number: context.payload.pull_request.number,
             });
-            const title = pullRequest.title;
-            const allowedScopes = [
-              'global', 'gateway', 'authorization', 'user',
-              'team', 'project', 'channel', 'roadmap', 'applet', 'chat', 'dm', 'voice', 'github', 'monitoring',
-              'notification', 'preference', 'ci/cd'
-            ];
-
             const versionPattern = /^v\d{8}\.\d+$/;
-            if (versionPattern.test(title)) {
-              return;
-            }
-
-            const titlePattern = /^\[([^\]]+)\]\s+(.+)$/;
-            const match = title.match(titlePattern);
-            if (!match) {
-              core.setFailed('Invalid title format. Use [scope] title or vYYYYMMDD.n format');
-              return;
-            }
-
-            const scopesPart = match[1];
-            const titlePart = match[2];
-
-            if (titlePart.includes(':')) {
-              core.setFailed('Colon (:) is not allowed in the title');
-              return;
-            }
-            const scopes = scopesPart.split(',').map(s => s.trim());
-            const invalidScopes = scopes.filter(scope => !allowedScopes.includes(scope));
-            if (invalidScopes.length > 0) {
-              core.setFailed(`Invalid scope(s): ${invalidScopes.join(', ')}`);
-              return;
+            if (!versionPattern.test(pullRequest.title)) {
+              core.setFailed('Invalid title format. Use vYYYYMMDD.n');
             }
 
   setup-pr-metadata:

@@ -47,15 +47,10 @@ jobs:
               'notification', 'preference', 'ci/cd', 'monitoring'
             ];
 
-            const versionPattern = /^v\d{8}\.\d+$/;
-            if (versionPattern.test(title)) {
-              return;
-            }
-
             const titlePattern = /^\[([^\]]+)\]\s+(.+)$/;
             const match = title.match(titlePattern);
             if (!match) {
-              core.setFailed('Invalid title format. Use [scope] title or vYYYYMMDD.n format');
+              core.setFailed('Invalid title format. Use [scope] title');
               return;
             }
 
