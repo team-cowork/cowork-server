@@ -286,6 +286,8 @@ func TestIsPublicIP(t *testing.T) {
 		"240.0.0.1":            false,
 		"255.255.255.255":      false,
 		"0.0.0.0":              false,
+		"0.1.2.3":              false,
+		"::ffff:0.1.2.3":       false,
 		"224.0.0.1":            false,
 		"::1":                  false,
 		"::":                   false,
