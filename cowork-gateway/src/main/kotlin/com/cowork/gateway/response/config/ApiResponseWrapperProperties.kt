@@ -20,6 +20,10 @@ class ApiResponseWrapperProperties {
         "/webjars/**",
         "/api/chat/graphql",
         "/api/chat/asyncapi.json",
+        // MCP 클라이언트는 RFC 8414와 RFC 6749 형식의 응답을 그대로 읽는다.
+        "/.well-known/oauth-authorization-server",
+        "/api/authorization/oauth/authorize",
+        "/api/authorization/oauth/token",
     )
 
     fun maxErrorBodyBytes(): Int = maxErrorBodySize.toBytes().also {

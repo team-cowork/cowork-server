@@ -164,7 +164,7 @@ func main() {
 
 	r := chi.NewRouter()
 	r.Use(chimiddleware.RequestID)
-	r.Use(chimiddleware.Recoverer)
+	r.Use(middleware.Recoverer)
 	r.Use(monitoring.HTTPInFlightMiddleware)
 	r.Use(monitoring.HTTPMetricsMiddleware)
 

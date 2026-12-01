@@ -18,6 +18,12 @@ class TransientPlatformError(RuntimeError):
     pass
 
 
+def matches_app_image(job, expected_image):
+    images = [task['Config'].get('image') for group in job['TaskGroups'] if group['Name'] == 'app'
+              for task in group['Tasks'] if task['Name'] == 'app']
+    return not job.get('Stop') and images == [expected_image]
+
+
 def command(argv, *, env=None, capture=False, allowed=(0,), timeout=None, input=None):
     result = subprocess.run(argv, cwd=ROOT, env=env, input=input, text=True,
                             stdout=subprocess.PIPE if capture else None, check=False, timeout=timeout)
@@ -63,6 +69,7 @@ class Platform:
         self.refreshed = 0
         self.vault = None
         self.leases = []
+        self.nomad_accessors = set()
         self.owns_vault_token = os.environ.get('GITHUB_ACTIONS') == 'true'
 
     def close(self):
@@ -99,6 +106,8 @@ class Platform:
         nomad_credentials = self.vault.read('nomad/creds/deployment')
         self.leases.append(nomad_credentials['lease_id'])
         nomad = nomad_credentials['data']['secret_id']
+        # A rollout can renew its credentials while waiting for readiness.
+        self.nomad_accessors.add(nomad_credentials['data']['accessor_id'])
         consul_credentials = self.vault.read('consul/creds/deployment')
         self.leases.append(consul_credentials['lease_id'])
         consul = consul_credentials['data']['token']
@@ -146,8 +155,7 @@ class Platform:
                                          '-var-file=' + str(variables)], env=self.env,
                          allowed=(0, 2) if check else (0,))
         if check:
-            print(f'{stage}: ' + ('drift detected' if result.returncode == 2 else 'matches Git'), flush=True)
-            return {}
+            return result.returncode == 2
         # Nomad provider 2.6.1 keeps planned indices when only hcl2.vars change.
         command(prefix + ['apply', '-refresh-only', '-auto-approve', '-input=false',
                           '-lock-timeout=120s', '-var-file=' + str(variables)], env=self.env)
@@ -198,17 +206,21 @@ class Platform:
                         '-t=false', '-task=' + task, allocation_id, *argv], env=self.env,
                        capture=True, input=input, timeout=30).stdout.strip()
 
-    def register_previous_job(self, job_id, previous, *, canary=0):
-        current = self.api('job/' + job_id)
+    def register_job(self, job, expected_index):
+        result = self.api('jobs', method='POST', body={'Job': job, 'EnforceIndex': True,
+                          'JobModifyIndex': expected_index})
+        return result['JobModifyIndex']
+
+    def register_previous_job(self, job_id, previous, *, canary=0, expected_index=None):
+        if expected_index is None:
+            expected_index = self.api('job/' + job_id)['JobModifyIndex']
         restored = json.loads(json.dumps(previous))
         for group in restored.get('TaskGroups') or []:
             update = group.get('Update') or {}
             update['Canary'] = canary
             update['AutoPromote'] = False
             group['Update'] = update
-        result = self.api('jobs', method='POST', body={'Job': restored, 'EnforceIndex': True,
-                          'JobModifyIndex': current['JobModifyIndex']})
-        return result['JobModifyIndex']
+        return self.register_job(restored, expected_index)
 
     def report_allocation(self, job_id, details):
         print(f'{job_id}: allocation {details["ID"]} is {details.get("ClientStatus")}', file=sys.stderr, flush=True)
@@ -236,7 +248,7 @@ class Platform:
             print(f'{job_id}: allocation status could not be read ({type(error).__name__})',
                   file=sys.stderr, flush=True)
 
-    def wait_jobs(self, indices, specs):
+    def wait_jobs(self, indices, specs, *, app_images=None):
         remaining = dict(indices)
         deadline = time.monotonic() + 900
         last_report = 0
@@ -250,6 +262,8 @@ class Platform:
                     job = self.api('job/' + job_id)
                     if job['JobModifyIndex'] != expected_index:
                         raise RuntimeError(job_id + ': job changed while waiting; deployment was not accepted')
+                    if app_images is not None and not matches_app_image(job, app_images[job_id]):
+                        raise RuntimeError(job_id + ': registered app is stopped or has the wrong release image')
                     version = job['Version']
                     allocations = self.api('job/' + job_id + '/allocations') or []
                     # Use terminal status: the last restart attempt may still succeed while running.

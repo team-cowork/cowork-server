@@ -3,7 +3,7 @@ package handler
 import (
 	"errors"
 	"io"
-	"log"
+	"log/slog"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -55,7 +55,7 @@ func (h *EventHandler) DataGSMWebhook(c *gin.Context) {
 			webhookError(c, http.StatusConflict, "event_id_conflict", "conflict")
 		default:
 			// SQL errors may contain event identities or student data.
-			log.Println("Failed to persist webhook batch")
+			slog.Error("Failed to persist webhook batch")
 			webhookError(c, http.StatusServiceUnavailable, "temporarily_unavailable", "unavailable")
 		}
 		return

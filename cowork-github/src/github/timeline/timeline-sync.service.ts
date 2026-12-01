@@ -1,8 +1,9 @@
 import {randomUUID} from 'node:crypto';
-import {Inject as inject, Injectable as injectable, type OnModuleDestroy} from '@nestjs/common';
+import {Inject as inject, Injectable as injectable, type OnApplicationShutdown} from '@nestjs/common';
 import type {Redis} from 'ioredis';
 import {AppConfigService} from '../../config/app-config.service.js';
 import {KafkaProducerService} from '../../kafka/kafka-producer.service.js';
+import {logRedisErrors} from '../auth/github-auth.module.js';
 import {forEachSequential} from '../common/sequential.js';
 import {REDIS_CLIENT} from '../constants.js';
 import {githubCacheKeys} from '../github.cache.js';
@@ -13,7 +14,7 @@ import {TimelineApiClient, type TimelineParent} from './timeline-api.client.js';
 const TOPIC = 'github.timeline.state.v1';
 
 @injectable()
-export class TimelineSyncService implements OnModuleDestroy {
+export class TimelineSyncService implements OnApplicationShutdown {
 	private readonly manifestRedis: Redis;
 
 	constructor(
@@ -23,7 +24,8 @@ export class TimelineSyncService implements OnModuleDestroy {
 		@inject(REDIS_CLIENT) redis: Redis,
 	) {
 		// 식별자의 디스크 기록을 기다리는 동안 인증과 백필 락의 Redis 요청을 막지 않는다.
-		this.manifestRedis = redis.duplicate({lazyConnect: true});
+		// duplicate()는 이벤트 리스너를 복사하지 않아 리스너를 별도로 등록한다.
+		this.manifestRedis = logRedisErrors(redis.duplicate({lazyConnect: true}));
 	}
 
 	private async rememberIds(manifest: string, ids: string[]): Promise<void> {
@@ -37,7 +39,7 @@ export class TimelineSyncService implements OnModuleDestroy {
 		}
 	}
 
-	onModuleDestroy(): void {
+	onApplicationShutdown(): void {
 		this.manifestRedis.disconnect();
 	}
 

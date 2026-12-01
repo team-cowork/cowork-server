@@ -15,7 +15,9 @@ import io.kotest.matchers.shouldBe
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
 import java.nio.charset.StandardCharsets
 import java.time.Instant
+import java.util.Base64
 import java.util.Date
+import javax.crypto.Mac
 
 class JwtAuthenticationSupportTest :
     DescribeSpec({
@@ -23,6 +25,15 @@ class JwtAuthenticationSupportTest :
         val support = JwtAuthenticationSupport(jwtProperties)
 
         fun signingKey(secret: String) = Keys.hmacShaKeyFor(secret.toByteArray(StandardCharsets.UTF_8))
+
+        fun signedPayload(json: String): String {
+            val encoder = Base64.getUrlEncoder().withoutPadding()
+            val header = encoder.encodeToString("""{"alg":"HS256","typ":"JWT"}""".toByteArray(StandardCharsets.UTF_8))
+            val payload = encoder.encodeToString(json.toByteArray(StandardCharsets.UTF_8))
+            val mac = Mac.getInstance("HmacSHA256")
+            mac.init(signingKey(SECRET))
+            return "$header.$payload." + encoder.encodeToString(mac.doFinal("$header.$payload".toByteArray()))
+        }
 
         fun tokenFor(
             subject: String,
@@ -52,7 +63,7 @@ class JwtAuthenticationSupportTest :
                     }
                 }
 
-                context("scope가 유효한 agent JWT가 주어진 경우") {
+                context("aud가 없고 scope가 유효한 agent JWT가 주어진 경우") {
                     it("agent 권한과 scope 권한을 부여한다") {
                         // Given
                         val token = Jwts.builder().subject("42")
@@ -70,6 +81,81 @@ class JwtAuthenticationSupportTest :
                             AgentScope.CHAT_READ.authority,
                             AgentScope.CHAT_WRITE.authority,
                         )
+                    }
+                }
+
+                context("aud에 gateway가 있는 agent JWT가 주어진 경우") {
+                    it("agent 권한과 scope 권한을 부여한다") {
+                        // Given
+                        val token = Jwts.builder().subject("42")
+                            .claim("token_use", "agent").claim("scope", "chat:read")
+                            .audience().add("https://api.cowork.example/mcp").add(AgentScope.GATEWAY_AUDIENCE).and()
+                            .expiration(Date.from(Instant.now().plusSeconds(600)))
+                            .signWith(signingKey(SECRET)).compact()
+
+                        // When
+                        val result = support.parse(token)
+
+                        // Then
+                        result.authorities.toSet() shouldBe
+                            setOf(AgentScope.AGENT_AUTHORITY, AgentScope.CHAT_READ.authority)
+                    }
+                }
+
+                context("aud에 gateway가 없는 agent JWT가 주어진 경우") {
+                    it("JwtException을 던진다") {
+                        // 배열과 문자열 aud를 모두 확인하려고 페이로드를 직접 서명한다.
+                        val expiresAt = Instant.now().plusSeconds(600).epochSecond
+                        val audiences = listOf(
+                            """["https://api.cowork.example/mcp"]""",
+                            """"https://api.cowork.example/mcp"""",
+                        )
+                        audiences.forEach { audience ->
+                            val token = signedPayload(
+                                """{"sub":"42","token_use":"agent","scope":"chat:read","aud":$audience,"exp":$expiresAt}""",
+                            )
+
+                            shouldThrow<JwtException> { support.parse(token) }
+                        }
+                    }
+                }
+
+                context("aud가 비어 있는 agent JWT가 주어진 경우") {
+                    listOf("[]", "\"\"", "null").forEach { audience ->
+                        it("aud가 $audience 이면 JwtException을 던진다") {
+                            val expiresAt = Instant.now().plusSeconds(600).epochSecond
+                            val token = signedPayload(
+                                """{"sub":"42","token_use":"agent","scope":"chat:read","aud":$audience,"exp":$expiresAt}""",
+                            )
+
+                            shouldThrow<JwtException> { support.parse(token) }
+                                .message shouldBe "Agent JWT audience does not include gateway"
+                        }
+                    }
+                }
+
+                context("aud가 빈 배열인 로그인 JWT가 주어진 경우") {
+                    it("사용자 세션으로 인증한다") {
+                        val expiresAt = Instant.now().plusSeconds(600).epochSecond
+                        val token = signedPayload("""{"sub":"42","aud":[],"exp":$expiresAt}""")
+
+                        val result = support.parse(token)
+
+                        result.name shouldBe "42"
+                        result.isAuthenticated shouldBe true
+                        result.authorities.isEmpty() shouldBe true
+                    }
+                }
+
+                context("aud가 있는 로그인 JWT가 주어진 경우") {
+                    it("aud를 검사하지 않고 사용자 세션으로 인증한다") {
+                        // Given
+                        val token = Jwts.builder().subject("42").audience().add("other").and()
+                            .expiration(Date.from(Instant.now().plusSeconds(600)))
+                            .signWith(signingKey(SECRET)).compact()
+
+                        // When & Then
+                        support.parse(token).authorities.isEmpty() shouldBe true
                     }
                 }
 
