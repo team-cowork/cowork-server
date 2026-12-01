@@ -162,6 +162,12 @@ func main() {
 		service.NewAgentTokenService(repository.NewAgentTokenRepository(db), tokenSvc),
 	)
 	eventHandler := handler.NewEventHandler(eventSvc)
+	mcpOAuthRepo := repository.NewMCPOAuthRepository(db)
+	mcpOAuthState := redisinfra.NewMCPOAuthStore(net.JoinHostPort(cfg.RedisHost, cfg.RedisPort))
+	defer func() { _ = mcpOAuthState.Close() }()
+	mcpOAuthHandler := handler.NewMCPOAuthHandler(service.NewMCPOAuthService(
+		cfg, service.NewClientMetadataFetcher(), mcpOAuthState, mcpOAuthRepo, tokenSvc,
+	))
 
 	router := gin.New()
 	router.Use(gin.LoggerWithConfig(gin.LoggerConfig{
@@ -194,6 +200,8 @@ func main() {
 		auth.POST("/agent-tokens/exchange", agentTokenHandler.Exchange)
 	}
 
+	mcpOAuthHandler.Register(router)
+
 	events := router.Group("/events")
 	{
 		events.POST("/datagsm", eventHandler.DataGSMWebhook)
@@ -224,6 +232,12 @@ func main() {
 					cfg.KafkaTopicUserPresence,
 				); err != nil {
 					log.Printf("failed to reconcile expired refresh sessions: %v", err)
+				}
+				if err := mcpOAuthRepo.DeleteExpiredRefreshTokens(
+					context.Background(),
+					time.Now().UTC().Truncate(time.Microsecond),
+				); err != nil {
+					slog.Error("Delete expired MCP OAuth refresh tokens", "err", err)
 				}
 			case <-stopCleanup:
 				return

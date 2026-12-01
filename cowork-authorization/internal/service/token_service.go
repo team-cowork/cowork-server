@@ -13,6 +13,8 @@ import (
 	"github.com/cowork/authorization/internal/domain"
 )
 
+const agentAccessExpire = 10 * time.Minute
+
 type Claims struct {
 	jwt.RegisteredClaims
 	Email   string `json:"email"`
@@ -62,8 +64,36 @@ func (s *TokenService) GenerateAgentAccessToken(userID int64, scope string, issu
 	return token.SignedString([]byte(s.cfg.JWTSecret))
 }
 
+// GenerateOAuthAgentAccessToken signs an MCP OAuth access JWT. It carries the same token_use and scope claims
+// as an exchanged agent JWT, plus the issuer and the MCP server and Gateway audiences.
+func (s *TokenService) GenerateOAuthAgentAccessToken(
+	userID int64,
+	scope, issuer string,
+	audiences []string,
+	issuedAt, expiresAt time.Time,
+) (string, error) {
+	claims := Claims{
+		RegisteredClaims: jwt.RegisteredClaims{
+			Issuer:    issuer,
+			Subject:   fmt.Sprintf("%d", userID),
+			Audience:  jwt.ClaimStrings(audiences),
+			IssuedAt:  jwt.NewNumericDate(issuedAt),
+			ExpiresAt: jwt.NewNumericDate(expiresAt),
+		},
+		TokenUse: domain.AgentTokenUse,
+		Scope:    scope,
+	}
+
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+	return token.SignedString([]byte(s.cfg.JWTSecret))
+}
+
 func (s *TokenService) AccessExpire() time.Duration {
 	return s.cfg.JWTAccessExpire
+}
+
+func (s *TokenService) AgentAccessExpire() time.Duration {
+	return agentAccessExpire
 }
 
 func (s *TokenService) GenerateRefreshToken() (rawToken, tokenHash string, err error) {
@@ -83,6 +113,16 @@ func (s *TokenService) GenerateAgentToken() (rawToken, tokenHash string, err err
 		return "", "", err
 	}
 	rawToken = AgentTokenPrefix + random
+	return rawToken, HashToken(rawToken), nil
+}
+
+// GenerateOAuthRefreshToken returns a prefixed raw MCP OAuth refresh token and its hash.
+func (s *TokenService) GenerateOAuthRefreshToken() (rawToken, tokenHash string, err error) {
+	random, _, err := s.GenerateRefreshToken()
+	if err != nil {
+		return "", "", err
+	}
+	rawToken = OAuthRefreshTokenPrefix + random
 	return rawToken, HashToken(rawToken), nil
 }
 

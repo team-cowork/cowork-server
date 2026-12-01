@@ -7,6 +7,7 @@ GitHub 로그인, DataGSM 학생 정보 연결, 인증 토큰과 로그인 세�
 - GitHub OAuth PKCE 로그인과 cowork JWT 발급/갱신/로그아웃
 - 검증된 학교 이메일이 있는 계정의 DataGSM OIDC 학생 인증과 로그인 후 외부 계정 연결
 - AI 코딩 에이전트 전용 토큰 발급·조회·폐기와 scope를 담은 액세스 JWT 교환
+- MCP 클라이언트용 OAuth 인가 서버. PKCE 인가, 로그인된 클라이언트의 동의 승인·거부, 회전하는 갱신 토큰, 연결된 앱 목록과 연결 해제
 - 고정 개발 계정 로그인. 클라이언트는 Gateway에 `X-Dev-Credential` 헤더를 보내고 요청 본문에 `id`와 `password`를 보냅니다.
 - 사용자 계정·프로필 소유 서비스인 cowork-user에 로그인 정보 동기화 요청
 - DataGSM 사용자 변경 웹훅의 원자 접수·outbox 전달, Redis 대기열 소비와 온라인·오프라인 상태 발행
@@ -47,8 +48,11 @@ GitHub 로그인, DataGSM 학생 정보 연결, 인증 토큰과 로그인 세�
 | `DATAGSM_RESOURCE_BASE_URL`                                   | 선택. 기본값 `https://oauth.resource.datagsm.kr` |
 | `JWT_SECRET`                                                  | JWT 서명 키                                                                                                                                      |
 | `DATAGSM_WEBHOOK_SECRET`                                      | Gateway와 공유하는 DataGSM webhook 검증 값. 새 키를 적용한 Authorization은 이전 키로 서명된 대기 항목을 `invalid`로 분류해 로그·지표 기록 후 삭제 |
-| `REDIS_HOST`                                                  | 로그인 시도·DataGSM webhook 대기열 Redis 접속 호스트. 운영에서는 Consul Envoy loopback 사용                                                                    |
-| `REDIS_PORT`                                                  | 로그인 시도·DataGSM webhook 대기열 Redis 접속 포트. 운영에서는 Consul Envoy loopback 사용                                                                     |
+| `REDIS_HOST`                                                  | 로그인 시도·MCP OAuth 요청·DataGSM webhook 대기열 Redis 접속 호스트. 운영에서는 Consul Envoy loopback 사용                                                                    |
+| `REDIS_PORT`                                                  | 로그인 시도·MCP OAuth 요청·DataGSM webhook 대기열 Redis 접속 포트. 운영에서는 Consul Envoy loopback 사용                                                                     |
+| `PUBLIC_API_BASE_URL` | 필수. 외부에서 접근하는 Gateway 주소. MCP OAuth의 issuer로 사용합니다. |
+| `MCP_RESOURCE_URL` | 선택. MCP OAuth 토큰을 받을 cowork MCP 서버 주소. 기본값 `PUBLIC_API_BASE_URL` + `/mcp` |
+| `OAUTH_CONSENT_URL` | 선택. MCP OAuth 동의 화면 주소. 기본값 `cowork://oauth/consent` |
 | `JWT_ACCESS_EXPIRE`                                           | Access JWT 유효기간                                                                                                                               |
 | `JWT_REFRESH_EXPIRE`                                          | Refresh JWT 유효기간                                                                                                                              |
 | `KAFKA_BOOTSTRAP_SERVERS`                                     | Kafka broker 목록                                                                                                                                 |

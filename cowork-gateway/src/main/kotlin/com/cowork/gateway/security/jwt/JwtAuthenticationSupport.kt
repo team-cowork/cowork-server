@@ -10,7 +10,10 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.Authentication
 import org.springframework.security.core.GrantedAuthority
 import org.springframework.stereotype.Component
+import tools.jackson.core.JacksonException
+import tools.jackson.databind.ObjectMapper
 import java.nio.charset.StandardCharsets
+import java.util.Base64
 
 /**
  * JWT 문자열을 검증하고 [Authentication]으로 변환하는 공통 로직.
@@ -31,21 +34,45 @@ class JwtAuthenticationSupport(private val jwtProperties: JwtProperties) {
             .parseSignedClaims(token)
             .payload
 
-        val auth = UsernamePasswordAuthenticationToken(claims.subject, token, authorities(claims))
+        val auth = UsernamePasswordAuthenticationToken(claims.subject, token, authorities(claims, token))
         auth.details = claims.expiration?.let { mapOf("expiresAt" to it.toInstant().epochSecond.toString()) }
         return auth
     }
 
     // 용도 claim이 없는 로그인 JWT는 권한 없이 사용자 전체 세션으로 인증한다.
-    private fun authorities(claims: Claims): List<GrantedAuthority> = when (claims[AgentScope.TOKEN_USE_CLAIM]) {
-        null -> emptyList()
+    // 에이전트 JWT는 aud가 생략된 경우에만 대상 검사를 건너뛴다. 빈 aud는 거부한다.
+    private fun authorities(claims: Claims, token: String): List<GrantedAuthority> =
+        when (claims[AgentScope.TOKEN_USE_CLAIM]) {
+            null -> emptyList()
 
-        AgentScope.AGENT_TOKEN_USE -> {
-            val scopes = AgentScope.parse(claims[AgentScope.SCOPE_CLAIM] as? String)
-                ?: throw JwtException("Agent JWT has a missing or unknown scope")
-            listOf(AgentScope.AGENT_AUTHORITY) + scopes.map { it.authority }
+            AgentScope.AGENT_TOKEN_USE -> {
+                val validAudience = if (claims.containsKey(Claims.AUDIENCE)) {
+                    claims.audience?.contains(AgentScope.GATEWAY_AUDIENCE) == true
+                } else {
+                    !hasAudienceClaim(token)
+                }
+                if (!validAudience) {
+                    throw JwtException("Agent JWT audience does not include gateway")
+                }
+                val scopes = AgentScope.parse(claims[AgentScope.SCOPE_CLAIM] as? String)
+                    ?: throw JwtException("Agent JWT has a missing or unknown scope")
+                listOf(AgentScope.AGENT_AUTHORITY) + scopes.map { it.authority }
+            }
+
+            else -> throw JwtException("JWT has an unknown token_use")
         }
 
-        else -> throw JwtException("JWT has an unknown token_use")
+    // JJWT removes empty audience values from Claims.
+    private fun hasAudienceClaim(token: String): Boolean = try {
+        val payload = Base64.getUrlDecoder().decode(token.substringAfter('.').substringBefore('.'))
+        objectMapper.readTree(payload).has(Claims.AUDIENCE)
+    } catch (e: IllegalArgumentException) {
+        throw JwtException("Could not read verified agent JWT payload", e)
+    } catch (e: JacksonException) {
+        throw JwtException("Could not read verified agent JWT payload", e)
+    }
+
+    private companion object {
+        val objectMapper = ObjectMapper()
     }
 }

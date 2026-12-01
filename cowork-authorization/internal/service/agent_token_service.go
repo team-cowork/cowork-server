@@ -158,7 +158,7 @@ func (s *AgentTokenService) Exchange(ctx context.Context, raw string) (*AgentAcc
 	if !token.Exchangeable(now) {
 		return nil, ErrAgentTokenRejected
 	}
-	expiresAt := now.Add(s.tokenSvc.AccessExpire())
+	expiresAt := now.Add(s.tokenSvc.AgentAccessExpire())
 	if token.ExpiresAt.Before(expiresAt) {
 		expiresAt = token.ExpiresAt.UTC().Truncate(time.Second)
 	}
