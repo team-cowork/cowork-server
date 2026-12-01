@@ -12,7 +12,7 @@ import {GithubAuthService} from './github-auth.service.js';
 
 const redisLogger = new Logger('Redis');
 
-// Without an error listener, ioredis prints "Unhandled error event" as plain text to stderr.
+// Error 리스너가 없으면 ioredis가 "Unhandled error event"를 stderr에 평문으로 출력한다.
 export function logRedisErrors(redis: Redis): Redis {
 	redis.on('error', (error: Error) => {
 		redisLogger.error(`Redis connection error: ${error.message}`);

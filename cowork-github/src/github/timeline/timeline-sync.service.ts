@@ -24,7 +24,7 @@ export class TimelineSyncService implements OnModuleDestroy {
 		@inject(REDIS_CLIENT) redis: Redis,
 	) {
 		// 식별자의 디스크 기록을 기다리는 동안 인증과 백필 락의 Redis 요청을 막지 않는다.
-		// duplicate() does not copy event listeners.
+		// duplicate()는 이벤트 리스너를 복사하지 않아 리스너를 별도로 등록한다.
 		this.manifestRedis = logRedisErrors(redis.duplicate({lazyConnect: true}));
 	}
 
