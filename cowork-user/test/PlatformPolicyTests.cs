@@ -56,6 +56,18 @@ public class HttpPolicyTests
     }
 
     [Theory]
+    [InlineData("/actuator/health", true)]
+    [InlineData("/actuator/health/readiness", true)]
+    [InlineData("/actuator/prometheus", true)]
+    [InlineData("/v3/api-docs", true)]
+    [InlineData("/swagger-ui.html", true)]
+    [InlineData("/actuatorx", false)]
+    [InlineData("/users/1", false)]
+    [InlineData(null, false)]
+    public void Health_and_doc_paths_skip_request_metrics_and_logs(string? path, bool expected) =>
+        Assert.Equal(expected, Router.IsOperationalPath(path));
+
+    [Theory]
     [InlineData("2026-10-18T10:00:00+09:00", "2026-10-18T01:00:00.000000Z")]
     [InlineData("2026-10-18T10:00:00.5+09:00", "2026-10-18T01:00:00.500000Z")]
     [InlineData("2026-10-18T10:00:00.123456789+09:00", "2026-10-18T01:00:00.123456Z")]
