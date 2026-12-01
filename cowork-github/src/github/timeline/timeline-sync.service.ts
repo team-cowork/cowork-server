@@ -3,6 +3,7 @@ import {Inject as inject, Injectable as injectable, type OnModuleDestroy} from '
 import type {Redis} from 'ioredis';
 import {AppConfigService} from '../../config/app-config.service.js';
 import {KafkaProducerService} from '../../kafka/kafka-producer.service.js';
+import {logRedisErrors} from '../auth/github-auth.module.js';
 import {forEachSequential} from '../common/sequential.js';
 import {REDIS_CLIENT} from '../constants.js';
 import {githubCacheKeys} from '../github.cache.js';
@@ -23,7 +24,8 @@ export class TimelineSyncService implements OnModuleDestroy {
 		@inject(REDIS_CLIENT) redis: Redis,
 	) {
 		// 식별자의 디스크 기록을 기다리는 동안 인증과 백필 락의 Redis 요청을 막지 않는다.
-		this.manifestRedis = redis.duplicate({lazyConnect: true});
+		// duplicate() does not copy event listeners.
+		this.manifestRedis = logRedisErrors(redis.duplicate({lazyConnect: true}));
 	}
 
 	private async rememberIds(manifest: string, ids: string[]): Promise<void> {
