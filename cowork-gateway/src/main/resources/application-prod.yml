@@ -233,6 +233,72 @@ spring:
                 name: authorizationCB
                 fallbackUri: forward:/fallback
 
+        # MCP 클라이언트가 issuer 기준 RFC 8414 경로로 인가 서버 메타데이터를 찾는다.
+        - id: authorization-oauth-metadata
+          uri: ${COWORK_AUTHORIZATION_URL}
+          predicates:
+            - Path=/.well-known/oauth-authorization-server
+            - Method=GET
+          filters:
+            - name: CircuitBreaker
+              args:
+                name: authorizationCB
+                fallbackUri: forward:/fallback
+
+        # 외부 클라이언트 메타데이터 조회는 로그인과 별도의 동시 호출 상한을 둔다.
+        - id: authorization-oauth-authorize
+          uri: ${COWORK_AUTHORIZATION_URL}
+          predicates:
+            - Path=/api/authorization/oauth/authorize
+            - Method=GET
+          filters:
+            - StripPrefix=2
+            - name: RequestRateLimiter
+              args:
+                redis-rate-limiter.replenishRate: 10
+                redis-rate-limiter.burstCapacity: 30
+                redis-rate-limiter.requestedTokens: 1
+                key-resolver: "#{@anonymousKeyResolver}"
+            - name: CircuitBreaker
+              args:
+                name: authorizationOAuthAuthorizeCB
+                fallbackUri: forward:/fallback
+
+        - id: authorization-oauth-token
+          uri: ${COWORK_AUTHORIZATION_URL}
+          predicates:
+            - Path=/api/authorization/oauth/token
+            - Method=POST
+          filters:
+            - StripPrefix=2
+            - name: RequestRateLimiter
+              args:
+                redis-rate-limiter.replenishRate: 50
+                redis-rate-limiter.burstCapacity: 200
+                redis-rate-limiter.requestedTokens: 1
+                key-resolver: "#{@anonymousKeyResolver}"
+            - name: CircuitBreaker
+              args:
+                name: authorizationCB
+                fallbackUri: forward:/fallback
+
+        - id: authorization-oauth-service
+          uri: ${COWORK_AUTHORIZATION_URL}
+          predicates:
+            - Path=/api/authorization/oauth/**
+          filters:
+            - StripPrefix=2
+            - name: RequestRateLimiter
+              args:
+                redis-rate-limiter.replenishRate: 10
+                redis-rate-limiter.burstCapacity: 20
+                redis-rate-limiter.requestedTokens: 1
+                key-resolver: "#{@userKeyResolver}"
+            - name: CircuitBreaker
+              args:
+                name: authorizationCB
+                fallbackUri: forward:/fallback
+
         - id: authorization-webhook
           uri: ${COWORK_AUTHORIZATION_URL}
           predicates:
@@ -904,6 +970,8 @@ resilience4j:
         maxConcurrentCalls: 25
       authorizationWebhookCB:
         maxConcurrentCalls: 25
+      authorizationOAuthAuthorizeCB:
+        maxConcurrentCalls: 10
   circuitbreaker:
     configs:
       default:
@@ -918,6 +986,8 @@ resilience4j:
     instances:
       authorizationCB:
         baseConfig: default
+      authorizationOAuthAuthorizeCB:
+        baseConfig: default
   timelimiter:
     configs:
       default:
@@ -929,3 +999,5 @@ resilience4j:
         timeoutDuration: 6s
       authorizationWebhookCB:
         timeoutDuration: 8s
+      authorizationOAuthAuthorizeCB:
+        timeoutDuration: 6s

@@ -37,6 +37,9 @@ enum class AgentScope(val value: String, vararg requests: Pair<HttpMethod, Strin
         const val SCOPE_CLAIM = "scope"
         const val AGENT_TOKEN_USE = "agent"
 
+        /** aud 클레임이 있는 agent JWT는 이 값을 포함해야 한다. cowork-authorization의 `domain.GatewayAudience`와 같아야 한다. */
+        const val GATEWAY_AUDIENCE = "cowork-gateway"
+
         val AGENT_AUTHORITY: GrantedAuthority = SimpleGrantedAuthority("TOKEN_USE_$AGENT_TOKEN_USE")
 
         /** 비어 있거나 알 수 없는 scope가 하나라도 있으면 null을 반환한다. */

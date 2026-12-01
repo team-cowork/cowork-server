@@ -109,6 +109,14 @@ class SecurityConfig(
                         "/api/authorization/auth/refresh",
                         // 에이전트 토큰 원문을 X-Cowork-Agent-Token 헤더로 받아 검증하므로 Cowork JWT가 없다.
                         "/api/authorization/auth/agent-tokens/exchange",
+                        // MCP 클라이언트는 PKCE 인가 코드나 갱신 토큰으로 인증한다.
+                        "/api/authorization/oauth/token",
+                    ).permitAll()
+                    // MCP 클라이언트가 Cowork JWT 없이 브라우저로 인가를 시작한다.
+                    .pathMatchers(
+                        HttpMethod.GET,
+                        "/.well-known/oauth-authorization-server",
+                        "/api/authorization/oauth/authorize",
                     ).permitAll()
                     // 파일 요청은 S3 서명으로 인증하고 공개 아이콘은 익명 읽기를 허용한다.
                     .pathMatchers(HttpMethod.GET, "/api/storage/**").permitAll()

@@ -272,6 +272,9 @@ class ApiResponseWrapperFilterTest :
                 "/v3/api-docs/roadmap",
                 "/internal/deployment-state",
                 "/api/chat/graphql",
+                "/.well-known/oauth-authorization-server",
+                "/api/authorization/oauth/authorize",
+                "/api/authorization/oauth/token",
             )) {
                 it("$path 의 본문과 길이를 유지한다") {
                     val response = exchange(path)
@@ -279,6 +282,11 @@ class ApiResponseWrapperFilterTest :
                     response.response.bodyAsString.block() shouldBe "{}"
                     response.response.headers.contentLength shouldBe 2L
                 }
+            }
+            it("MCP OAuth 동의 API 응답은 감싼다") {
+                val response = exchange("/api/authorization/oauth/consents")
+                respond(response, contentLength = 2, body = jsonBody("[]"))
+                parsed(response).get("data") shouldBe mapper.readTree("[]")
             }
             for (status in listOf(HttpStatus.OK, HttpStatus.NO_CONTENT, HttpStatus.NOT_MODIFIED)) {
                 it("본문 없는 $status 에 data를 만들지 않는다") {
