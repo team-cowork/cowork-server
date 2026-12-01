@@ -1,6 +1,5 @@
 import {HttpModule} from '@nestjs/axios';
 import {Module as nestModule} from '@nestjs/common';
-import {AppConfigService} from '../../config/app-config.service.js';
 import {KafkaProducerModule} from '../../kafka/kafka-producer.module.js';
 import {GithubAuthModule} from '../auth/github-auth.module.js';
 import {GithubGraphqlClient} from '../client/github-graphql.client.js';
@@ -16,7 +15,6 @@ import {ProjectBoardWebhookHandler} from './project-board-webhook.handler.js';
 @nestModule({
 	imports: [HttpModule, GithubAuthModule, KafkaProducerModule],
 	providers: [
-		AppConfigService,
 		GithubGraphqlClient,
 		ProjectBoardApiService,
 		ProjectBoardStateProducer,

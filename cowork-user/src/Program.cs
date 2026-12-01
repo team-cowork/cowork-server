@@ -11,10 +11,7 @@ using StackExchange.Redis;
 
 DefaultTypeMap.MatchNamesWithUnderscores = true;
 
-var logPath = Environment.GetEnvironmentVariable("LOG_PATH") is { Length: > 0 } configuredLogPath ? configuredLogPath
-    : Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER") == "true" ? "/var/log/cowork/user/application.log"
-    : null;
-using var logProvider = new LineLoggerProvider(logPath);
+using var logProvider = new LineLoggerProvider();
 void ConfigureLogging(ILoggingBuilder logging) => logging.ClearProviders().AddProvider(logProvider)
     .SetMinimumLevel(LogLevel.Information)
     .AddFilter("Microsoft", LogLevel.Warning)

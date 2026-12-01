@@ -563,10 +563,10 @@ export class GithubWebhookController {
 				await Promise.all([
 					this.handleIssueState(payload),
 					this.handleProjectContent(payload, payload.issue?.node_id),
-					this.handleRepoEvent(eventName, payload).catch((error: unknown) => {
-						this.logNotificationFailure(eventName, error);
-					}),
 				]);
+				await this.handleRepoEvent(eventName, payload).catch((error: unknown) => {
+					this.logNotificationFailure(eventName, error);
+				});
 				this.enqueueTimeline(payload);
 				break;
 			}
@@ -575,10 +575,10 @@ export class GithubWebhookController {
 				await Promise.all([
 					this.handlePullRequestState(payload),
 					this.handleProjectContent(payload, payload.pull_request?.node_id),
-					this.handleRepoEvent(eventName, payload).catch((error: unknown) => {
-						this.logNotificationFailure(eventName, error);
-					}),
 				]);
+				await this.handleRepoEvent(eventName, payload).catch((error: unknown) => {
+					this.logNotificationFailure(eventName, error);
+				});
 				this.enqueueTimeline(payload);
 				break;
 			}

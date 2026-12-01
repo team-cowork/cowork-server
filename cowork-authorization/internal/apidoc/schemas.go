@@ -48,7 +48,7 @@ func schemas() openapi3.Schemas {
 		"internal_handler.LoginStartRequest": &openapi3.SchemaRef{Value: &openapi3.Schema{Properties: openapi3.Schemas{
 			"redirect_uri": &openapi3.SchemaRef{Value: &openapi3.Schema{Type: &openapi3.Types{"string"}}},
 			"provider": &openapi3.SchemaRef{Value: &openapi3.Schema{Type: &openapi3.Types{"string"}, Enum: []any{"DATAGSM", "GITHUB"},
-				Description: "기본값은 GitHub입니다. GitHub가 설정되지 않은 환경에서는 DataGSM을 사용합니다."}},
+				Description: "생략하면 GitHub로 시작합니다. DATAGSM은 DataGSM이 이미 연결된 계정만 사용할 수 있습니다."}},
 		},
 			Required: []string{"redirect_uri"},
 			Type:     &openapi3.Types{"object"}}},

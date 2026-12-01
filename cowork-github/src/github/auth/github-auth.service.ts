@@ -9,6 +9,7 @@ import {
 	GITHUB_API,
 	githubAuthHeaders,
 	GITHUB_OAUTH_ACCESS_TOKEN_URL,
+	GITHUB_USER_INSTALLATIONS_MAX_PAGES,
 	GITHUB_USER_INSTALLATIONS_PAGE_SIZE,
 	REDIS_CLIENT,
 } from '../constants.js';
@@ -151,7 +152,7 @@ export class GithubAuthService {
 		}
 
 		const headers = githubAuthHeaders(userToken);
-		for (let page = 1; ; page++) {
+		for (let page = 1; page <= GITHUB_USER_INSTALLATIONS_MAX_PAGES; page++) {
 			// eslint-disable-next-line no-await-in-loop -- 다음 페이지가 필요한지는 이전 응답으로만 알 수 있다.
 			const {data} = await requestGithub(async () =>
 				firstValueFrom(
@@ -169,6 +170,8 @@ export class GithubAuthService {
 				return false;
 			}
 		}
+
+		return false;
 	}
 
 	// 설치 이벤트가 알려준 매핑은 조회 결과보다 우선하므로 그대로 덮어쓴다.

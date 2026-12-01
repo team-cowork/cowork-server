@@ -151,6 +151,13 @@ class ProjectAccessGuardTest :
                         shouldNotThrowAny { fixture.guard.requireRoleRemoval(PROJECT_ID, MEMBER, "manager", TARGET_ID) }
                     }
 
+                    it("프로젝트와 대상 역할을 요청마다 한 번씩만 조회한다") {
+                        fixture.guard.requireRoleAssignment(PROJECT_ID, MEMBER, "deny", TARGET_ID)
+
+                        coVerify(exactly = 1) { fixture.projectRepository.findForRead(fixture.pool, PROJECT_ID) }
+                        coVerify(exactly = 1) { fixture.teamRoles.findAccountRoles(fixture.pool, TEAM_ID, TARGET_ID) }
+                    }
+
                     it("본인에게 할당된 허용 역할은 서열과 관계없이 해제할 수 있다") {
                         shouldNotThrowAny {
                             fixture.guard.requireRoleRemoval(PROJECT_ID, MEMBER, "manager", MEMBER.userId)

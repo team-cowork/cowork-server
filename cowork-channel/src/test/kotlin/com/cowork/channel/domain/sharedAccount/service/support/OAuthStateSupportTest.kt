@@ -134,10 +134,12 @@ class OAuthStateSupportTest :
                 }.statusCode shouldBe HttpStatus.BAD_REQUEST
             }
 
-            it("Origin 필드가 없는 기존 state는 목록의 첫 번째 웹 주소로 복귀한다") {
+            it("Origin 필드가 없는 state를 거절한다") {
                 val state = signOAuthState(properties.stateSecret, emptyMap())
 
-                support.verifyState(state, AccountProvider.GITHUB).returnOrigin shouldBe defaultOrigin
+                shouldThrow<ExpectedException> {
+                    support.verifyState(state, AccountProvider.GITHUB)
+                }.statusCode shouldBe HttpStatus.BAD_REQUEST
             }
 
             it("Origin 필드가 있으나 문자열이 아니면 기본 주소로 대체하지 않고 거절한다") {

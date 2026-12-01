@@ -4,7 +4,6 @@ import com.cowork.team.global.outbox.delivery.TeamKafkaSender
 import com.cowork.team.global.outbox.delivery.TeamOutboxStore
 import io.micrometer.core.instrument.MeterRegistry
 import jakarta.annotation.PreDestroy
-import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.kafka.core.KafkaTemplate
 import org.springframework.scheduling.annotation.Scheduled
@@ -38,7 +37,7 @@ data class OutboxRelaySettings(
 @Component
 class KafkaOutboxRelay(
     dataSource: DataSource,
-    @Qualifier("teamGithubDlqKafkaTemplate") kafkaTemplate: KafkaTemplate<String, Any>,
+    kafkaTemplate: KafkaTemplate<String, Any>,
     objectMapper: ObjectMapper,
     meterRegistry: MeterRegistry,
     @Value($$"${kafka.outbox.batch-size:100}") batchSize: Int,

@@ -43,11 +43,12 @@ class TeamGithubInstallationConsumerTest :
 
         // ledger를 처음 만나는 installation처럼 스텁한다: insertInitialIfAbsent로 최초 행을 만들고
         // (이미 있어도 no-op), 잠긴 조회로 그 행을 그대로 돌려받는다.
-        fun stubNoLedger(installationId: Long) {
+        fun stubNoLedger(installationId: Long): TeamGithubInstallationRevision {
             val ledger = TeamGithubInstallationRevision.initial(installationId)
             every { revisionRepository.insertInitialIfAbsent(installationId) } returns 1
             every { revisionRepository.findByInstallationIdForUpdate(installationId) } returns ledger
             every { revisionRepository.save(ledger) } returns ledger
+            return ledger
         }
 
         // 이미 revision이 기록된 installation처럼 스텁한다.
@@ -144,13 +145,9 @@ class TeamGithubInstallationConsumerTest :
                     }
                 }
 
-                context("revision 필드가 없던 구버전 이벤트(기본값 0)가 도착하면") {
-                    it("원장을 조회·생성하지 않고 그대로 처리한다") {
-                        val existing = team()
-                        every { teamGithubStateSupport.verifyState("valid-state") } returns (100L to 10L)
-                        every { teamRepository.findByGithubInstallationId(1L) } returns null
-                        every { teamRepository.findByIdForUpdate(100L) } returns existing
-                        every { teamRepository.save(existing) } returns existing
+                context("revision 필드가 없는 이벤트(기본값 0)가 도착하면") {
+                    it("원장의 초기 revision보다 높지 않으므로 무시한다") {
+                        val ledger = stubNoLedger(1L)
 
                         consumer.consumeConnected(
                             TeamGithubConnectedPayload(
@@ -161,10 +158,9 @@ class TeamGithubInstallationConsumerTest :
                             ),
                         )
 
-                        existing.githubInstallationId shouldBe 1L
-                        verify(exactly = 0) { revisionRepository.insertInitialIfAbsent(any()) }
-                        verify(exactly = 0) { revisionRepository.findByInstallationIdForUpdate(any()) }
-                        verify(exactly = 0) { revisionRepository.save(any()) }
+                        ledger.revision shouldBe 0L
+                        verify(exactly = 0) { teamGithubStateSupport.verifyState(any()) }
+                        verify(exactly = 0) { teamRepository.save(any()) }
                     }
                 }
             }

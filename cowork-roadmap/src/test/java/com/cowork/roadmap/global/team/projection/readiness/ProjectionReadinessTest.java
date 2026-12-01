@@ -212,8 +212,7 @@ class ProjectionReadinessTest {
                 GROUP,
                 TOPIC,
                 retryBackoffMs,
-                retryTimeoutMs,
-                () -> true);
+                retryTimeoutMs);
     }
 
     private void stubCaughtUp() {

@@ -20,11 +20,9 @@ function referenceList(text, repository) {
     const separator = remaining.match(/^(?:[,;&]|and\b|및|와|과)\s*/i);
     if (separator) remaining = remaining.slice(separator[0].length);
   }
-  return { numbers, remaining };
+  return numbers;
 }
 
-// TODO: Once PRs consistently use the template's "해결 이슈" section over time,
-// simplify parsing to support only that format.
 function referencedIssueNumbers(body, repository) {
   let fence;
   const text = (body || '')
@@ -52,35 +50,18 @@ function referencedIssueNumbers(body, repository) {
     .replace(/<a\b[^>]*href=["'](https?:\/\/[^"']+)["'][^>]*>[\s\S]*?<\/a\s*>/gi, '$1');
 
   const numbers = new Set();
-  let issueSection;
+  let inResolvedSection = false;
   for (const rawLine of text.split('\n')) {
-    const line = rawLine.replace(/\*\*/g, '');
-    const heading = line.match(/^\s*#{1,6}\s+(.+?)\s*$/);
-    if (heading) {
-      if (/^(?:해결(?:한|할|된)?\s*이슈|(?:resolved|fixed)\s+issues?)\s*[:：]?$/i.test(heading[1])) {
-        issueSection = 'resolved';
-      } else if (/^(?:관련\s*이슈|related\s+issues?)\s*[:：]?$/i.test(heading[1])) {
-        issueSection = 'related';
-      } else {
-        issueSection = null;
-      }
+    const line = rawLine.replace(/\*\*/g, '').trim();
+    if (/^#{1,6}(?:\s|$)/.test(line)) {
+      inResolvedSection = /^##\s+해결 이슈$/.test(line);
+      continue;
     }
-    // Only declarations identify work this PR completes; prose can mention follow-up issues.
-    for (const declaration of line.matchAll(/\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b\s*[:：]?\s*/gi)) {
-      for (const number of referenceList(line.slice(declaration.index + declaration[0].length), repository).numbers) {
-        numbers.add(number);
-      }
-    }
-    const content = line.replace(/^\s*(?:#{1,6}|[-*+])\s+(?:\[[ xX]\]\s*)?/, '').trimStart();
-    const label = content.match(/(?:^|[.!?]\s+)(?:(?:관련|해결(?:한|할|된)?)\s*이슈|related\s+issues?)\s*[:：]?\s*/i);
-    if (label) {
-      for (const number of referenceList(content.slice(label.index + label[0].length), repository).numbers) numbers.add(number);
-    }
-    const list = referenceList(content, repository);
-    if (issueSection === 'resolved' ||
-        (issueSection === 'related' && !list.remaining.replace(/[.!]$/, '').trim())) {
-      for (const number of list.numbers) numbers.add(number);
-    }
+    if (!inResolvedSection) continue;
+    const content = line
+      .replace(/^[-*+]\s+(?:\[[ xX]\]\s*)?/, '')
+      .replace(/^(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b\s*[:：]?\s*/i, '');
+    for (const number of referenceList(content, repository)) numbers.add(number);
   }
   return [...numbers];
 }

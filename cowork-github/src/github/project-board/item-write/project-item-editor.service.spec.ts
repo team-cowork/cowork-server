@@ -2,7 +2,7 @@ import {GithubRateLimitError} from '../../github.errors.js';
 import type {ProjectBoardApiService} from '../project-board-api.service.js';
 import type {GraphqlProject, GraphqlProjectItem} from '../project-board.mapper.js';
 import type {ProjectDraftHistory} from './project-draft-history.js';
-import {ProjectItemEditorService} from './project-item-editor.service.js';
+import {ProjectDraftOperationConflictError, ProjectItemEditorService} from './project-item-editor.service.js';
 
 const target = {owner: 'my-org', projectNodeId: 'PVT_1', itemId: 'PVTI_1'};
 const project: GraphqlProject = {
@@ -116,6 +116,13 @@ describe('ProjectItemEditorService', () => {
 	describe('createDraft', () => {
 		it('GitHub가 기존 이슈 추가로 해석하는 제목을 거부한다', async () => {
 			await expect(service.createDraft(target, {title: 'https://github.com/other/private/issues/1', body: ''}, 'op')).rejects.toMatchObject({statusCode: 400});
+			expect(api.createDraft).not.toHaveBeenCalled();
+		});
+
+		it('같은 operationId를 다른 payload로 재사용하면 건너뛸 오류를 던진다', async () => {
+			history.claim.mockResolvedValue({record: {fingerprint: 'other'}, claimed: false});
+
+			await expect(service.createDraft(target, {title: 'Title', body: 'Body'}, 'op')).rejects.toBeInstanceOf(ProjectDraftOperationConflictError);
 			expect(api.createDraft).not.toHaveBeenCalled();
 		});
 

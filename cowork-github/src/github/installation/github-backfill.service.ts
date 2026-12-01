@@ -45,15 +45,15 @@ const syncTargetKey = (target: GithubSyncTarget): string => {
 		}
 
 		case 'REPOSITORY': {
-			return `repo:${target.owner}/${target.repo}`;
+			return `repo:${target.owner.toLowerCase()}/${target.repo.toLowerCase()}`;
 		}
 
 		case 'PROJECT': {
-			return `project:${target.owner}#${target.projectNumber}`;
+			return `project:${target.owner.toLowerCase()}#${target.projectNumber}`;
 		}
 
 		case 'ORG_REPOSITORIES': {
-			return `org:${target.owner}`;
+			return `org:${target.owner.toLowerCase()}`;
 		}
 	}
 };
@@ -240,9 +240,8 @@ export class GithubBackfillService {
 			await this.pullRequestService.listPullRequests(owner, repo, 'open'),
 			await this.pullRequestService.listPullRequests(owner, repo, 'all'),
 		);
-		// PR마다 상세/파일/댓글 조회가 나가므로 secondary rate limit을 피하려 순차 처리한다.
+		// PR마다 파일/댓글 조회가 나가므로 secondary rate limit을 피하려 순차 처리한다.
 		await forEachSequential(summaries, async summary => {
-			const detail = await this.pullRequestService.getPullRequestDetail(owner, repo, summary.number);
 			const files = await this.pullRequestService.listPullRequestFiles(owner, repo, summary.number);
 			const fileStates = toPullRequestFileStates(files);
 			// Webhook이 files 없는 이벤트를 받았을 때도(labeled 등) 실어 보낼 수 있도록, 백필이
@@ -258,16 +257,16 @@ export class GithubBackfillService {
 				owner,
 				repo,
 				number: summary.number,
-				title: detail.title,
-				body: detail.body,
+				title: summary.title,
+				body: summary.body,
 				author: summary.author,
 				state: summary.state,
 				draft: summary.draft,
 				merged: summary.merged,
 				htmlUrl: summary.htmlUrl,
 				labels: summary.labels,
-				headRef: detail.headRef,
-				baseRef: detail.baseRef,
+				headRef: summary.headRef,
+				baseRef: summary.baseRef,
 				createdAt: summary.createdAt,
 				updatedAt: summary.updatedAt,
 				sourceOccurredAt: summary.updatedAt,

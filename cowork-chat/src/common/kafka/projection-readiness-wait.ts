@@ -20,7 +20,7 @@ export async function waitForProjectionReadiness(
 	}
 
 	await readiness.checkCatchup();
-	// `whenReady()`는 모든 stream 기준이라 일부 stream만 기다릴 수 없고, 매번 타이머로 양보해야 준비 상태를 갱신하는 poll과 I/O가 이벤트 루프에서 실행된다.
+	// 일부 stream만 기다려야 하므로 준비 상태를 직접 다시 확인하고, 매번 타이머로 양보해야 준비 상태를 갱신하는 poll과 I/O가 이벤트 루프에서 실행된다.
 	for await (const _tick of setInterval(PROJECTION_WAIT_RECHECK_INTERVAL_MS)) {
 		if (isReady()) {
 			return;

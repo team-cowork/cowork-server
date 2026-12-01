@@ -76,8 +76,6 @@ class ChannelMessageReadPolicyEvaluator(
 
     fun requireReorder(teamId: Long, userId: Long, channels: List<Channel>) {
         projectionReadinessGate.requireReady()
-        val membership = teamMembershipRepository.findByTeamIdAndUserId(teamId, userId)
-            ?: throw ExpectedException("팀 멤버만 접근할 수 있습니다.", HttpStatus.FORBIDDEN)
         val allowed = readableChannelIds(teamId, userId, channels, "channel_reorder")
         if (channels.any { it.id !in allowed }) {
             throw ExpectedException("채널 재정렬 권한이 없습니다.", HttpStatus.FORBIDDEN)
@@ -252,8 +250,6 @@ class ChannelMessageReadPolicyEvaluator(
     ) {
         requireTeamPermission(teamId, userId, "manage_roles")
         requireChannelAccess(teamId, userId, channel)
-        val membership = teamMembershipRepository.findByTeamIdAndUserId(teamId, userId)
-            ?: throw ExpectedException("팀 멤버만 접근할 수 있습니다.", HttpStatus.FORBIDDEN)
         if (hasAdministratorPolicy(teamId, userId)) return
         val target = teamRoleProjectionRepository.findById(targetRoleId).orElse(null)
         if (target == null || target.teamId != teamId || target.deleted) {
@@ -304,12 +300,11 @@ class ChannelMessageReadPolicyEvaluator(
         roles: Map<Long, RolePermissions>,
         policies: Map<Long, Map<String, Boolean>>,
         permission: String? = null,
-        isPrivate: Boolean = channel.isPrivate,
     ): Boolean {
         val applicable = roles.filter { (roleId, role) -> role.isDefault || roleId in roleIds }
         val accessPermission = if (channel.type == ChannelType.VOICE) "voice_connect" else "message_read"
         fun allows(key: String): Boolean {
-            var allowed = !(isPrivate && key in ACCESS_PERMISSIONS) &&
+            var allowed = !(channel.isPrivate && key in ACCESS_PERMISSIONS) &&
                 applicable.values.any { it.permissions[key] == true }
             applicable.filterValues { it.isDefault }.forEach { (roleId, _) ->
                 policies[roleId]?.get(key)?.let { allowed = it }

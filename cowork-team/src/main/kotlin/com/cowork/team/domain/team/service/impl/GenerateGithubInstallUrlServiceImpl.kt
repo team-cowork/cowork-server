@@ -21,7 +21,7 @@ class GenerateGithubInstallUrlServiceImpl(
 
     @Transactional(readOnly = true)
     override fun execute(userId: Long, teamId: Long): GithubInstallUrlResponse {
-        // 팀 전체에 영향을 주는 GitHub 연동은 연결 해제(OWNER/ADMIN)와 동일한 권한을 요구한다.
+        // 팀 전체에 영향을 주는 GitHub 연동은 연결 해제와 동일한 `manage_github` 권한을 요구한다.
         teamAccessGuard.requirePermission(teamId, userId, "manage_github")
         val state = teamGithubStateSupport.buildState(teamId, userId)
         val installUrl = "https://github.com/apps/${teamGithubProperties.appSlug}/installations/new?state=$state"

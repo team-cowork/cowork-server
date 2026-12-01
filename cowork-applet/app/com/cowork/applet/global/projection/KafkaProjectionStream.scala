@@ -2,13 +2,14 @@ package com.cowork.applet.global.projection
 
 import java.time.Duration
 import java.util.{Collection as JavaCollection, List as JavaList, Properties}
-import org.apache.kafka.clients.consumer.{ConsumerRebalanceListener, ConsumerRecord, KafkaConsumer}
+import org.apache.kafka.clients.consumer.{ConsumerRebalanceListener, ConsumerRecord, ConsumerRecords, KafkaConsumer}
 import org.apache.kafka.common.TopicPartition
 import org.apache.kafka.common.errors.WakeupException
 import org.apache.kafka.common.serialization.StringDeserializer
 import play.api.Logger
 import scala.concurrent.Await
 import scala.concurrent.duration.DurationInt
+import scala.collection.mutable
 import scala.jdk.CollectionConverters.*
 import scala.util.control.NonFatal
 
@@ -54,18 +55,12 @@ final class KafkaProjectionStream(
           override def onPartitionsRevoked(partitions: JavaCollection[TopicPartition]): Unit = readiness.onRevoked()
       )
       while running do
-        val records = consumer.poll(Duration.ofSeconds(1)).asScala.iterator
-        var failed = false
-        while !failed && records.hasNext do
-          val record = records.next()
-          try process(record)
-          catch
-            case error: WakeupException => throw error
-            case NonFatal(error) =>
-              logger.warn(s"Failed to apply ${handler.topic} offset ${record.offset()}. Retrying it.", error)
-              consumer.seek(TopicPartition(record.topic(), record.partition()), record.offset())
-              failed = true
-              Thread.sleep(1000)
+        KafkaProjectionStream.applyBatch(consumer.poll(Duration.ofSeconds(1)))(process).foreach {
+          case BatchFailure(record, error, rewind) =>
+            logger.warn(s"Failed to apply ${handler.topic} offset ${record.offset()}. Retrying it.", error)
+            rewind.foreach((partition, offset) => consumer.seek(partition, offset))
+            Thread.sleep(1000)
+        }
     catch
       case _: WakeupException if !running => ()
       case NonFatal(error)                => logger.error(s"Stopped the ${handler.topic} projection stream.", error)
@@ -110,3 +105,26 @@ final class KafkaProjectionStream(
       None,
       Some(QuarantinedRecord(record.partition(), record.offset(), Option(record.key()), Option(record.value()), reason))
     )
+
+final case class BatchFailure[K, V](record: ConsumerRecord[K, V], error: Throwable, rewind: Map[TopicPartition, Long])
+
+object KafkaProjectionStream:
+  // poll moves every partition in the batch past its records, so a failure rewinds each one to its first unprocessed offset.
+  private[projection] def applyBatch[K, V](records: ConsumerRecords[K, V])(
+      apply: ConsumerRecord[K, V] => Unit
+  ): Option[BatchFailure[K, V]] =
+    val next = mutable.LinkedHashMap.from(
+      records.partitions().asScala.map(partition => partition -> records.records(partition).get(0).offset())
+    )
+    val iterator = records.iterator().asScala
+    var failure = Option.empty[BatchFailure[K, V]]
+    while failure.isEmpty && iterator.hasNext do
+      val record = iterator.next()
+      val partition = TopicPartition(record.topic(), record.partition())
+      try
+        apply(record)
+        next.update(partition, record.offset() + 1)
+      catch
+        case error: WakeupException => throw error
+        case NonFatal(error)        => failure = Some(BatchFailure(record, error, next.toMap))
+    failure

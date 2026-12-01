@@ -190,7 +190,7 @@ func TestServerManagedLogin(t *testing.T) {
 	}
 }
 func TestLoginAttemptBoundaries(t *testing.T) {
-	for _, name := range []string{"different client", "state mismatch", "expired attempt", "provider denial", "duplicate code"} {
+	for _, name := range []string{"different client", "state mismatch", "expired attempt", "provider denial", "duplicate code", "missing provider"} {
 		t.Run(name, func(t *testing.T) {
 			f := newLoginFixture(t)
 			session, callback := f.begin(t)
@@ -206,6 +206,11 @@ func TestLoginAttemptBoundaries(t *testing.T) {
 				callback.Set("error", "access_denied")
 			case "duplicate code":
 				callback.Add("code", "another")
+			case "missing provider":
+				key := HashToken(session)
+				attempt := f.store.attempts[key]
+				attempt.Provider = ""
+				f.store.attempts[key] = attempt
 			}
 			if _, err := f.complete(session, callback); !errors.Is(err, ErrAuthenticationRejected) || f.calls != 0 {
 				t.Fatalf("err=%v provider calls=%d", err, f.calls)
@@ -438,5 +443,37 @@ func TestDataGSMLinkIsBoundToTheUserWhoStartedItAndCarriesTheStudent(t *testing.
 	session, callback = beginLink(7)
 	if err := svc.CompleteLink(context.Background(), 7, session, callback); !errors.Is(err, ErrIdentityAlreadyLinked) {
 		t.Fatalf("err=%v", err)
+	}
+}
+
+func TestStandaloneDataGSMOnlySignsInLinkedAccounts(t *testing.T) {
+	f := newLoginFixture(t)
+	cfg := &config.AppConfig{JWTSecret: "unit-secret", JWTAccessExpire: time.Minute, JWTRefreshExpire: time.Hour}
+	identity := &fakeIdentityCoordinator{userID: 7}
+	svc := NewAuthService(cfg, identity, &fakeRefreshTokenStore{}, NewTokenService(cfg), f.login, nil)
+	if _, _, err := svc.BeginLogin(context.Background(), "", "https://app.example/callback"); !errors.Is(err, ErrInvalidLoginRequest) {
+		t.Fatalf("an empty provider started DataGSM without GitHub: err=%v", err)
+	}
+	raw, _, err := svc.BeginLogin(context.Background(), ProviderDataGSM, "https://app.example/callback")
+	if err != nil || !strings.Contains(raw, "nonce=") {
+		t.Fatalf("DataGSM login did not start: url=%q err=%v", raw, err)
+	}
+	// Attempts saved before the provider field existed are DataGSM attempts.
+	for _, provider := range []string{ProviderDataGSM} {
+		session, callback := f.begin(t)
+		attempt := f.store.attempts[HashToken(session)]
+		attempt.Provider = provider
+		f.store.attempts[HashToken(session)] = attempt
+		result, err := svc.CompleteLogin(context.Background(), session, callback, "")
+		if err != nil || result.Tokens == nil || identity.command.CommandType != domain.UserIdentityCommandSignIn ||
+			identity.command.Provider != ProviderDataGSM || identity.command.GitHubIdentity != nil {
+			t.Fatalf("provider %q: result=%+v err=%v command=%+v", provider, result, err, identity.command)
+		}
+	}
+	// The user service refuses SIGN_IN without a DataGSM binding, so no account is created.
+	identity.err = ErrGitHubLoginRequired
+	session, callback := f.begin(t)
+	if result, err := svc.CompleteLogin(context.Background(), session, callback, ""); !errors.Is(err, ErrGitHubLoginRequired) || result != nil {
+		t.Fatalf("unlinked DataGSM signed in: result=%+v err=%v", result, err)
 	}
 }

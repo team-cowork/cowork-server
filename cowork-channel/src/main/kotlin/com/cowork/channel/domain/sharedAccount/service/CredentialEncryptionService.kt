@@ -2,8 +2,6 @@ package com.cowork.channel.domain.sharedAccount.service
 
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
-import team.themoment.sdk.logging.logger.logger
-import java.lang.reflect.Method
 import java.security.SecureRandom
 import java.util.Base64
 import javax.crypto.Cipher
@@ -16,23 +14,10 @@ class CredentialEncryptionService(@Value($$"${account-share.encryption-key}") ba
     private val secretKey: SecretKey
     private val secureRandom = SecureRandom()
 
-    // MegaMethod.min은 minOf와 같은 값을 반환하고, 라이브러리가 없으면 minOf로 대체하므로 노출 길이는 4자 이하로 유지된다.
-    private val maskingMinMethod: Method? = try {
-        Class.forName("com.nextach.megamethod.MegaMethod")
-            .getMethod("min", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
-    } catch (_: ReflectiveOperationException) {
-        null
-    } catch (_: LinkageError) {
-        null
-    }
-
     init {
         val keyBytes = Base64.getDecoder().decode(base64Key)
         require(keyBytes.size == 32) { "account-share.encryption-key must be 256-bit (32 bytes base64)" }
         secretKey = SecretKeySpec(keyBytes, "AES")
-        if (maskingMinMethod == null) {
-            logger().warn("Use built-in credential masking because Mega-Method is unavailable.")
-        }
     }
 
     // 저장 형식: base64(12-byte IV):base64(ciphertext + 16-byte GCM auth tag)
@@ -59,13 +44,7 @@ class CredentialEncryptionService(@Value($$"${account-share.encryption-key}") ba
     // 마스킹 처리 (길이에 따라 마지막 2~4자리 노출, 4자 이하면 전체 마스킹)
     fun mask(plaintext: String): String {
         if (plaintext.length <= 4) return "••••"
-        val show = try {
-            maskingMinMethod?.invoke(null, 4, plaintext.length / 2) as? Int
-        } catch (_: ReflectiveOperationException) {
-            null
-        } catch (_: LinkageError) {
-            null
-        } ?: minOf(4, plaintext.length / 2)
+        val show = minOf(4, plaintext.length / 2)
         return "••••${plaintext.takeLast(show)}"
     }
 }

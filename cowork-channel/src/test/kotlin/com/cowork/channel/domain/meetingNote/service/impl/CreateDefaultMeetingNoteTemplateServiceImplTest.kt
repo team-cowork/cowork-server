@@ -8,94 +8,114 @@ import com.cowork.channel.domain.meetingNote.entity.SectionType
 import com.cowork.channel.domain.meetingNote.entity.TemplateSection
 import com.cowork.channel.domain.meetingNote.repository.MeetingNoteTemplateRepository
 import com.cowork.channel.domain.meetingNote.repository.TemplateSectionRepository
+import io.kotest.core.spec.style.DescribeSpec
+import io.kotest.matchers.shouldBe
+import io.mockk.CapturingSlot
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
-import io.mockk.verify
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertTrue
-import org.junit.jupiter.api.Test
 
-class CreateDefaultMeetingNoteTemplateServiceImplTest {
+class CreateDefaultMeetingNoteTemplateServiceImplTest :
+    DescribeSpec({
+        lateinit var savedTemplate: CapturingSlot<MeetingNoteTemplate>
+        lateinit var savedSections: CapturingSlot<List<TemplateSection>>
+        lateinit var service: CreateDefaultMeetingNoteTemplateServiceImpl
 
-    private val templateRepository = mockk<MeetingNoteTemplateRepository>(relaxed = true)
-    private val sectionRepository = mockk<TemplateSectionRepository>(relaxed = true)
+        fun channel(name: String = "ch", createdBy: Long = 1L) = Channel(
+            id = 1L,
+            teamId = 100L,
+            name = name,
+            type = ChannelType.TEXT,
+            viewType = ChannelViewType.MEETING_NOTE,
+            description = null,
+            isPrivate = false,
+            createdBy = createdBy,
+        )
 
-    private val service = CreateDefaultMeetingNoteTemplateServiceImpl(templateRepository, sectionRepository)
+        beforeEach {
+            savedTemplate = slot()
+            savedSections = slot()
+            val templateRepository = mockk<MeetingNoteTemplateRepository>()
+            val sectionRepository = mockk<TemplateSectionRepository>()
+            every { templateRepository.save(capture(savedTemplate)) } answers { firstArg() }
+            every { sectionRepository.saveAll(capture(savedSections)) } answers { firstArg() }
+            service = CreateDefaultMeetingNoteTemplateServiceImpl(templateRepository, sectionRepository)
+        }
 
-    private fun channel(id: Long = 1L, name: String = "ch", createdBy: Long = 1L) = Channel(
-        id = id,
-        teamId = 100L,
-        name = name,
-        type = ChannelType.TEXT,
-        viewType = ChannelViewType.MEETING_NOTE,
-        description = null,
-        isPrivate = false,
-        createdBy = createdBy,
-    )
+        describe("CreateDefaultMeetingNoteTemplateServiceImpl 클래스의 createDefaultTemplate 메서드는") {
+            context("짧은 채널 이름으로 기본 템플릿을 생성할 때") {
+                it("채널 이름과 생성자를 반영해 활성 템플릿을 저장한다") {
+                    val channel = channel(name = "기획 회의", createdBy = 5L)
 
-    @Test
-    fun `createDefaultTemplate은 채널명으로 이름 설정 후 isActive=true로 저장`() {
-        val ch = channel(id = 1L, name = "기획 회의", createdBy = 5L)
-        val savedTemplate = slot<MeetingNoteTemplate>()
-        every { templateRepository.save(capture(savedTemplate)) } answers
-            {
-                savedTemplate.captured.also {
-                    it.javaClass.getDeclaredField("id").also { f -> f.isAccessible = true }.set(it, 10L)
+                    service.createDefaultTemplate(channel)
+
+                    savedTemplate.captured.name shouldBe "기획 회의 - 회의록 템플릿"
+                    savedTemplate.captured.isActive shouldBe true
+                    savedTemplate.captured.createdBy shouldBe 5L
+                    savedSections.captured.size shouldBe 6
                 }
             }
-        every { sectionRepository.saveAll(any<List<TemplateSection>>()) } answers { firstArg() }
 
-        service.createDefaultTemplate(ch)
+            context("채널 이름이 90자인 경우") {
+                it("채널 이름 전체와 접미사를 저장한다") {
+                    val name = "가".repeat(90)
 
-        assertEquals("기획 회의 - 회의록 템플릿", savedTemplate.captured.name)
-        assertTrue(savedTemplate.captured.isActive)
-        assertEquals(5L, savedTemplate.captured.createdBy)
-        val savedSectionsSlot = slot<List<TemplateSection>>()
-        verify { sectionRepository.saveAll(capture(savedSectionsSlot)) }
-        assertEquals(6, savedSectionsSlot.captured.size)
-    }
+                    service.createDefaultTemplate(channel(name = name))
 
-    @Test
-    fun `createDefaultTemplate은 기본 섹션 6개를 올바른 타입으로 생성`() {
-        val ch = channel()
-        val savedTemplate = slot<MeetingNoteTemplate>()
-        every { templateRepository.save(capture(savedTemplate)) } answers
-            {
-                savedTemplate.captured.also {
-                    it.javaClass.getDeclaredField("id").also { f -> f.isAccessible = true }.set(it, 10L)
+                    val templateName = savedTemplate.captured.name
+                    templateName shouldBe "$name - 회의록 템플릿"
+                    templateName.codePointCount(0, templateName.length) shouldBe 100
                 }
             }
-        val savedSectionsSlot = slot<List<TemplateSection>>()
-        every { sectionRepository.saveAll(capture(savedSectionsSlot)) } answers { firstArg() }
 
-        service.createDefaultTemplate(ch)
+            context("채널 이름이 100자인 경우") {
+                it("채널 이름을 90자로 줄인 뒤 접미사를 붙인다") {
+                    val name = "가".repeat(100)
 
-        val types = savedSectionsSlot.captured.map { it.type }
-        assertEquals(SectionType.TEXT, types[0])
-        assertEquals(SectionType.DATETIME, types[1])
-        assertEquals(SectionType.USER_LIST, types[2])
-        assertEquals(SectionType.MARKDOWN, types[3])
-        assertEquals(SectionType.MARKDOWN, types[4])
-        assertEquals(SectionType.DATETIME, types[5])
-    }
+                    service.createDefaultTemplate(channel(name = name))
 
-    @Test
-    fun `createDefaultTemplate은 필수 섹션 4개, 선택 섹션 2개를 생성`() {
-        val ch = channel()
-        val savedTemplate = slot<MeetingNoteTemplate>()
-        every { templateRepository.save(capture(savedTemplate)) } answers
-            {
-                savedTemplate.captured.also {
-                    it.javaClass.getDeclaredField("id").also { f -> f.isAccessible = true }.set(it, 10L)
+                    val templateName = savedTemplate.captured.name
+                    templateName shouldBe "${"가".repeat(90)} - 회의록 템플릿"
+                    templateName.codePointCount(0, templateName.length) shouldBe 100
                 }
             }
-        val savedSectionsSlot = slot<List<TemplateSection>>()
-        every { sectionRepository.saveAll(capture(savedSectionsSlot)) } answers { firstArg() }
 
-        service.createDefaultTemplate(ch)
+            context("채널 이름이 보충 평면 문자 100개로 구성된 경우") {
+                it("코드 포인트 단위로 90자를 남긴 뒤 접미사를 붙인다") {
+                    val emoji = "\uD83D\uDE00"
 
-        assertEquals(4, savedSectionsSlot.captured.count { it.isRequired })
-        assertEquals(2, savedSectionsSlot.captured.count { !it.isRequired })
-    }
-}
+                    service.createDefaultTemplate(channel(name = emoji.repeat(100)))
+
+                    val templateName = savedTemplate.captured.name
+                    templateName shouldBe "${emoji.repeat(90)} - 회의록 템플릿"
+                    templateName.codePointCount(0, templateName.length) shouldBe 100
+                }
+            }
+
+            context("기본 섹션을 저장할 때") {
+                it("정해진 타입과 순서로 섹션 6개를 생성한다") {
+                    val channel = channel()
+
+                    service.createDefaultTemplate(channel)
+
+                    savedSections.captured.map { it.type } shouldBe listOf(
+                        SectionType.TEXT,
+                        SectionType.DATETIME,
+                        SectionType.USER_LIST,
+                        SectionType.MARKDOWN,
+                        SectionType.MARKDOWN,
+                        SectionType.DATETIME,
+                    )
+                }
+
+                it("필수 섹션 4개와 선택 섹션 2개를 생성한다") {
+                    val channel = channel()
+
+                    service.createDefaultTemplate(channel)
+
+                    savedSections.captured.count { it.isRequired } shouldBe 4
+                    savedSections.captured.count { !it.isRequired } shouldBe 2
+                }
+            }
+        }
+    })

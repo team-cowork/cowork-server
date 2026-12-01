@@ -33,12 +33,15 @@ export type PullRequestDetail = {
 export type GithubPullRequestListItem = {
 	number: number;
 	title: string;
+	body: Nullable<string>;
 	state: string;
 	draft: boolean;
 	merged_at: Nullable<string>;
 	html_url: string;
 	user: Nullable<{login: string}>;
 	labels: Array<{name: string}>;
+	head: PullRequestRef;
+	base: PullRequestRef;
 	created_at: string;
 	updated_at: string;
 };
@@ -121,14 +124,23 @@ export class PullRequestApiClient {
 		prNumber: number,
 	): Promise<PullRequestFile[]> {
 		const token = await this.authService.getInstallationToken(owner);
+		const perPage = 100;
+		const files: PullRequestFile[] = [];
 		try {
-			const {data} = await firstValueFrom(
-				this.httpService.get<PullRequestFile[]>(
-					`${GITHUB_API}/repos/${owner}/${repo}/pulls/${prNumber}/files`,
-					{params: {[githubField.perPage]: 100}, headers: githubAuthHeaders(token)},
-				),
-			);
-			return data;
+			// GitHub는 PR 파일을 최대 3000개까지 페이지로 나눠 반환한다. 페이지가 가득 차지 않으면 마지막 페이지다.
+			for (let page = 1; ; page++) {
+				// eslint-disable-next-line no-await-in-loop
+				const {data} = await firstValueFrom(
+					this.httpService.get<PullRequestFile[]>(
+						`${GITHUB_API}/repos/${owner}/${repo}/pulls/${prNumber}/files`,
+						{params: {[githubField.perPage]: perPage, page}, headers: githubAuthHeaders(token)},
+					),
+				);
+				files.push(...data);
+				if (data.length < perPage) {
+					return files;
+				}
+			}
 		} catch (error) {
 			rethrowGithubError(error);
 		}

@@ -84,13 +84,8 @@ class OAuthStateSupport(private val oAuthProperties: OAuthProperties, private va
         val userId = (payload["userId"] as? Number)?.toLong()
             ?: throw ExpectedException("state의 userId 값이 올바르지 않습니다.", HttpStatus.BAD_REQUEST)
 
-        // 복귀 Origin이 없는 기존 state는 허용 목록의 첫 번째 주소를 사용한다.
-        val returnOrigin = if (payload.containsKey("returnOrigin")) {
-            payload["returnOrigin"] as? String
-                ?: throw ExpectedException("복귀 Origin이 올바르지 않습니다.", HttpStatus.BAD_REQUEST)
-        } else {
-            oAuthProperties.allowedReturnOrigins.first()
-        }
+        val returnOrigin = payload["returnOrigin"] as? String
+            ?: throw ExpectedException("복귀 Origin이 올바르지 않습니다.", HttpStatus.BAD_REQUEST)
         return OAuthState(channelId, userId, validateReturnOrigin(returnOrigin))
     }
 
