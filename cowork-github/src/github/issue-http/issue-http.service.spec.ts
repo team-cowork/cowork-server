@@ -2,7 +2,7 @@ import {Test, type TestingModule} from '@nestjs/testing';
 import {AppConfigService} from '../../config/app-config.service.js';
 import {githubField} from '../github-field.js';
 import {IssueHttpApiClient} from './client/issue-http-api.client.js';
-import {type CommentResponse, IssueHttpService} from './issue-http.service.js';
+import {IssueHttpService} from './issue-http.service.js';
 
 describe('IssueHttpService', () => {
 	let service: IssueHttpService;
@@ -185,22 +185,17 @@ describe('IssueHttpService', () => {
 	});
 
 	describe('commentPages', () => {
-		const readPages = async () => {
-			const pages: CommentResponse[][] = [];
-			for await (const page of service.commentPages('my-org', 'my-repo', 1)) {
-				pages.push(page);
-			}
-
-			return pages;
-		};
+		const commentPages = () => service.commentPages('my-org', 'my-repo', 1);
 
 		it('첫 페이지가 가득 차면 다음 페이지의 댓글까지 순서대로 반환한다', async () => {
 			const firstPage = Array.from({length: 100}, (_, index) => ({...baseComment, id: index + 1}));
 			apiClient.listComments.mockResolvedValueOnce(firstPage).mockResolvedValueOnce([{...baseComment, id: 101}]);
 
-			const pages = await readPages();
+			const pages = commentPages();
 
-			expect(pages.map(page => page.map(comment => comment.id))).toEqual([firstPage.map(comment => comment.id), [101]]);
+			await expect(pages.next()).resolves.toMatchObject({done: false, value: firstPage.map(({id}) => ({id}))});
+			await expect(pages.next()).resolves.toMatchObject({done: false, value: [{id: 101}]});
+			await expect(pages.next()).resolves.toMatchObject({done: true});
 			expect(apiClient.listComments).toHaveBeenNthCalledWith(1, 'my-org', 'my-repo', 1, {page: 1});
 			expect(apiClient.listComments).toHaveBeenNthCalledWith(2, 'my-org', 'my-repo', 1, {page: 2});
 			expect(apiClient.listComments).toHaveBeenCalledTimes(2);
@@ -214,19 +209,13 @@ describe('IssueHttpService', () => {
 				},
 			]);
 
-			const [result] = await readPages();
-
-			expect(result[0].author).toBe('octocat');
-			expect(result[0].body).toBe('확인했습니다');
+			await expect(commentPages().next()).resolves.toMatchObject({value: [{author: 'octocat', body: '확인했습니다'}]});
 		});
 
 		it('마커가 없으면 GitHub user.login을 author로 사용한다', async () => {
 			apiClient.listComments.mockResolvedValue([baseComment]);
 
-			const [result] = await readPages();
-
-			expect(result[0].author).toBe('cowork-bot[bot]');
-			expect(result[0].body).toBe('hello');
+			await expect(commentPages().next()).resolves.toMatchObject({value: [{author: 'cowork-bot[bot]', body: 'hello'}]});
 		});
 
 		it('우리 앱이 작성하지 않은 댓글은 마커를 무시하고 GitHub user.login을 author로 사용한다', async () => {
@@ -240,10 +229,7 @@ describe('IssueHttpService', () => {
 				},
 			]);
 
-			const [result] = await readPages();
-
-			expect(result[0].author).toBe('outsider');
-			expect(result[0].body).toBe(body);
+			await expect(commentPages().next()).resolves.toMatchObject({value: [{author: 'outsider', body}]});
 		});
 	});
 
