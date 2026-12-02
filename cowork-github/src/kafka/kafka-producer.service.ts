@@ -1,8 +1,8 @@
 import {
 	Injectable as injectable,
 	Logger,
-	OnModuleDestroy,
-	OnModuleInit,
+	type OnApplicationShutdown,
+	type OnModuleInit,
 } from '@nestjs/common';
 import {Kafka, Producer} from 'kafkajs';
 import {AppConfigService} from '../config/app-config.service.js';
@@ -11,7 +11,7 @@ import {AppConfigService} from '../config/app-config.service.js';
  모든 토픽 producer가 공유하는 Kafka 연결. 값은 JSON으로 직렬화해 보낸다.
  */
 @injectable()
-export class KafkaProducerService implements OnModuleInit, OnModuleDestroy {
+export class KafkaProducerService implements OnModuleInit, OnApplicationShutdown {
 	private readonly logger = new Logger(KafkaProducerService.name);
 	private producer!: Producer;
 
@@ -27,7 +27,7 @@ export class KafkaProducerService implements OnModuleInit, OnModuleDestroy {
 		this.logger.log('Kafka producer connected');
 	}
 
-	async onModuleDestroy() {
+	async onApplicationShutdown() {
 		await this.producer.disconnect();
 	}
 
