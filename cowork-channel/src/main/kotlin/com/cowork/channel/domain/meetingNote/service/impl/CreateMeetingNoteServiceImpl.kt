@@ -31,9 +31,7 @@ class CreateMeetingNoteServiceImpl(
         meetingNoteAccessGuard.requireWritableChannelAccess(channelId, userId)
         // 제목 길이 초과도 DataIntegrityViolationException이 되므로, 아래 FK 위반 처리와 섞이지 않도록 먼저 검사한다.
         if (request.title.isBlank()) throw ExpectedException("회의록 제목은 공백일 수 없습니다.", HttpStatus.BAD_REQUEST)
-        if (request.title.codePointCount(0, request.title.length) >
-            200
-        ) {
+        if (request.title.codePointCount(0, request.title.length) > 200) {
             throw ExpectedException("회의록 제목은 200자를 초과할 수 없습니다.", HttpStatus.BAD_REQUEST)
         }
         meetingNoteContentSupport.requireJsonObject(request.content)
