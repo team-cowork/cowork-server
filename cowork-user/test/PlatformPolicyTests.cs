@@ -1,6 +1,8 @@
+using System.Text.Json;
 using CoworkUser.Http;
 using CoworkUser.Platform;
 using CoworkUser.Users;
+using Microsoft.Extensions.Logging;
 
 namespace CoworkUser.Tests;
 
@@ -93,5 +95,33 @@ public class HttpPolicyTests
         Assert.False(Iso8601.TryParse("2026-05-01T00:00:00+23:60", out _));
         Assert.True(Iso8601.TryParse("2026-05-01T00:00:00-23:59", out var west));
         Assert.Equal(new DateTime(2026, 5, 1, 23, 59, 0, DateTimeKind.Utc), west);
+    }
+}
+
+public class ExceptionLogTests
+{
+    [Theory]
+    [InlineData(nameof(LineLoggerProvider.UnhandledExceptionEvent))]
+    [InlineData("ApplicationError")]
+    [InlineData("BackgroundServiceFaulted")]
+    public void Unhandled_events_record_type_and_stack(string eventName)
+    {
+        var error = new InvalidOperationException("private detail");
+        var line = LineLoggerProvider.Format("ERROR", "Http", "Request failed", "request-1", new EventId(1, eventName), error);
+        using var json = JsonDocument.Parse(line);
+        Assert.Equal("InvalidOperationException", json.RootElement.GetProperty("exception_type").GetString());
+        Assert.Equal(error.ToString(), json.RootElement.GetProperty("stack_trace").GetString());
+        Assert.Equal("request-1", json.RootElement.GetProperty("request_id").GetString());
+    }
+
+    [Fact]
+    public void Handled_errors_keep_their_details_without_triggering_the_alert()
+    {
+        var error = new InvalidOperationException("will retry");
+        var line = LineLoggerProvider.Format("ERROR", "Kafka", "Retry scheduled", null, default, error);
+        using var json = JsonDocument.Parse(line);
+        Assert.Contains(error.Message, json.RootElement.GetProperty("message").GetString());
+        Assert.False(json.RootElement.TryGetProperty("exception_type", out _));
+        Assert.False(json.RootElement.TryGetProperty("stack_trace", out _));
     }
 }

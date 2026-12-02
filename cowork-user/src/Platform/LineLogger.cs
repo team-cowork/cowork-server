@@ -18,8 +18,12 @@ public sealed class LineLoggerProvider : ILoggerProvider
         [property: JsonPropertyName("service")] string Service,
         [property: JsonPropertyName("module")] string Module,
         [property: JsonPropertyName("message")] string Message,
-        [property: JsonPropertyName("request_id"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RequestId
+        [property: JsonPropertyName("request_id"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RequestId,
+        [property: JsonPropertyName("exception_type"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ExceptionType,
+        [property: JsonPropertyName("stack_trace"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? StackTrace
         );
+
+    internal static readonly EventId UnhandledExceptionEvent = new(1, nameof(UnhandledExceptionEvent));
 
     const int QueueCapacity = 8_192;
 
@@ -45,10 +49,24 @@ public sealed class LineLoggerProvider : ILoggerProvider
         return segments.Length >= 2 ? segments[^2] : segments[0];
     }
 
-    static string Format(string level, string module, string message, string? requestId) =>
-        Json.Encode(new Entry(DateTime.UtcNow.ToString("O"), level, "cowork-user", module, message, requestId));
+    internal static string Format(string level, string module, string message, string? requestId, EventId eventId = default, Exception? exception = null)
+    {
+        // Kestrel reports escaped request exceptions. The host reports exceptions escaping a background service.
+        var unhandled = eventId.Name is nameof(UnhandledExceptionEvent) or "ApplicationError" or "BackgroundServiceFaulted";
+        if (exception is not null && !unhandled)
+        {
+            message = $"{message}\n{exception}";
+            exception = null;
+        }
+        return Json.Encode(new Entry(DateTime.UtcNow.ToString("O"), level, "cowork-user", module, message, requestId,
+            exception?.GetType().Name.Split('`')[0], exception?.ToString()));
+    }
 
-    void Write(LogLevel level, string module, string message, string? requestId)
+    // The process can exit before the background writer drains its queue.
+    internal static void WriteUnhandledException(Exception exception) =>
+        Console.Out.WriteLine(Format("ERROR", "runtime", "Unhandled exception", null, UnhandledExceptionEvent, exception));
+
+    void Write(LogLevel level, string module, string message, string? requestId, EventId eventId, Exception? exception)
     {
         var name = level switch
         {
@@ -57,7 +75,7 @@ public sealed class LineLoggerProvider : ILoggerProvider
             LogLevel.Warning => "WARN",
             _ => "ERROR",
         };
-        queue.Writer.TryWrite(Format(name, module, message, requestId));
+        queue.Writer.TryWrite(Format(name, module, message, requestId, eventId, exception));
     }
 
     void WriteLoop()
@@ -109,7 +127,7 @@ public sealed class LineLoggerProvider : ILoggerProvider
         {
             var message = formatter(state, exception);
             var requestId = (state as IReadOnlyList<KeyValuePair<string, object?>>)?.FirstOrDefault(pair => pair.Key == "RequestId").Value?.ToString();
-            provider.Write(logLevel, module, exception is null ? message : $"{message}\n{exception}", requestId);
+            provider.Write(logLevel, module, message, requestId, eventId, exception);
         }
     }
 }
