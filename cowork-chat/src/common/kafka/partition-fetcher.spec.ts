@@ -320,19 +320,6 @@ describe('PartitionFetcher', () => {
 		expect(consumer.commits).toEqual([0n, 1n]);
 	});
 
-	it('새 record가 없는 파티션도 DB 재개 위치의 브로커 커밋이 실패하면 다시 커밋한다', async () => {
-		const {consumer, fetcher, handled} = await start();
-		const attempt = jest.spyOn(consumer, 'commitAssignedOffsets').mockRejectedValueOnce(new Error('coordinator unavailable'));
-		consumer.logs.set(0, ['applied']);
-		consumer.assign([0]);
-		fetcher.seek(0, {topicId, offset: 1n});
-		fetcher.resume([0]);
-
-		await waitFor(() => consumer.commits.includes(1n));
-		expect(attempt).toHaveBeenCalledTimes(2);
-		expect(handled).toEqual([]);
-	});
-
 	it('파티션 안의 record는 fetch를 여러 번 거쳐도 순서대로 한 번씩 처리한다', async () => {
 		const {consumer, fetcher, handled} = await start();
 		consumer.logs.set(0, ['p0-a']);

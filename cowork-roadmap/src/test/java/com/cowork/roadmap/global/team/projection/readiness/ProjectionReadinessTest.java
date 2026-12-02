@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
-import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anySet;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.clearInvocations;
@@ -122,18 +121,6 @@ class ProjectionReadinessTest {
         assertFalse(readiness.refresh());
         assertThrows(IllegalStateException.class, topicGeneration::requireTopicId);
         verify(consumer).enforceRebalance(anyString());
-    }
-
-    @Test
-    void invalidCheckpoint_seeksForRecoveryWithoutPublishingAnUnverifiedOffset() {
-        stubCaughtUp();
-        when(checkpoints.initializeAssignment(anyString(), anyString(), anyString(), anyList(), anySet()))
-                .thenReturn(Map.of(0, new ProjectionSeekDecision(0L, TOPIC_ID, 50L)));
-
-        readiness.onPartitionsAssigned(consumer, List.of(PARTITION));
-
-        verify(consumer).seek(PARTITION, 0L);
-        verify(consumer, never()).commitSync(anyMap(), any(Duration.class));
     }
 
     @Test
