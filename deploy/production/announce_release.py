@@ -73,6 +73,13 @@ def pages(path):
     return (row for page in api(path, "--paginate", "--slurp") for row in page)
 
 
+def record_delivery(deployment_id, description):
+    api(f"deployments/{deployment_id}/statuses", "-f", "state=success",
+        "-f", f"description={description}", "-F", "auto_inactive=false",
+        "-f", f"log_url={os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}"
+              f"/actions/runs/{os.environ['GITHUB_RUN_ID']}")
+
+
 def main():
     tag = os.environ["RELEASE_TAG"]
     source = os.environ["SOURCE_SHA"]
@@ -97,11 +104,22 @@ def main():
     # The original marker records delivery to desktop.
     if channel != "desktop":
         marker += f" ({channel})"
+    pending = f"Discord delivery unconfirmed for {tag} ({channel})"
+    retry = f"Discord retry approved for {tag} ({channel})"
     for deployment in pages(f"deployments?sha={sha}&environment=production"):
-        if any(status["description"] == marker for status in
-               pages(f"deployments/{deployment['id']}/statuses")):
+        path = f"deployments/{deployment['id']}/statuses"
+        # GitHub returns newest first. An operator decision supersedes that attempt.
+        latest = next((s["description"] for s in pages(path)
+                       if s["description"] in (marker, pending, retry)), None)
+        if latest == marker:
             print(f"Already announced {tag} to {channel}.")
             return
+        if latest == pending:
+            command = (f"gh api repos/{os.environ['GITHUB_REPOSITORY']}/{path} "
+                       "-f state=success -F auto_inactive=false -f description=")
+            raise SystemExit(f"Check {channel} for {tag} before rerunning.\n"
+                             f"If received: {command}'{marker}'\n"
+                             f"If missing: {command}'{retry}'")
 
     webhook = os.environ.get("DISCORD_WEBHOOK_URL")
     if not webhook:
@@ -121,6 +139,7 @@ def main():
     webhook += ("&" if "?" in webhook else "?") + "wait=true"
     request = Request(webhook, data=json.dumps(payload).encode(),
                       headers={"Content-Type": "application/json", "User-Agent": "cowork-release"})
+    record_delivery(deployment_id, pending)
     try:
         with urlopen(request, timeout=20):
             pass
@@ -128,10 +147,7 @@ def main():
         raise SystemExit(f"Discord returned HTTP {error.code}.") from None
     except URLError:
         raise SystemExit("Cannot reach the Discord release webhook.") from None
-    api(f"deployments/{deployment_id}/statuses", "-f", "state=success",
-        "-f", f"description={marker}", "-F", "auto_inactive=false",
-        "-f", f"log_url={os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}"
-              f"/actions/runs/{os.environ['GITHUB_RUN_ID']}")
+    record_delivery(deployment_id, marker)
 
 
 if __name__ == "__main__":
