@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
@@ -32,14 +33,31 @@ class ListRoadmapsServiceTest {
     void listByProject_returnsOnlyReadableRoadmaps() {
         Roadmap readable = projectRoadmap(1L, 5L);
         Roadmap foreign = projectRoadmap(2L, 6L);
-        when(roadmapRepository.findListByOwnerProjectId(100L, null)).thenReturn(List.of(foreign, readable));
-        when(accessGuard.canReadTeam(5L, 1L)).thenReturn(true);
-        when(accessGuard.canReadTeam(6L, 1L)).thenReturn(false);
+        Roadmap otherReadable = projectRoadmap(3L, 5L);
+        Roadmap otherForeign = projectRoadmap(4L, 6L);
+        when(roadmapRepository.findListByOwnerProjectId(100L, null))
+                .thenReturn(List.of(otherForeign, otherReadable, foreign, readable));
+        when(accessGuard.canReadTeamAsMember(5L, 1L)).thenReturn(true);
 
         List<RoadmapResDto> result = listRoadmapsService.execute(1L, null, null, null, 100L);
 
-        assertEquals(1, result.size());
-        assertEquals(1L, result.get(0).id());
+        assertEquals(List.of(3L, 1L), result.stream().map(RoadmapResDto::id).toList());
+        verify(accessGuard).canReadAllTeams(1L);
+        verify(accessGuard).canReadTeamAsMember(5L, 1L);
+        verify(accessGuard).canReadTeamAsMember(6L, 1L);
+    }
+
+    @Test
+    void listByProject_withReadAllPermission_returnsRoadmapsFromAllTeams() {
+        when(roadmapRepository.findListByOwnerProjectId(100L, null))
+                .thenReturn(List.of(projectRoadmap(2L, 6L), projectRoadmap(1L, 5L)));
+        when(accessGuard.canReadAllTeams(1L)).thenReturn(true);
+
+        List<RoadmapResDto> result = listRoadmapsService.execute(1L, null, null, null, 100L);
+
+        assertEquals(List.of(2L, 1L), result.stream().map(RoadmapResDto::id).toList());
+        verify(accessGuard).canReadAllTeams(1L);
+        verifyNoMoreInteractions(accessGuard);
     }
 
     @Test
@@ -76,7 +94,7 @@ class ListRoadmapsServiceTest {
     @Test
     void listByProject_withCategory_filtersByCategory() {
         when(roadmapRepository.findListByOwnerProjectId(100L, "Flutter")).thenReturn(List.of(projectRoadmap(1L, 5L)));
-        when(accessGuard.canReadTeam(5L, 1L)).thenReturn(true);
+        when(accessGuard.canReadTeamAsMember(5L, 1L)).thenReturn(true);
 
         List<RoadmapResDto> result = listRoadmapsService.execute(1L, null, "Flutter", null, 100L);
 

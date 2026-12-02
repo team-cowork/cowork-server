@@ -14,6 +14,15 @@ final case class QuarantinedRecord(partition: Int, offset: Long, key: Option[Str
 @Singleton
 class ProjectionStore @Inject() (surrealClient: SurrealClient)(using ExecutionContext):
 
+  def checkpoint(group: String, topic: String, partition: Int): Future[Option[ProjectionCheckpoint]] =
+    surrealClient
+      .query(
+        """SELECT * OMIT id FROM applet_projection_offset
+          |WHERE consumerGroup = $group AND topic = $topic AND partition = $partition;""".stripMargin,
+        Json.obj("group" -> group, "topic" -> topic, "partition" -> partition)
+      )
+      .map(_.head.as[Seq[ProjectionCheckpoint]].headOption)
+
   def checkpoints(group: String, topic: String): Future[Map[Int, ProjectionCheckpoint]] =
     surrealClient
       .query(

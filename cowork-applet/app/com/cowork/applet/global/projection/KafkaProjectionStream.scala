@@ -70,8 +70,7 @@ final class KafkaProjectionStream(
     val topicId = readiness.topicId
     val partition = record.partition()
     val previous = Await
-      .result(projectionStore.checkpoints(handler.group, handler.topic), 10.seconds)
-      .get(partition)
+      .result(projectionStore.checkpoint(handler.group, handler.topic, partition), 10.seconds)
       .filter(_.topicId == topicId)
       .getOrElse(throw IllegalStateException("Kafka projection checkpoint generation mismatch"))
     val next = record.offset() + 1

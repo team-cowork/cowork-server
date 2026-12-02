@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -148,15 +149,19 @@ func main() {
 	exitCode := 0
 
 	consumerCtx, consumerCancel := context.WithCancel(context.Background())
-	go func() {
+	var workers sync.WaitGroup
+	workers.Go(func() {
 		slog.Info("notification kafka consumer waiting for projection barrier", "topic", cfg.KafkaTopicNotify)
 		notificationConsumer.Start(consumerCtx)
-	}()
-	go func() {
+		if err := notificationConsumer.Close(); err != nil {
+			slog.Error("notification kafka consumer close error", "err", err)
+		}
+	})
+	workers.Go(func() {
 		slog.Info("fcm delivery retry worker starting")
 		deliveryWorker.Run(consumerCtx)
-	}()
-	go func() {
+	})
+	workers.Go(func() {
 		slog.Info(
 			"projection kafka consumer starting",
 			"channelPreferenceTopic", cfg.KafkaTopicChannelNotification,
@@ -166,7 +171,10 @@ func main() {
 			"teamSettingTopic", cfg.KafkaTopicTeamSetting,
 		)
 		projectionConsumer.Start(consumerCtx)
-	}()
+		if err := projectionConsumer.Close(); err != nil {
+			slog.Error("projection kafka consumer close error", "err", err)
+		}
+	})
 
 	go func() {
 		slog.Info("cowork-notification starting", "port", cfg.Port)
@@ -187,15 +195,10 @@ func main() {
 	defer shutdownCancel()
 
 	consumerCancel()
-	if err := notificationConsumer.Close(); err != nil {
-		slog.Error("notification kafka consumer close error", "err", err)
-	}
-	if err := projectionConsumer.Close(); err != nil {
-		slog.Error("projection kafka consumer close error", "err", err)
-	}
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		slog.Error("server shutdown error", "err", err)
 	}
+	workers.Wait()
 
 	slog.Info("shutdown complete")
 	if exitCode != 0 {

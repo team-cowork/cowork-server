@@ -20,6 +20,9 @@ func paths() *openapi3.Paths {
 			openapi3.WithName("201", openapi3.NewResponse().WithDescription("응답 본문 없음")),
 			openapi3.WithName("400", jsonResponse("잘못된 요청", "github_com_cowork_cowork-notification_internal_apidoc.Error")),
 			openapi3.WithName("401", jsonResponse("인증 실패", "github_com_cowork_cowork-notification_internal_apidoc.Error")),
+			openapi3.WithName("413", openapi3.NewResponse().WithDescription("요청 본문 크기 16 KiB 초과").WithContent(openapi3.Content{
+				"text/plain": &openapi3.MediaType{Schema: &openapi3.SchemaRef{Value: &openapi3.Schema{Type: &openapi3.Types{"string"}}}},
+			})),
 			openapi3.WithName("500", jsonResponse("내부 서버 오류", "github_com_cowork_cowork-notification_internal_apidoc.Error")),
 		),
 	}})
