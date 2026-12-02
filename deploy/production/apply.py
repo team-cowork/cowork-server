@@ -45,6 +45,8 @@ def main():
                 raise ValueError('Recover only a declared business application service')
             services.recover_state(args.recover_state)
             return
+        if "mcp" in manifest:
+            app_images["cowork-mcp"] = manifest["mcp"]["image"]
         previous_gateway = gateway.active_or_absent()
         previous_port = gateway.host_port(previous_gateway) if previous_gateway else None
         if previous_port is not None and previous_port not in (21000, 21001):

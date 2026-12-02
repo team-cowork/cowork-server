@@ -1,6 +1,7 @@
 locals {
   job_secrets = {
     "cowork-gateway" : "nomad/apps/gateway",
+    "cowork-mcp" : "nomad/apps/mcp",
     "cowork-authorization" : "nomad/apps/authorization",
     "cowork-preference" : "nomad/apps/preference",
     "cowork-user" : "nomad/apps/user",
@@ -33,6 +34,7 @@ locals {
   }
   service_jobs = {
     "cowork-gateway" : "cowork-gateway",
+    "cowork-mcp" : "cowork-mcp",
     "cowork-authorization" : "cowork-authorization",
     "cowork-preference" : "cowork-preference",
     "cowork-user" : "cowork-user",
@@ -75,6 +77,7 @@ locals {
     "cowork-voice-mongodb-metrics" : "cowork-voice-mongodb"
   }
   upstreams = {
+    "cowork-mcp" : ["cowork-gateway"],
     "cowork-gateway" : [
       "cowork-authorization",
       "cowork-preference",

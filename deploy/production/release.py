@@ -18,6 +18,7 @@ MANIFEST = Path("deploy/production/config/releases.json")
 MARKER = "Cowork CD release reservation\n"
 SHA = re.compile(r"[0-9a-f]{40}")
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+MCP_IMAGE = re.compile(r"ghcr\.io/team-cowork/cowork-mcp@sha256:[0-9a-f]{64}")
 INFRASTRUCTURE = {
     "chat-elasticsearch": "deploy/images/elasticsearch/Dockerfile",
     "kafka-init": "deploy/images/kafka-init/Dockerfile",
@@ -126,6 +127,13 @@ def validate_manifest(data):
         raise ValueError("Manifest must contain every deployed application")
     if set(data.get("infrastructure_images", {})) != set(INFRASTRUCTURE):
         raise ValueError("Manifest must contain every infrastructure image")
+    has_mcp = "mcp" in data
+    if has_mcp:
+        mcp = data["mcp"]
+        if not isinstance(mcp, dict) or not MCP_IMAGE.fullmatch(str(mcp.get("image", ""))):
+            raise ValueError("Use a pinned GHCR digest from team-cowork/cowork-mcp")
+        if type(mcp.get("secret_version")) is not int or mcp["secret_version"] < 1:
+            raise ValueError("Missing pinned secret version for mcp")
     for name, app in data["applications"].items():
         if not SHA.fullmatch(app.get("image_source_sha", "")) or not VERSION.fullmatch(app.get("version", "")):
             raise ValueError(f"Invalid image source/version for {name}")
@@ -141,6 +149,8 @@ def validate_manifest(data):
     catalog = services()
     data_paths = set(catalog) | {f"{name}/{group}" for name, spec in catalog.items()
                                 for group in spec.get("data_secret_groups", {})}
+    if not has_mcp:
+        data_paths.remove("mcp")
     if set(data.get("data_secret_versions", {})) != data_paths:
         raise ValueError("Manifest must pin data secrets for every target")
     if any(not isinstance(version, int) or version < 1 for version in data["data_secret_versions"].values()):
@@ -174,6 +184,9 @@ def prepare(args):
                    for run in runs["workflow_runs"]):
             raise ValueError("Manual release requires successful main CI for this exact source")
     previous = json.loads((ROOT / MANIFEST).read_text()) if (ROOT / MANIFEST).exists() else {}
+    mcp_image = os.environ.get("COWORK_MCP_IMAGE") or previous.get("mcp", {}).get("image")
+    if mcp_image and not MCP_IMAGE.fullmatch(mcp_image):
+        raise ValueError("Set COWORK_MCP_IMAGE to the immutable team-cowork/cowork-mcp image digest")
     catalog = application_catalog()
     selected = []
     for name, context in sorted(catalog.items()):
@@ -194,13 +207,15 @@ def prepare(args):
             selected.append({"service": name, "context": ".", "dockerfile": dockerfile, "application": False})
     sync = []
     for name, spec in services().items():
+        if name == "mcp" and not mcp_image:
+            continue
         names = set(spec.get("secret_bindings", {}).values()) | set(spec.get("data_secret_bindings", {}).values())
         if spec.get("kafka_principal"):
             names.add("KAFKA_CREDENTIALS_JSON")
         variables = set(spec.get("variable_bindings", {}).values()) | set(spec.get("data_variable_bindings", {}).values())
         sync.append({"service": name, "environment": spec["environment"],
                      "secret_names": sorted(names), "variable_names": sorted(variables)})
-    plan = {"source_sha": sha, "version": version, "selected": selected, "previous": previous}
+    plan = {"source_sha": sha, "version": version, "selected": selected, "previous": previous, "mcp_image": mcp_image}
     save(args.output, plan)
     emit(matrix={"include": selected}, sync_matrix={"include": sync}, version=version)
 
@@ -291,6 +306,8 @@ def assemble(args):
     versions = {}
     platform_versions = {}
     for name, spec in services().items():
+        if name == "mcp" and not plan.get("mcp_image"):
+            continue
         record = json.loads((Path(args.artifacts) / f"secrets-{name}.json").read_text())
         versions[name] = int(record["data_secret_version"])
         group_versions = record.get("data_secret_versions", {})
@@ -300,6 +317,8 @@ def assemble(args):
         versions.update(group_versions)
         if name == "monitoring":
             platform_versions[name] = int(record["secret_version"])
+        if name == "mcp":
+            manifest["mcp"] = {"image": plan["mcp_image"], "secret_version": int(record["secret_version"])}
         if name in apps:
             apps[name]["secret_version"] = int(record["secret_version"])
     manifest["data_secret_versions"] = versions

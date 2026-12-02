@@ -67,7 +67,9 @@ def job_inputs(path, text, manifest=None, vault_mount="secret", gateway_host_por
         raise ValueError(f"Register native validation inputs for {path.relative_to(ROOT)}")
     if manifest is not None:
         values["envoy_image"] = json.loads((ROOT / "deploy/production/config/versions.json").read_text())["envoy"]["image"]
-        if "apps" in path.relative_to(NOMAD).parts:
+        if name == "mcp":
+            values.update(image=manifest["mcp"]["image"], secret_version=manifest["mcp"]["secret_version"])
+        elif "apps" in path.relative_to(NOMAD).parts:
             values.update(image=manifest["applications"][name]["image"],
                           secret_version=manifest["applications"][name]["secret_version"])
         elif name.endswith(DATABASE_SUFFIXES):
@@ -114,6 +116,8 @@ def render_jobs(manifest=None, vault_mount="secret", gateway_host_port=21000, *,
     stages = {stage: {} for stage in ("data", "apps", "edge")}
     with tempfile.TemporaryDirectory(prefix="cowork-nomad-") as directory:
         for path, text, source in job_files():
+            if path.name == "mcp.nomad.hcl" and manifest is not None and "mcp" not in manifest:
+                continue
             origin = source.relative_to(ROOT)
             values = job_inputs(path, text, manifest, vault_mount, gateway_host_port)
             variables = Path(directory) / "inputs.hcl"
@@ -154,6 +158,8 @@ def render_jobs(manifest=None, vault_mount="secret", gateway_host_port=21000, *,
     declared = set(re.findall(r'^\s*"(cowork-[^"]+)"\s*:\s*"nomad/', CATALOG.read_text(), re.MULTILINE))
     if not declared:
         raise ValueError(f"No Nomad jobs found in catalog: {CATALOG.relative_to(ROOT)}")
+    if manifest is not None and "mcp" not in manifest:
+        declared.discard("cowork-mcp")
     missing = declared - {job_id for jobs in stages.values() for job_id in jobs}
     if missing:
         raise ValueError("Catalog jobs without a rendered Nomad job: " + ", ".join(sorted(missing)))

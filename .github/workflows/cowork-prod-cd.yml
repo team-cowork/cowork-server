@@ -59,6 +59,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
           DEPLOY_MODE: ${{ github.event_name == 'workflow_run' && 'release' || inputs.operation }}
+          COWORK_MCP_IMAGE: ${{ vars.COWORK_MCP_IMAGE }}
           RELEASE_APP_CLIENT_ID: ${{ vars.RELEASE_APP_CLIENT_ID }}
           RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
         run: python3 -m deploy.production.release prepare --output "$RUNNER_TEMP/release-plan.json"
