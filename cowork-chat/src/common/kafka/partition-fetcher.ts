@@ -54,6 +54,7 @@ type FetchPosition = {
 	readonly topicId: string;
 	offset: bigint;
 	pendingCommit?: bigint;
+	awaitingStartCommit?: boolean;
 };
 
 /**
@@ -90,6 +91,7 @@ type FetcherOptions = {
 export class PartitionFetcher implements KafkaConsumerHandle {
 	private readonly loops = new Map<number, PartitionLoop>();
 	private stopped = false;
+	private committing = false;
 	private wake?: () => void;
 	private readonly permits: Permits;
 	readonly consumer: GroupConsumer;
@@ -155,30 +157,9 @@ export class PartitionFetcher implements KafkaConsumerHandle {
 	 */
 	private async round(): Promise<boolean> {
 		try {
-			const offsets = [...this.loops].flatMap(([partition, loop]) =>
-				loop.status === 'claiming' || loop.position.pendingCommit === undefined
-					? []
-					: [{
-						partitionIndex: partition, committedOffset: loop.position.pendingCommit, committedLeaderEpoch: -1,
-					}],
-			);
-			if (offsets.length > 0) {
-				const generation = this.consumer.generationId;
-				await this.consumer.commitAssignedOffsets(this.options.topic, offsets);
-				if (generation !== this.consumer.generationId || this.stopped) {
-					return false;
-				}
-
-				for (const {partitionIndex: partition, committedOffset: offset} of offsets) {
-					const loop = this.loops.get(partition);
-					if (loop && loop.status !== 'claiming' && loop.position.pendingCommit === offset) {
-						delete loop.position.pendingCommit;
-					}
-				}
-			}
-
+			void this.commitPendingOffsets();
 			const positions = new Map([...this.loops].flatMap(([partition, loop]) => (
-				loop.status === 'fetching' ? [[partition, loop.position] as const] : []
+				loop.status === 'fetching' && !loop.position.awaitingStartCommit ? [[partition, loop.position] as const] : []
 			)));
 			if (positions.size === 0) {
 				if (!this.stopped) {
@@ -191,11 +172,58 @@ export class PartitionFetcher implements KafkaConsumerHandle {
 			return await this.fetchRound(positions);
 		} catch (error) {
 			if (!this.stopped) {
-				this.options.logger.warn(`Kafka fetch or offset commit failed [topic=${this.options.topic}]: ${describe(error)}`);
+				this.options.logger.warn(`Kafka fetch failed [topic=${this.options.topic}]: ${describe(error)}`);
 			}
 
 			return true;
 		}
+	}
+
+	private async commitPendingOffsets(): Promise<void> {
+		if (this.committing || this.stopped) {
+			return;
+		}
+
+		const pending = [...this.loops].flatMap(([partition, loop]) =>
+			loop.status === 'claiming' || loop.position.pendingCommit === undefined
+				? []
+				: [{partition, position: loop.position, offset: loop.position.pendingCommit}],
+		);
+		if (pending.length === 0) {
+			return;
+		}
+
+		this.committing = true;
+		try {
+			await this.consumer.commitAssignedOffsets(this.options.topic, pending.map(({partition, offset}) => ({
+				partitionIndex: partition, committedOffset: offset, committedLeaderEpoch: -1,
+			})));
+
+			// 요청에 담은 위치만 갱신한다. 그사이 seek나 재배정이 일어났으면 새 위치는 별도 객체다.
+			for (const {partition, position, offset} of pending) {
+				if (position.pendingCommit !== offset) {
+					continue;
+				}
+
+				delete position.pendingCommit;
+				if (position.awaitingStartCommit && this.isCurrent(partition, position)) {
+					this.wake?.();
+				}
+
+				delete position.awaitingStartCommit;
+			}
+		} catch (error) {
+			if (this.stopped) {
+				return;
+			}
+
+			this.options.logger.warn(`Kafka offset commit failed, retrying [topic=${this.options.topic}]: ${describe(error)}`);
+			await delay(INITIAL_BACKOFF_MS, undefined, {ref: false});
+		} finally {
+			this.committing = false;
+		}
+
+		void this.commitPendingOffsets();
 	}
 
 	private async waitForWake(): Promise<void> {
@@ -470,10 +498,15 @@ export class PartitionFetcher implements KafkaConsumerHandle {
 			return;
 		}
 
-		this.loops.set(partition, {
-			status: loop.status === 'fetching' ? 'fetching' : 'idle',
-			position: isCommitted ? {...position} : {...position, pendingCommit: position.offset},
-		});
+		const nextPosition: FetchPosition = {...position};
+		if (!isCommitted) {
+			nextPosition.pendingCommit = position.offset;
+			// Kafka에 복구 위치가 없는 액션 파티션은 첫 fetch 전에 시작 위치를 커밋한다.
+			nextPosition.awaitingStartCommit = this.options.resetTo !== undefined;
+		}
+
+		this.loops.set(partition, {status: loop.status === 'fetching' ? 'fetching' : 'idle', position: nextPosition});
+		this.wake?.();
 	}
 
 	assignedPartitions(): number[] {
