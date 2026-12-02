@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import {BaseWsExceptionFilter} from '@nestjs/websockets';
 import {Response} from 'express';
+import {exceptionFields} from './unhandled-exception.js';
 
 /**
  REST 요청에서 발생한 모든 예외를 `{ statusCode, message }` 형태로 통일해 응답한다.
@@ -28,10 +29,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
 			return;
 		}
 
-		this.logger.error(
-			exception instanceof Error ? exception.message : String(exception),
-			exception instanceof Error ? exception.stack : undefined,
-		);
+		this.logger.error(exceptionFields(exception));
 	}
 
 	catch(exception: unknown, host: ArgumentsHost): void {

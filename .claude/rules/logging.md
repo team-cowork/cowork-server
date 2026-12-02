@@ -2,10 +2,12 @@
 paths:
   - "**/logback*.xml"
   - "cowork-*/pkg/logger/**"
-  - "cowork-notification/cmd/server/main.go"
-  - "cowork-user/src/Platform/LineLogger.cs"
-  - "cowork-chat/src/app.module.ts"
-  - "cowork-github/src/app.module.ts"
+  - "cowork-{authorization,notification,voice}/**/{main,recoverer}.go"
+  - "cowork-{chat,github}/src/**/unhandled-exception.ts"
+  - "cowork-chat/src/common/filter/global-exception.filter.ts"
+  - "cowork-{chat,github}/src/{app.module,main}.ts"
+  - "cowork-user/src/{Program,Http/Router,Platform/LineLogger}.cs"
+  - "deploy/runtime/monitoring/loki/rules/fake/application-error-alerts.yml"
   - "deploy/runtime/agents/**"
   - "deploy/ansible/tasks/agents/observability.yml"
 ---
@@ -19,6 +21,8 @@ paths:
   `service` from the deployment (Nomad Docker job label or host-agent `cowork.service` label), and label
   application lines without `@timestamp` or with `level` `UNKNOWN` `parse_error="true"`.
   The defensive multi-format parsing in `deploy/runtime/agents/config.alloy` is a fallback; fix the app's log output instead.
+- Go, Bun and .NET log unhandled exceptions at `ERROR`. Reserve `exception_type` (a stable type name)
+  and `stack_trace` (when available) for these events.
 - `module` is derived automatically from the logger/caller, not set per call site. Logback's
   `ModuleNameConverter` takes the segment right after `domain`/`global` in `com.cowork.<service>.*`
   loggers (so logs group by feature, not by layer name like `service`/`impl`), and falls back to the

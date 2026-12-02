@@ -10,6 +10,7 @@ import {Request} from 'express';
 import {PrometheusModule} from '@willsoto/nestjs-prometheus';
 import {LoggerModule} from 'nestjs-pino';
 import {multistream} from 'pino';
+import {formatExceptionLog} from './common/filter/unhandled-exception.js';
 import {ChatModule} from './chat/chat.module.js';
 import {HealthController} from './health.controller.js';
 import {AuthGuard} from './common/guard/auth.guard.js';
@@ -91,6 +92,7 @@ const EXCLUDED_AUTO_LOGGING_PATHS = new Set([METRICS_PATH, HEALTH_PATH, HEALTH_R
 						},
 						timestamp: () => `,"@timestamp":"${new Date().toISOString()}"`,
 						formatters: {
+							log: formatExceptionLog,
 							level: (label: string) => ({level: label.toUpperCase()}),
 						},
 						base: {service: 'cowork-chat'},

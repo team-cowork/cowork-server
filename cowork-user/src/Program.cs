@@ -9,6 +9,11 @@ using Dapper;
 using MySqlConnector;
 using StackExchange.Redis;
 
+AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+{
+    if (e.ExceptionObject is Exception exception) LineLoggerProvider.WriteUnhandledException(exception);
+};
+
 DefaultTypeMap.MatchNamesWithUnderscores = true;
 
 using var logProvider = new LineLoggerProvider();
