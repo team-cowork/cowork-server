@@ -39,6 +39,7 @@ Collect the included PR numbers from the `Merge pull request #N` lines and read 
 **Body** — Follow the `.github/PULL_REQUEST_TEMPLATE.md` structure:
 - `## 개요`: one sentence naming the range, e.g. "#530 ~ #532 사이의 변경사항을 상용환경에 반영합니다." or "#521 의 변경사항을 …" for a single PR.
 - `## 본문`: a flat list of the included PRs as `- #N PR 제목`, then direct commits as `- 커밋 메시지` when any. Add a line for merge conditions only when the user mentions one (e.g., a PR that must land in `develop` first).
+- `## 배포 요약`: write one short Korean bullet per PR with client-visible changes. Read the PR body and summarize its related changes in a single phrase of about 35 characters. Use the actual PR number once and end with the action (e.g. `- #1180 MCP 도구 연결 승인/거부, 권한 조회 및 연결 해제 구현.`). For a direct commit, use the full commit SHA.
 - Korean 합쇼체, no emojis, max 2500 characters, technical identifiers in backticks.
 - Punctuation: applies to the Korean body this skill writes, not to the English in these instructions.
   - Avoid the dash `—`. Use a comma or split the sentence instead.

@@ -338,6 +338,8 @@ jobs:
 
   apply:
     name: Apply All Production VMs
+    outputs:
+      deployment_id: ${{ steps.deployment.outputs.id }}
     needs: [prepare, manifest]
     if: >-
       !cancelled() && needs.prepare.result == 'success' &&
@@ -457,6 +459,31 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_SHA: ${{ needs.prepare.outputs.source_sha }}
         run: python3 -m deploy.production.release publish
+
+  announce-release:
+    name: Announce Deployed Release
+    needs: [prepare, apply, publish]
+    if: >-
+      !cancelled() && needs.apply.result == 'success' && needs.publish.result == 'success' &&
+      needs.prepare.outputs.mode != 'plan'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      deployments: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Send Release Summary To Discord
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: v${{ needs.prepare.outputs.version }}
+          SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
+          DEPLOYMENT_ID: ${{ needs.apply.outputs.deployment_id }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_RELEASE_WEBHOOK_URL }}
+        run: python3 .github/scripts/announce_release.py
 
   notify:
     name: Send Deployment Notification
