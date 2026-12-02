@@ -3,6 +3,7 @@ import {Module as nestModule, type OnModuleDestroy} from '@nestjs/common';
 import {KafkaProducerModule} from '../kafka/kafka-producer.module.js';
 import {GithubAuthModule} from './auth/github-auth.module.js';
 import {GithubApiClient} from './client/github-api.client.js';
+import {IssueCreationHistory} from './issue/issue-creation-history.js';
 import {IssueService} from './issue/issue.service.js';
 import {LabelService} from './issue/label.service.js';
 import {stopGithubRateLimitWaits} from './github-rate-limit.js';
@@ -28,6 +29,7 @@ import {PullRequestModule} from './pull-request/pull-request.module.js';
 	providers: [
 		GithubApiClient,
 		LabelService,
+		IssueCreationHistory,
 		IssueService,
 		IssueResultProducer,
 	],

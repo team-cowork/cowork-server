@@ -11,7 +11,7 @@ import {isPresent} from './common/nullable.js';
 import {CreateIssueDto} from './dto/create-issue.dto.js';
 import {IssueService} from './issue/issue.service.js';
 import {withGithubRateLimitRetry} from './github-rate-limit.js';
-import {GithubClientError} from './github.errors.js';
+import {GithubClientError, IssueCreationUnconfirmedError} from './github.errors.js';
 import {IssueResultProducer} from './kafka/issue-result.producer.js';
 import {commitKafkaOffset} from './kafka/commit-kafka-offset.js';
 
@@ -24,7 +24,7 @@ export class GithubController {
 		private readonly issueResultProducer: IssueResultProducer,
 	) {}
 
-	private async processMessage(data: unknown): Promise<void> {
+	private async processMessage(data: unknown, context: KafkaContext): Promise<void> {
 		if (data === null || typeof data !== 'object') {
 			this.logger.error('Invalid payload type, skipping message');
 			return;
@@ -50,30 +50,26 @@ export class GithubController {
 		}
 
 		try {
-			const result = await this.issueService.createIssue(dto);
+			const command = isPresent(dto.channelId) && isPresent(dto.teamId)
+				? `${context.getTopic()}:${context.getPartition()}:${context.getMessage().offset}`
+				: undefined;
+			const result = await this.issueService.createIssue(dto, command);
 			if (isPresent(dto.channelId) && isPresent(dto.teamId)) {
-				// 이슈는 이미 만들어졌으므로 전송 실패로 재전달하면 이슈가 한 번 더 생긴다. 결과 메시지 하나를 잃는 쪽을 택한다.
 				await this.issueResultProducer.send({
 					channelId: dto.channelId,
 					teamId: dto.teamId,
 					success: true,
 					issueUrl: result.issueUrl,
 					issueNumber: result.issueNumber,
-				}).catch((error: unknown) => {
-					this.logger.error('Failed to send issue result after the issue was created, skipping redelivery', {
-						channelId: dto.channelId,
-						issueNumber: result.issueNumber,
-						message: error instanceof Error ? error.message : String(error),
-					});
 				});
 			}
 		} catch (error) {
-			if (error instanceof GithubClientError) {
-				this.logger.error('GitHub client error, skipping message', {
+			if (error instanceof GithubClientError || error instanceof IssueCreationUnconfirmedError) {
+				this.logger.error('Issue creation failed', {
 					owner: dto.owner,
 					repo: dto.repo,
 					title: dto.title,
-					statusCode: error.statusCode,
+					statusCode: error instanceof GithubClientError ? error.statusCode : undefined,
 					message: error.message,
 				});
 				if (isPresent(dto.channelId) && isPresent(dto.teamId)) {
@@ -88,7 +84,7 @@ export class GithubController {
 				return;
 			}
 
-			this.logger.error('GitHub server error, message will be redelivered', {
+			this.logger.error('Issue command will be redelivered', {
 				owner: dto.owner,
 				repo: dto.repo,
 				title: dto.title,
@@ -104,7 +100,7 @@ export class GithubController {
 		@messagePayload() data: unknown,
 		@messageContext() context: KafkaContext,
 	): Promise<void> {
-		await withGithubRateLimitRetry(context, async () => this.processMessage(data));
+		await withGithubRateLimitRetry(context, async () => this.processMessage(data, context));
 		await commitKafkaOffset(context);
 	}
 }

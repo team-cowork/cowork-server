@@ -1,6 +1,7 @@
 import {HttpService} from '@nestjs/axios';
 import {Injectable as injectable} from '@nestjs/common';
 import {firstValueFrom} from 'rxjs';
+import {type Nullable} from '../common/nullable.js';
 import {githubField} from '../github-field.js';
 import {GithubAuthService} from '../auth/github-auth.service.js';
 import {GITHUB_API, githubAuthHeaders} from '../constants.js';
@@ -36,7 +37,7 @@ export class GithubApiClient {
 		private readonly authService: GithubAuthService,
 	) {}
 
-	async createIssue(dto: CreateIssueDto): Promise<CreatedIssue> {
+	async createIssue(dto: CreateIssueDto, prepareBody?: () => Promise<string>): Promise<CreatedIssue> {
 		const {data} = await requestGithub(async () => {
 			const token = await this.authService.getInstallationToken(dto.owner);
 			return firstValueFrom(
@@ -44,7 +45,7 @@ export class GithubApiClient {
 					`${GITHUB_API}/repos/${dto.owner}/${dto.repo}/issues`,
 					{
 						title: dto.title,
-						body: dto.body,
+						body: prepareBody ? await prepareBody() : dto.body,
 						labels: dto.labels,
 						assignees: dto.assignees,
 					},
@@ -53,6 +54,23 @@ export class GithubApiClient {
 			);
 		});
 		return {number: data.number, [githubField.htmlUrl]: data.html_url};
+	}
+
+	async findCreatedIssue(dto: CreateIssueDto, marker: string, since: string, page = 1): Promise<CreatedIssue | undefined> {
+		type ListedIssue = CreatedIssue & {body: Nullable<string>; pull_request?: unknown};
+		const {data} = await requestGithub(async () => {
+			const token = await this.authService.getInstallationToken(dto.owner);
+			return firstValueFrom(this.httpService.get<ListedIssue[]>(
+				`${GITHUB_API}/repos/${dto.owner}/${dto.repo}/issues`,
+				{
+					params: {
+						state: 'all', since, [githubField.perPage]: 100, page,
+					}, headers: githubAuthHeaders(token),
+				},
+			));
+		});
+		const found = data.find(issue => issue.pull_request === undefined && issue.body?.endsWith(marker));
+		return found ?? (data.length === 100 ? this.findCreatedIssue(dto, marker, since, page + 1) : undefined);
 	}
 
 	async searchOpenIssuesByTitle(dto: CreateIssueDto): Promise<SearchedIssue[]> {

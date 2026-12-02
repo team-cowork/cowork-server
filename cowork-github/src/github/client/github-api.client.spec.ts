@@ -64,6 +64,21 @@ describe('GithubApiClient', () => {
 		);
 	});
 
+	it('재전달된 명령의 마커를 닫힌 이슈까지 조회하고 PR은 건너뛴다', async () => {
+		const marker = '<!-- cowork-issue:example -->';
+		const pullRequest = {number: 7, body: marker, [githubField.pullRequest]: {}};
+		const issue = {number: 17, body: `description\n\n${marker}`, [githubField.htmlUrl]: 'https://github.com/my-org/my-repo/issues/17'};
+		httpService.get.mockReturnValueOnce(of({data: Array.from({length: 100}, () => pullRequest)}))
+			.mockReturnValueOnce(of({data: [issue]}));
+
+		await expect(client.findCreatedIssue(dto, marker, '2026-01-01T00:00:00Z')).resolves.toEqual(issue);
+		expect(httpService.get).toHaveBeenNthCalledWith(2, expect.any(String), expect.objectContaining({
+			params: {
+				state: 'all', since: '2026-01-01T00:00:00Z', [githubField.perPage]: 100, page: 2,
+			},
+		}));
+	});
+
 	it('4xx 응답은 GithubClientError로 변환하고 statusCode를 포함한다', async () => {
 		const axiosError = new AxiosError('Not Found');
 		axiosError.response = {

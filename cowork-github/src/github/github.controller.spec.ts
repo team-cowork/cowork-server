@@ -69,16 +69,20 @@ describe('GithubController', () => {
 			});
 		});
 
-		it('이슈 생성 뒤 결과 전송이 실패해도 재전달하지 않고 오프셋을 커밋한다', async () => {
+		it('결과 전송 실패 시 오프셋을 유지하고 재전달된 명령의 결과를 발행한다', async () => {
 			issueService.createIssue.mockResolvedValue({
 				issueUrl: 'https://github.com/my-org/my-repo/issues/1',
 				issueNumber: 1,
 			});
-			issueResultProducer.send.mockRejectedValue(new Error('broker unavailable'));
+			issueResultProducer.send.mockRejectedValueOnce(new Error('broker unavailable'));
+
+			await expect(controller.handleIssueCreate(payloadWithContext, ctx)).rejects.toThrow('broker unavailable');
+			expect(commitOffsets).not.toHaveBeenCalled();
 
 			await controller.handleIssueCreate(payloadWithContext, ctx);
 
-			expect(issueService.createIssue).toHaveBeenCalledTimes(1);
+			expect(issueService.createIssue.mock.calls[0]).toEqual(issueService.createIssue.mock.calls[1]);
+			expect(issueResultProducer.send).toHaveBeenCalledTimes(2);
 			expect(commitOffsets).toHaveBeenCalledTimes(1);
 		});
 

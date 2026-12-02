@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {Inject as inject, Injectable as injectable} from '@nestjs/common';
 import type {Redis} from 'ioredis';
 import {REDIS_CLIENT} from '../constants.js';
-import {CREATE_COMMENT_HISTORY_TTL_SECONDS, githubCacheKeys, SET_GITHUB_CACHE_VALUE_IF_MATCHES} from '../github.cache.js';
+import {ISSUE_COMMAND_HISTORY_TTL_SECONDS, githubCacheKeys, SET_GITHUB_CACHE_VALUE_IF_MATCHES} from '../github.cache.js';
 import {type IssueWriteResultEvent} from './event/issue-write-result.event.js';
 
 // RECEIVED: GitHub 호출 전 접수. isRetryable이 없으면 재전달에서 외부 결과를 확인한다.
@@ -24,7 +24,7 @@ export class CreateCommentHistory {
 		};
 		const key = githubCacheKeys.createCommentHistory(operationId);
 		const pending = JSON.stringify(record);
-		if (await this.redis.set(key, pending, 'EX', CREATE_COMMENT_HISTORY_TTL_SECONDS, 'NX') === 'OK') {
+		if (await this.redis.set(key, pending, 'EX', ISSUE_COMMAND_HISTORY_TTL_SECONDS, 'NX') === 'OK') {
 			return {record, claimed: true};
 		}
 
@@ -36,7 +36,7 @@ export class CreateCommentHistory {
 		const stored = JSON.parse(existing) as CreateCommentRecord;
 		if (stored.state === 'RECEIVED' && stored.isRetryable === true && stored.fingerprint === fingerprint) {
 			const updated = await this.redis.eval(
-				SET_GITHUB_CACHE_VALUE_IF_MATCHES, 1, key, existing, pending, CREATE_COMMENT_HISTORY_TTL_SECONDS,
+				SET_GITHUB_CACHE_VALUE_IF_MATCHES, 1, key, existing, pending, ISSUE_COMMAND_HISTORY_TTL_SECONDS,
 			);
 			if (updated !== 1) {
 				throw new Error('Create-comment history changed during claim');
@@ -55,7 +55,7 @@ export class CreateCommentHistory {
 			githubCacheKeys.createCommentHistory(operationId),
 			JSON.stringify(record),
 			JSON.stringify({...record, isRetryable: true}),
-			CREATE_COMMENT_HISTORY_TTL_SECONDS,
+			ISSUE_COMMAND_HISTORY_TTL_SECONDS,
 		);
 	}
 
@@ -64,7 +64,7 @@ export class CreateCommentHistory {
 			githubCacheKeys.createCommentHistory(operationId),
 			JSON.stringify(record),
 			'EX',
-			CREATE_COMMENT_HISTORY_TTL_SECONDS,
+			ISSUE_COMMAND_HISTORY_TTL_SECONDS,
 		);
 	}
 }
