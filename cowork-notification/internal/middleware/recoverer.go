@@ -3,6 +3,7 @@ package middleware
 import (
 	"log/slog"
 	"net/http"
+	"runtime"
 	"runtime/debug"
 
 	chimiddleware "github.com/go-chi/chi/v5/middleware"
@@ -19,12 +20,16 @@ func Recoverer(next http.Handler) http.Handler {
 			if rec == http.ErrAbortHandler {
 				panic(rec)
 			}
+			exceptionType := "GoPanic"
+			if _, ok := rec.(runtime.Error); ok {
+				exceptionType = "GoRuntimeError"
+			}
 			slog.Error("panic recovered",
 				"method", r.Method,
 				"path", r.URL.Path,
 				"request_id", chimiddleware.GetReqID(r.Context()),
 				"panic", rec,
-				"exception_type", "GoPanic",
+				"exception_type", exceptionType,
 				"stack_trace", string(debug.Stack()),
 			)
 			if r.Header.Get("Connection") != "Upgrade" {

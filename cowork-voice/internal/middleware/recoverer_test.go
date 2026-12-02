@@ -41,6 +41,20 @@ func TestRecovererLogsPanicAsJSONAndReturns500(t *testing.T) {
 	}
 }
 
+func TestRecovererSeparatesRuntimeErrorsFromExplicitPanics(t *testing.T) {
+	logs := captureLogs(t)
+	handler := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		var values []int
+		_ = values[0]
+	})
+	Recoverer(handler).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+
+	var entry map[string]any
+	if err := json.Unmarshal(logs.Bytes(), &entry); err != nil || entry["exception_type"] != "GoRuntimeError" {
+		t.Fatalf("unexpected runtime panic log: %s", logs)
+	}
+}
+
 func TestRecovererKeepsUpgradeResponseUnwritten(t *testing.T) {
 	captureLogs(t)
 	recorder := httptest.NewRecorder()
