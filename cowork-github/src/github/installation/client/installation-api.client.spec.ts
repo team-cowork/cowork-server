@@ -32,6 +32,7 @@ describe('InstallationApiClient', () => {
 	it('설치된 저장소 목록을 camelCase 형태로 매핑한다', async () => {
 		httpService.get.mockReturnValue(
 			of({
+				headers: {},
 				data: {
 					[githubField.totalCount]: 2,
 					repositories: [
@@ -72,7 +73,7 @@ describe('InstallationApiClient', () => {
 
 	it('installation 토큰을 사용해 per_page=100으로 요청한다', async () => {
 		httpService.get.mockReturnValue(
-			of({data: {[githubField.totalCount]: 0, repositories: []}}),
+			of({data: {[githubField.totalCount]: 0, repositories: []}, headers: {}}),
 		);
 
 		await client.listRepositories('my-org');
@@ -81,7 +82,7 @@ describe('InstallationApiClient', () => {
 		expect(httpService.get).toHaveBeenCalledWith(
 			'https://api.github.com/installation/repositories',
 			expect.objectContaining({
-				params: {[githubField.perPage]: 100},
+				params: {[githubField.perPage]: 100, page: 1},
 				headers: expect.objectContaining({
 					[githubField.authorization]: 'Bearer my-token',
 				}) as unknown,

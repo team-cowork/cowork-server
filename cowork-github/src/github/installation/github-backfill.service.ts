@@ -76,8 +76,8 @@ const mergeByNumber = <T extends {number: number}>(...lists: T[][]): T[] => {
  스냅샷이 cowork-project projection의 초기 상태이자 주기적 재동기화 경로다. 무엇을 언제 동기화할지는
  cowork-project가 정하고(`github.sync.command.v1`), 설치 콜백은 repo 목록만 바로 요청한다.
 
- 저장소, PR, 이슈 보드 목록 조회는 `per_page=100` 단일 페이지만 사용한다(기존 HTTP 라우트와 동일한 제약).
- 100개를 초과하는 repo/PR/이슈는 초과분이 동기화되지 않으며, 페이지네이션 지원과 함께 후속 과제로 남긴다.
+ 조직의 저장소 목록은 모든 페이지를 조회한다.
+ PR, 이슈 보드 목록 조회는 `per_page=100` 단일 페이지만 사용하며, 페이지네이션 지원은 후속 과제로 남긴다.
  이슈/PR은 `all` 최신 100건에서 빠지는 오래된 열린 항목이 보드에서 사라지지 않게 `open` 100건을 따로 받아 합친다.
  */
 @injectable()
