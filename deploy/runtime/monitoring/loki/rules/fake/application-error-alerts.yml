@@ -6,7 +6,7 @@ groups:
         expr: |
           sum by (env, service, exception) (count_over_time({level="ERROR"} |~ `(exception_type|stack_trace)":`
             | json exception="exception_type", stack="stack_trace", ecs_stack=`["error.stack_trace"]` | drop __error__, __error_details__
-            | label_format exception=`{{ or .exception (regexReplaceAll "(?s)^(?:play[.]api[.]UnexpectedException:.*?\nCaused by: )?([A-Za-z0-9_.$]+).*" (or .stack .ecs_stack) "${1}") }}`
+            | label_format exception=`{{ if count "^[A-Za-z0-9_.$]{1,120}$" .exception }}{{ .exception }}{{ else if .exception }}UnknownException{{ else }}{{ regexReplaceAll "(?s)^(?:play[.]api[.]UnexpectedException:.*?\nCaused by: )?([A-Za-z0-9_.$]+).*" (or .stack .ecs_stack) "${1}" }}{{ end }}`
             | drop stack, ecs_stack | exception=~"[A-Za-z0-9_.$]{1,120}" [5m])) > 0
         labels:
           severity: warning
@@ -19,7 +19,7 @@ groups:
           log_excerpt: |-
             {{- $q := `topk(1, max_over_time({env=%q, service=%q, level="ERROR"} |~ "(exception_type|stack_trace)\":"
               | json exception="exception_type", stack="stack_trace", ecs_stack="[\"error.stack_trace\"]", component="module" | drop __error__, __error_details__
-              | label_format exception="{{ or .exception (regexReplaceAll \"(?s)^(?:play[.]api[.]UnexpectedException:.*?\\nCaused by: )?([A-Za-z0-9_.$]+).*\" (or .stack .ecs_stack) \"${1}\") }}"
+              | label_format exception="{{ if count \"^[A-Za-z0-9_.$]{1,120}$\" .exception }}{{ .exception }}{{ else if .exception }}UnknownException{{ else }}{{ regexReplaceAll \"(?s)^(?:play[.]api[.]UnexpectedException:.*?\\nCaused by: )?([A-Za-z0-9_.$]+).*\" (or .stack .ecs_stack) \"${1}\" }}{{ end }}"
               | drop stack, ecs_stack | exception=%q | component=~"[A-Za-z0-9_.$-]{0,80}"
               | label_format ts="{{ __timestamp__ | unixEpoch }}" | unwrap ts | __error__="" [5m])
               by (host, task, component))` -}}
