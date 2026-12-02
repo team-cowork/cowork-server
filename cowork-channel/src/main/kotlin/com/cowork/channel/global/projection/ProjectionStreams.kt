@@ -9,6 +9,11 @@ class ProjectionStreams {
     val project = ProjectionStream("cowork-channel.project-event", Topics.PROJECT_EVENT, "cowork-project")
     val teamMember = ProjectionStream("cowork-channel.team-member", Topics.TEAM_MEMBER_EVENT, "cowork-team")
     val teamLifecycle = ProjectionStream("cowork-channel.team-lifecycle", Topics.TEAM_LIFECYCLE, "cowork-team")
+    val teamSetting = ProjectionStream(
+        "cowork-channel.team-setting-projection",
+        Topics.PREFERENCE_TEAM_SETTING_STATE,
+        "cowork-preference",
+    )
     val teamAccess = ProjectionStream(TeamAccessState.GROUP, TeamAccessState.TOPIC, "cowork-preference")
     val teamRole = ProjectionStream(
         "cowork-channel.team-role-projection",

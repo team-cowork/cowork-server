@@ -10,6 +10,17 @@ import org.junit.jupiter.api.Test
 class SettingSchemaTest {
 
     @Test
+    fun `팀 에이전트 정책은 기본 허용이고 부분 수정은 보낸 값만 저장한다`() {
+        val settings = JsonObject().put("agent_access_allowed", false)
+        assertEquals(true, SettingSchema.resolve(ResourceType.TEAM, null).getBoolean("agent_access_allowed"))
+        assertEquals(true, SettingSchema.resolve(ResourceType.TEAM, null).getBoolean("agent_write_allowed"))
+        assertEquals(false, SettingSchema.resolve(ResourceType.TEAM, settings).getBoolean("agent_access_allowed"))
+        assertEquals(settings, SettingSchema.filter(ResourceType.TEAM, settings))
+        assertNull(SettingSchema.validate(ResourceType.TEAM, settings))
+        assertNotNull(SettingSchema.validate(ResourceType.TEAM, JsonObject().put("agent_write_allowed", "false")))
+    }
+
+    @Test
     fun `카탈로그는 각 리소스의 모든 설정에 제목 설명과 기본값을 제공한다`() {
         val catalog = SettingSchema.definitions().map { it as JsonObject }
 

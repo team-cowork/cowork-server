@@ -13,6 +13,12 @@ import java.time.format.DateTimeParseException
 
 object SettingSchema {
 
+    internal const val AGENT_ACCESS_ALLOWED = "agent_access_allowed"
+    internal const val AGENT_WRITE_ALLOWED = "agent_write_allowed"
+
+    internal fun hasAgentPolicy(settings: JsonObject): Boolean =
+        settings.containsKey(AGENT_ACCESS_ALLOWED) || settings.containsKey(AGENT_WRITE_ALLOWED)
+
     private val HH_MM: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
     private val NOTIFICATION_LEVEL_VALUES = NotificationLevel.entries.map { it.name }.toTypedArray()
 
@@ -63,6 +69,18 @@ object SettingSchema {
             "enter_to_send" to SettingDefinition(Boolean::class, "Enter 키로 전송", "Enter 키를 눌렀을 때 메시지를 전송할지 설정합니다."),
         ),
         ResourceType.TEAM to mapOf(
+            AGENT_ACCESS_ALLOWED to SettingDefinition(
+                Boolean::class,
+                "에이전트 접근 허용",
+                "에이전트가 팀 채널과 메시지에 접근할 수 있는지를 설정합니다.",
+                defaultValue = true,
+            ),
+            AGENT_WRITE_ALLOWED to SettingDefinition(
+                Boolean::class,
+                "에이전트 쓰기 허용",
+                "팀 접근이 허용된 에이전트가 메시지를 보낼 수 있는지를 설정합니다.",
+                defaultValue = true,
+            ),
             "tag_spam_block" to SettingDefinition(
                 Boolean::class,
                 "태그 스팸 차단",

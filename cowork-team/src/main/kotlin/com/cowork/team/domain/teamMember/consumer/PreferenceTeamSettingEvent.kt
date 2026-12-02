@@ -11,4 +11,5 @@ data class PreferenceTeamSettingEvent(
     val nicknameFormatEnforced: Boolean? = null,
     val nicknameFormatExample: String? = null,
     val occurredAt: Instant,
+    val agentAccessAllowed: Boolean? = null,
 )

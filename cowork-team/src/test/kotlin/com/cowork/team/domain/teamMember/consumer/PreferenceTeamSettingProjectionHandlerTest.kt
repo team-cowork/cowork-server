@@ -25,6 +25,16 @@ class PreferenceTeamSettingProjectionHandlerTest :
         }
 
         describe("PreferenceTeamSettingProjectionHandler 클래스의 handle 메서드는") {
+            it("정책 값과 확인 대기 버전을 함께 저장한다") {
+                val setting = TeamSettingProjection(teamId = 3L, sourceOccurredAt = version)
+                every { repository.findById(3L) } returns Optional.of(setting)
+
+                handler.handle(event(version, enforced = false, example = null).copy(agentAccessAllowed = false))
+
+                setting.agentAccessAllowed shouldBe false
+                setting.agentPolicyAckPendingAt shouldBe version
+            }
+
             context("닉네임 형식 필드가 없는 과거 record와 같은 version의 snapshot을 받으면") {
                 it("snapshot의 닉네임 형식 안내로 덮어쓴다") {
                     val existing = TeamSettingProjection(teamId = 3L, sourceOccurredAt = version)

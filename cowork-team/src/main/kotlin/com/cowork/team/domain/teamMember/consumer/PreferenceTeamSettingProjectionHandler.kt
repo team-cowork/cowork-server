@@ -28,6 +28,10 @@ class PreferenceTeamSettingProjectionHandler(
             nicknameFormatExample = example,
             occurredAt = occurredAt,
         )
+        event.agentAccessAllowed?.let {
+            setting.agentAccessAllowed = it
+            setting.agentPolicyAckPendingAt = occurredAt
+        }
         teamSettingProjectionRepository.save(setting)
     }
 }

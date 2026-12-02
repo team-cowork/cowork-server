@@ -18,6 +18,8 @@ type TeamSettingEvent = {
 	eventType: 'UPSERT';
 	teamId: number;
 	tagSpamBlock: boolean;
+	agentAccessAllowed?: boolean;
+	agentWriteAllowed?: boolean;
 	occurredAt: string;
 	snapshot?: boolean;
 };
@@ -48,6 +50,11 @@ export class TeamSettingEventConsumer implements OnModuleInit, OnModuleDestroy {
 		await this.repository.upsert({
 			teamId: payload.teamId,
 			tagSpamBlock: payload.tagSpamBlock,
+			agentAccessAllowed: payload.agentAccessAllowed,
+			agentWriteAllowed: payload.agentWriteAllowed,
+			agentPolicyVersion: payload.agentAccessAllowed !== undefined && payload.agentWriteAllowed !== undefined
+				? payload.occurredAt
+				: undefined,
 			...eventTime,
 		});
 	}
@@ -75,6 +82,8 @@ export function isTeamSettingEvent(payload: unknown): payload is TeamSettingEven
 		&& event.eventType === 'UPSERT'
 		&& isSafePositiveInteger(event.teamId)
 		&& typeof event.tagSpamBlock === 'boolean'
+		&& (event.agentAccessAllowed === undefined || typeof event.agentAccessAllowed === 'boolean')
+		&& (event.agentWriteAllowed === undefined || typeof event.agentWriteAllowed === 'boolean')
 		&& parseEventTime(event.occurredAt) !== null
 		&& (event.snapshot === undefined || typeof event.snapshot === 'boolean');
 }

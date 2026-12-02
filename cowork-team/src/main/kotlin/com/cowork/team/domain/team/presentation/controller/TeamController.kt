@@ -222,11 +222,17 @@ class TeamController(
         @Valid @RequestBody request: CreateTeamRequest,
     ): TeamResponse = createTeamService.execute(userId, request)
 
-    @Operation(summary = "내 팀 목록 조회", security = [SecurityRequirement(name = "BearerAuth")])
+    @Operation(
+        summary = "내 팀 목록 조회",
+        description = "에이전트 요청의 결과에는 에이전트 접근을 허용한 팀만 포함합니다.",
+        security = [SecurityRequirement(name = "BearerAuth")],
+    )
     @ApiResponse(responseCode = "200", description = "조회 성공")
     @GetMapping
-    fun getMyTeams(@Parameter(hidden = true) @RequestHeader("X-User-Id") userId: Long): List<TeamSummaryResponse> =
-        queryMyTeamsService.execute(userId)
+    fun getMyTeams(
+        @Parameter(hidden = true) @RequestHeader("X-User-Id") userId: Long,
+        @Parameter(hidden = true) @RequestHeader("X-Cowork-Agent", required = false) agentHeader: String? = null,
+    ): List<TeamSummaryResponse> = queryMyTeamsService.execute(userId, agentHeader == "true")
 
     @Operation(summary = "팀 상세 조회", security = [SecurityRequirement(name = "BearerAuth")])
     @ApiResponses(

@@ -9,12 +9,14 @@ import com.cowork.preference.domain.setting.model.SettingSchema
 import com.cowork.preference.domain.setting.repository.PreferenceRepository
 import com.cowork.preference.global.outbox.PreferenceOutboxRepository
 import io.vertx.core.json.JsonObject
+import io.vertx.sqlclient.SqlClient
 import java.time.Instant
 
-class PreferenceService(
+class PreferenceService internal constructor(
     private val repository: PreferenceRepository,
     private val cache: PreferenceCache,
     private val outboxRepository: PreferenceOutboxRepository,
+    private val teamAgentPolicyConfirmation: TeamAgentPolicyConfirmation,
 ) {
 
     suspend fun getSettings(resourceType: ResourceType, resourceId: Long): JsonObject {
@@ -34,7 +36,17 @@ class PreferenceService(
         if (validationError != null) return Result.failure(IllegalArgumentException(validationError))
 
         val needPrevStatus = resourceType == ResourceType.ACCOUNT && filtered.containsKey("status")
+        val confirmAgentPolicy = resourceType == ResourceType.TEAM && SettingSchema.hasAgentPolicy(filtered)
         val updated = outboxRepository.inTransaction { connection ->
+            if (confirmAgentPolicy) {
+                val current = repository.findTeamSettingsForUpdate(connection, resourceId)
+                if (current != null && filtered.all { current.settings.getValue(it.key) == it.value }) {
+                    // Replay the committed version if a consumer missed the first acknowledgment during rollout.
+                    enqueueTeamSettings(connection, resourceId, current.settings, current.stateOccurredAt)
+                    return@inTransaction versioned(resourceType, current)
+                }
+            }
+
             val result = repository.upsertSettings(
                 client = connection,
                 resourceId = resourceId,
@@ -65,14 +77,11 @@ class PreferenceService(
                     ),
                 )
 
-                ResourceType.TEAM -> outboxRepository.enqueue(
+                ResourceType.TEAM -> enqueueTeamSettings(
                     connection,
-                    SettingEvents.teamSettingState(
-                        teamId = resourceId,
-                        settings = result.settings,
-                        occurredAt = result.stateOccurredAt,
-                        snapshot = false,
-                    ),
+                    resourceId,
+                    result.settings,
+                    result.stateOccurredAt,
                 )
 
                 ResourceType.TEXT_CHANNEL -> outboxRepository.enqueue(
@@ -112,6 +121,7 @@ class PreferenceService(
         }
         cache.setSettings(resourceType, resourceId, updated)
 
+        if (confirmAgentPolicy) teamAgentPolicyConfirmation.awaitApplied(resourceId, updated.version)
         return Result.success(updated.settings)
     }
 
@@ -154,6 +164,10 @@ class PreferenceService(
             cache.setSettings(ResourceType.ACCOUNT, state.resourceId, versioned(ResourceType.ACCOUNT, state))
         }
         return clearedStates.map { it.resourceId }
+    }
+
+    private suspend fun enqueueTeamSettings(client: SqlClient, teamId: Long, settings: JsonObject, version: Instant) {
+        outboxRepository.enqueue(client, SettingEvents.teamSettingState(teamId, settings, version, snapshot = false))
     }
 
     private suspend fun validationTarget(
