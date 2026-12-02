@@ -1,5 +1,7 @@
 ---
 paths:
+  - "cowork-applet/app/**/{kafka,projection}/**"
+  - "cowork-applet/app/**/*Projection*.scala"
   - "cowork-*/src/**/{kafka,messaging,projection,consumer,producer,event,outbox,client}/**"
   - "cowork-*/src/**/*{Projection,projection,Outbox,outbox,EventState,Tombstone,tombstone,AccessGuard}*.*"
   - "cowork-*/src/**/config/*Kafka*.*"
@@ -34,7 +36,9 @@ paths:
 
 ## Recovery and Readiness
 
-- Persist `(group, topic, partition, next_offset)` with applied projection data, in the same transaction where supported. Verify topic identity, retained offset bounds, and dataset identity before resuming; broker group offsets are not the recovery authority.
+- Action consumers resume from Kafka group offsets. Projections persist `(group, topic, partition, next_offset)` with the applied data, in one transaction where supported. Verify the topic UUID, retained offset range, and dataset identity before restoring a projection checkpoint.
+- Publish the next offset after the required writes succeed. Clients may batch the processed prefix per partition or periodically commit explicitly stored offsets. Never publish an offset solely because the client fetched a record.
+- On assignment, publish the validated starting position of each assigned projection partition even when idle. Bind pending commits and retries to the assignment that produced them. On reassignment, restore the new owner's position from its recovery store.
 - Use broker topic UUIDs where available. Chat also compares each active dataset's document count against its last observed count, both at startup and periodically, and treats a suspicious drop the same as a cleared collection.
 - Hold readiness and Consul service health until checkpoints reach startup high-watermarks and valid snapshot markers. Continue checking current high-watermarks. Chat keeps an already-ready stream ready until it fails to reach, within 30 s, the high-watermark seen when the lag began. Consumers keep running per-record socket side effects during that grace, so skip them for snapshot records that change nothing. Projection-dependent APIs return `503` while catch-up or continuity checks fail.
 - Malformed state records latch the projection unready until explicit repair/rebuild or a distinct full-snapshot recovery restores the gap. A single completion marker cannot clear the latch. Action-only poison records may advance after successful quarantine; transient storage failures must not advance offsets.
