@@ -494,7 +494,7 @@ jobs:
           DEPLOYMENT_ID: ${{ needs.apply.outputs.deployment_id }}
           DISCORD_CHANNEL: ${{ matrix.channel }}
           DISCORD_WEBHOOK_URL: ${{ secrets[matrix.webhook] }}
-        run: python3 .github/scripts/announce_release.py
+        run: python3 -m deploy.production.announce_release
 
   notify:
     name: Send Deployment Notification

@@ -1,6 +1,6 @@
 import unittest
 
-from announce_release import description, section_items
+from deploy.production.announce_release import description, section_items
 
 
 class ReleaseSummaryTest(unittest.TestCase):
