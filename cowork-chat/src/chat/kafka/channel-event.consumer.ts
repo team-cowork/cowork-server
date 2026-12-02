@@ -72,7 +72,7 @@ export class ChannelEventConsumer implements OnModuleInit, OnModuleDestroy {
 		const event = payload;
 		const eventTime = parseEventTime(event.occurredAt);
 		if (!eventTime) {
-			throw new ProjectionContractError('invalid channel event payload');
+			throw new ProjectionContractError('channel event occurredAt must be RFC3339');
 		}
 
 		if (messageKey !== `${event.channelId}`) {
