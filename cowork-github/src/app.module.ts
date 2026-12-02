@@ -4,6 +4,7 @@ import {Module as nestModule} from '@nestjs/common';
 import {ConfigModule, ConfigService} from '@nestjs/config';
 import {LoggerModule} from 'nestjs-pino';
 import {multistream} from 'pino';
+import {formatExceptionLog} from './unhandled-exception.js';
 import {AppController} from './app.controller.js';
 import {AppConfigModule} from './config/app-config.module.js';
 import {envValidationSchema} from './config/env.validation.js';
@@ -79,6 +80,7 @@ const EXCLUDED_AUTO_LOGGING_PATHS = new Set(['/health', '/metrics']);
 						},
 						timestamp: () => `,"@timestamp":"${new Date().toISOString()}"`,
 						formatters: {
+							log: formatExceptionLog,
 							level: (label: string) => ({level: label.toUpperCase()}),
 						},
 						base: {service: 'cowork-github'},

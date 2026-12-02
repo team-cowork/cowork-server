@@ -11,6 +11,7 @@ import {Logger as PinoLogger} from 'nestjs-pino';
 import {Gauge, register} from 'prom-client';
 import {createChatApiDocument} from './common/config/swagger.js';
 import {GlobalExceptionFilter} from './common/filter/global-exception.filter.js';
+import {monitorProcessExceptions} from './common/filter/unhandled-exception.js';
 import {
 	CHANNEL_PERMISSION_STREAMS,
 	PROJECTION_STREAMS,
@@ -61,7 +62,7 @@ function debugStartup(message: string) {
 async function bootstrap() {
 	debugStartup('creating Nest application');
 	const appModule = await import('./app.module.js');
-	const app = await NestFactory.create<NestExpressApplication>(appModule.AppModule, {bufferLogs: true});
+	const app = await NestFactory.create<NestExpressApplication>(appModule.AppModule, {bufferLogs: true, abortOnError: false});
 	debugStartup('Nest application created');
 	app.useLogger(app.get(PinoLogger));
 	// 힙 알림은 V8 최대치와 비교한다. nodejs_heap_size_total_bytes는 현재 확보된 힙일 뿐이다.
@@ -168,10 +169,5 @@ async function bootstrap() {
 	new Logger('Bootstrap').log(`Swagger UI: ${await app.getUrl()}/api`);
 }
 
-try {
-	await bootstrap();
-} catch (error) {
-	new Logger('Bootstrap').error('Application failed to start', error instanceof Error ? error.stack : String(error));
-	// 다시 던져 이미 열린 연결이 있어도 종료 코드 1로 프로세스를 끝낸다.
-	throw error;
-}
+monitorProcessExceptions();
+await bootstrap();
