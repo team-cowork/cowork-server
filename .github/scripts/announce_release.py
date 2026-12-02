@@ -93,15 +93,19 @@ def main():
     deployment_id = os.environ["DEPLOYMENT_ID"]
     sha = api(f"deployments/{deployment_id}")["sha"]
     marker = f"Discord release announcement sent for {tag}"
+    channel = os.environ["DISCORD_CHANNEL"]
+    # The original marker records delivery to desktop.
+    if channel != "desktop":
+        marker += f" ({channel})"
     for deployment in pages(f"deployments?sha={sha}&environment=production"):
         if any(status["description"] == marker for status in
                pages(f"deployments/{deployment['id']}/statuses")):
-            print(f"Already announced {tag}.")
+            print(f"Already announced {tag} to {channel}.")
             return
 
     webhook = os.environ.get("DISCORD_WEBHOOK_URL")
     if not webhook:
-        raise SystemExit("Configure the DISCORD_RELEASE_WEBHOOK_URL repository secret.")
+        raise SystemExit(f"Configure the release webhook secret for {channel}.")
     payload = {
         "username": "cowork 배포 알림",
         "avatar_url": "https://avatars.githubusercontent.com/u/275500619?v=4",
