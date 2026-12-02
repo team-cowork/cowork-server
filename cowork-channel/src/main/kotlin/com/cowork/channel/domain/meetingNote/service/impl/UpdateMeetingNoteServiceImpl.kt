@@ -32,7 +32,11 @@ class UpdateMeetingNoteServiceImpl(
         meetingNoteAccessGuard.requireChannelAccessForUpdate(channelId, userId)
         request.title?.let {
             if (it.isBlank()) throw ExpectedException("회의록 제목은 공백일 수 없습니다.", HttpStatus.BAD_REQUEST)
-            if (it.length > 200) throw ExpectedException("회의록 제목은 200자를 초과할 수 없습니다.", HttpStatus.BAD_REQUEST)
+            if (it.codePointCount(0, it.length) >
+                200
+            ) {
+                throw ExpectedException("회의록 제목은 200자를 초과할 수 없습니다.", HttpStatus.BAD_REQUEST)
+            }
         }
         request.content?.let { meetingNoteContentSupport.requireJsonObject(it) }
         val note = meetingNoteLookupSupport.findNoteOrThrow(noteId, channelId)

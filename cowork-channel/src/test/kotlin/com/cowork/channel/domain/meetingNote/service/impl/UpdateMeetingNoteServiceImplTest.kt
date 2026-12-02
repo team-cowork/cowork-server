@@ -130,6 +130,20 @@ class UpdateMeetingNoteServiceImplTest {
     }
 
     @Test
+    fun `updateNote는 title을 코드 포인트 기준으로 센다`() {
+        every { meetingNoteAccessGuard.requireChannelAccessForUpdate(1L, 7L) } returns Unit
+        every { meetingNoteRepository.findById(1L) } returns Optional.of(note())
+
+        val result = service.updateNote(7L, 1L, 1L, UpdateMeetingNoteRequest(title = "😀".repeat(200), content = null))
+        assertEquals("😀".repeat(200), result.title)
+
+        val ex = assertThrows(ExpectedException::class.java) {
+            service.updateNote(7L, 1L, 1L, UpdateMeetingNoteRequest(title = "😀".repeat(201), content = null))
+        }
+        assertEquals(HttpStatus.BAD_REQUEST, ex.statusCode)
+    }
+
+    @Test
     fun `updateNote는 content가 JSON 객체가 아니면 BAD_REQUEST`() {
         every { meetingNoteAccessGuard.requireChannelAccessForUpdate(1L, 7L) } returns Unit
 

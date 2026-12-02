@@ -88,6 +88,26 @@ class CreateMeetingNoteServiceImplTest :
                 }
             }
 
+            context("제목이 보충 평면 문자 200자이면") {
+                it("코드 포인트 기준으로 세어 저장한다") {
+                    every { noteRepository.saveAndFlush(any()) } answers { firstArg() }
+                    val emojiTitle = CreateMeetingNoteRequest(null, "😀".repeat(200), "{}")
+
+                    service.createNote(20L, 1L, emojiTitle).title shouldBe "😀".repeat(200)
+                }
+            }
+
+            context("제목이 보충 평면 문자 201자이면") {
+                it("저장 전에 BAD_REQUEST로 거부한다") {
+                    val invalid = CreateMeetingNoteRequest(null, "😀".repeat(201), "{}")
+
+                    val error = shouldThrow<ExpectedException> { service.createNote(20L, 1L, invalid) }
+
+                    error.statusCode shouldBe HttpStatus.BAD_REQUEST
+                    verify(exactly = 0) { noteRepository.saveAndFlush(any()) }
+                }
+            }
+
             context("템플릿 조회 직후 다른 요청이 템플릿을 삭제해 FK가 저장을 막으면") {
                 it("NOT_FOUND로 응답한다") {
                     every { templateRepository.findById(7L) } returns Optional.of(
