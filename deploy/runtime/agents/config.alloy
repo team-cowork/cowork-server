@@ -49,6 +49,17 @@ loki.source.docker "containers" {
 }
 
 loki.process "containers" {
+  // A panic outside HTTP recovery terminates the Go process. Its stack frames follow this header on stderr.
+  stage.match {
+    selector = `{task="app", service=~"authorization|notification|voice"} |~ "^(panic:|fatal error:) "`
+    stage.template {
+      source = "panic_header"
+      template = `{{ dict "level" "ERROR" "service" (printf "cowork-%s" .service) "module" "runtime" "message" .Entry "exception_type" "GoPanic" | toJson }}`
+    }
+    stage.output {
+      source = "panic_header"
+    }
+  }
   stage.json {
     expressions = {
       json_level = "level",

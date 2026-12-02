@@ -1,26 +1,26 @@
 groups:
   - name: cowork-application-errors
     rules:
-      # Logback writes stack_trace and log4j2 ECS (cowork-preference) writes error.stack_trace only when an exception reaches log.error; handled errors such as validation failures are not logged that way.
+      # Go, Bun and .NET supply the type. Logback and log4j2 ECS supply a Java stack trace.
       - alert: coworkUnhandledException
         expr: |
-          sum by (env, service, exception) (count_over_time({level="ERROR"} |= `stack_trace":`
-            | json exception="stack_trace", ecs_exception=`["error.stack_trace"]` | drop __error__, __error_details__
-            | label_format exception=`{{ regexReplaceAll "(?s)^(?:play[.]api[.]UnexpectedException:.*?\nCaused by: )?([A-Za-z0-9_.$]+).*" (or .exception .ecs_exception) "${1}" }}`
-            | exception=~"[A-Za-z0-9_.$]{1,120}" [5m])) > 0
+          sum by (env, service, exception) (count_over_time({level="ERROR"} |~ `(exception_type|stack_trace)":`
+            | json exception="exception_type", stack="stack_trace", ecs_stack=`["error.stack_trace"]` | drop __error__, __error_details__
+            | label_format exception=`{{ or .exception (regexReplaceAll "(?s)^(?:play[.]api[.]UnexpectedException:.*?\nCaused by: )?([A-Za-z0-9_.$]+).*" (or .stack .ecs_stack) "${1}") }}`
+            | drop stack, ecs_stack | exception=~"[A-Za-z0-9_.$]{1,120}" [5m])) > 0
         labels:
           severity: warning
         annotations:
           summary: 처리되지 않은 예외 발생
-          description: 서비스 {{ $labels.service }}({{ $labels.env }})에서 처리되지 않은 예외 {{ $labels.exception }}가 발생했습니다. 같은 예외가 이어지면 이 알림 하나로 묶입니다. cowork / Logs 대시보드의 ERROR 로그에서 stack_trace를 확인해 주세요.
+          description: 서비스 {{ $labels.service }}({{ $labels.env }})에서 처리되지 않은 예외 {{ $labels.exception }}가 발생했습니다. 같은 예외가 이어지면 이 알림 하나로 묶입니다. cowork / Logs 대시보드의 ERROR 로그에서 예외 상세를 확인해 주세요.
           log_dashboard: cowork-logs
           log_view: viewPanel=3&var-level=ERROR
           # 예외 메시지에는 요청 값이 들어갈 수 있어 최근 한 줄의 식별 정보만 발췌한다.
           log_excerpt: |-
-            {{- $q := `topk(1, max_over_time({env=%q, service=%q, level="ERROR"} |= "stack_trace\":"
-              | json exception="stack_trace", ecs_exception="[\"error.stack_trace\"]", component="module" | drop __error__, __error_details__
-              | label_format exception="{{ regexReplaceAll \"(?s)^(?:play[.]api[.]UnexpectedException:.*?\\nCaused by: )?([A-Za-z0-9_.$]+).*\" (or .exception .ecs_exception) \"${1}\" }}"
-              | exception=%q | component=~"[A-Za-z0-9_.$-]{0,80}"
+            {{- $q := `topk(1, max_over_time({env=%q, service=%q, level="ERROR"} |~ "(exception_type|stack_trace)\":"
+              | json exception="exception_type", stack="stack_trace", ecs_stack="[\"error.stack_trace\"]", component="module" | drop __error__, __error_details__
+              | label_format exception="{{ or .exception (regexReplaceAll \"(?s)^(?:play[.]api[.]UnexpectedException:.*?\\nCaused by: )?([A-Za-z0-9_.$]+).*\" (or .stack .ecs_stack) \"${1}\") }}"
+              | drop stack, ecs_stack | exception=%q | component=~"[A-Za-z0-9_.$-]{0,80}"
               | label_format ts="{{ __timestamp__ | unixEpoch }}" | unwrap ts | __error__="" [5m])
               by (host, task, component))` -}}
             {{- range query (printf $q $labels.env $labels.service $labels.exception) -}}
