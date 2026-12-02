@@ -90,6 +90,45 @@ describe('InstallationApiClient', () => {
 		);
 	});
 
+	describe('저장소 목록이 여러 페이지일 때', () => {
+		const url = 'https://api.github.com/installation/repositories';
+		const repositories = Array.from({length: 101}, (_, index) => ({
+			name: `repo-${index}`,
+			[githubField.fullName]: `my-org/repo-${index}`,
+			private: false,
+			[githubField.htmlUrl]: `https://github.com/my-org/repo-${index}`,
+		}));
+
+		beforeEach(() => {
+			httpService.get.mockReturnValueOnce(of({
+				data: {[githubField.totalCount]: repositories.length, repositories: repositories.slice(0, 100)},
+				headers: {link: `<${url}?page=2>; rel="next"`},
+			}));
+		});
+
+		it('다음 페이지를 조회해 모든 저장소를 순서대로 반환한다', async () => {
+			httpService.get.mockReturnValueOnce(of({
+				data: {[githubField.totalCount]: repositories.length, repositories: repositories.slice(100)},
+				headers: {},
+			}));
+
+			const result = await client.listRepositories('my-org');
+
+			expect(result.map(repo => repo.name)).toEqual(repositories.map(repo => repo.name));
+			expect(httpService.get).toHaveBeenCalledTimes(2);
+			expect(httpService.get).toHaveBeenNthCalledWith(2, url, expect.objectContaining({
+				params: {[githubField.perPage]: 100, page: 2},
+			}));
+		});
+
+		it('두 번째 페이지 요청이 실패하면 전체 조회가 실패한다', async () => {
+			const error = new AxiosError('Connection reset');
+			httpService.get.mockReturnValueOnce(throwError(() => error));
+
+			await expect(client.listRepositories('my-org')).rejects.toBe(error);
+		});
+	});
+
 	it('4xx 응답은 GithubClientError로 변환한다', async () => {
 		const axiosError = new AxiosError('Not Found');
 		axiosError.response = {
