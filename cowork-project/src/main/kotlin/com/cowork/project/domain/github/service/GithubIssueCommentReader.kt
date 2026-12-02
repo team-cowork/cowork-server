@@ -15,10 +15,14 @@ class GithubIssueCommentReader(
 ) {
     fun listComments(owner: String, repo: String, number: Int): List<GithubCommentResDto> {
         githubSyncMarkers.requireSynced(GithubSyncStream.ISSUE_COMMENT, owner, repo)
-        val projections = githubIssueCommentProjectionRepository
-            .findByOwnerAndRepoAndParentNumberAndDeletedFalseOrderByGithubCreatedAtAsc(owner, repo, number)
         // GitHub API 응답(생성일 오름차순, per_page=100)과 같은 순서·건수를 유지한다.
-        return projections.take(LIST_LIMIT).map { it.toResDto() }
+        return githubIssueCommentProjectionRepository
+            .findTop100ByOwnerAndRepoAndParentNumberAndDeletedFalseOrderByGithubCreatedAtAsc(
+                owner,
+                repo,
+                number,
+            )
+            .map { it.toResDto() }
     }
 
     /** 댓글 작성자 확인(수정/삭제 권한 검사)을 위한 단건 조회. */
@@ -40,8 +44,4 @@ class GithubIssueCommentReader(
         createdAt = githubCreatedAt,
         updatedAt = githubUpdatedAt,
     )
-
-    private companion object {
-        const val LIST_LIMIT = 100
-    }
 }
