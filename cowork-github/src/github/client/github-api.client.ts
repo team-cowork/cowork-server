@@ -69,7 +69,7 @@ export class GithubApiClient {
 				},
 			));
 		});
-		const found = data.find(issue => issue.pull_request === undefined && issue.body?.endsWith(marker));
+		const found = data.find(issue => issue.pull_request === undefined && issue.body?.split(/\r?\n/v).includes(marker));
 		return found ?? (data.length === 100 ? this.findCreatedIssue(dto, marker, since, page + 1) : undefined);
 	}
 

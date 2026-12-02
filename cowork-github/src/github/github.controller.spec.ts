@@ -86,6 +86,16 @@ describe('GithubController', () => {
 			expect(commitOffsets).toHaveBeenCalledTimes(1);
 		});
 
+		it('같은 파티션과 오프셋이라도 다른 요청에는 별도 이력을 사용한다', async () => {
+			issueService.createIssue.mockResolvedValue({issueUrl: 'https://github.com/my-org/my-repo/issues/1', issueNumber: 1});
+
+			await controller.handleIssueCreate(payloadWithContext, ctx);
+			await controller.handleIssueCreate({...payloadWithContext, channelId: 10}, ctx);
+
+			const calls = issueService.createIssue.mock.calls as Array<[unknown, string]>;
+			expect(calls[0][1]).not.toEqual(calls[1][1]);
+		});
+
 		it('channelId가 없으면 결과 이벤트를 발행하지 않는다', async () => {
 			issueService.createIssue.mockResolvedValue({
 				issueUrl: 'https://github.com/my-org/my-repo/issues/1',

@@ -67,7 +67,7 @@ describe('GithubApiClient', () => {
 	it('재전달된 명령의 마커를 닫힌 이슈까지 조회하고 PR은 건너뛴다', async () => {
 		const marker = '<!-- cowork-issue:example -->';
 		const pullRequest = {number: 7, body: marker, [githubField.pullRequest]: {}};
-		const issue = {number: 17, body: `description\n\n${marker}`, [githubField.htmlUrl]: 'https://github.com/my-org/my-repo/issues/17'};
+		const issue = {number: 17, body: `description\r\n\r\n${marker}\r\n추가 내용`, [githubField.htmlUrl]: 'https://github.com/my-org/my-repo/issues/17'};
 		httpService.get.mockReturnValueOnce(of({data: Array.from({length: 100}, () => pullRequest)}))
 			.mockReturnValueOnce(of({data: [issue]}));
 

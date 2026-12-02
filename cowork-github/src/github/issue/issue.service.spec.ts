@@ -1,3 +1,4 @@
+import {AxiosError} from 'axios';
 import {Test, type TestingModule} from '@nestjs/testing';
 import {githubField} from '../github-field.js';
 import {AppConfigService} from '../../config/app-config.service.js';
@@ -94,6 +95,36 @@ describe('IssueService', () => {
 		});
 		expect(apiClient.findCreatedIssue).toHaveBeenCalledWith(dto, '<!-- marker -->', expect.any(String));
 		expect(apiClient.createIssue).not.toHaveBeenCalled();
+	});
+
+	it.each(['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED'])('연결 전 오류 %s가 발생하면 예약을 해제하고 재시도한다', async code => {
+		const reservation = {marker: 'marker', reservedAt: Date.now()};
+		history.reserve.mockResolvedValue(reservation);
+		apiClient.createIssue.mockImplementationOnce(async (_dto: CreateIssueDto, prepareBody: () => Promise<string>) => {
+			await prepareBody();
+			throw new AxiosError('connection failed', code);
+		});
+
+		await expect(service.createIssue(dto, 'command')).resolves.toEqual({
+			issueNumber: createdIssue.number, issueUrl: createdIssue.html_url,
+		});
+		expect(history.release).toHaveBeenCalledWith('command', reservation);
+		expect(apiClient.createIssue).toHaveBeenCalledTimes(2);
+	});
+
+	it('POST 응답이 끊기면 예약을 유지하고 기존 이슈를 조회한다', async () => {
+		const reservation = {marker: 'marker', reservedAt: Date.now()};
+		history.reserve.mockResolvedValue(reservation);
+		history.get.mockResolvedValueOnce(undefined).mockResolvedValue(reservation);
+		apiClient.createIssue.mockImplementationOnce(async (_dto: CreateIssueDto, prepareBody: () => Promise<string>) => {
+			await prepareBody();
+			throw new AxiosError('response lost', 'ECONNRESET');
+		});
+		apiClient.findCreatedIssue.mockResolvedValue(createdIssue);
+
+		await expect(service.createIssue(dto, 'command')).resolves.toMatchObject({issueNumber: createdIssue.number});
+		expect(history.release).not.toHaveBeenCalled();
+		expect(apiClient.createIssue).toHaveBeenCalledTimes(1);
 	});
 
 	it('진행 중인 요청의 결과가 없으면 다시 생성하지 않는다', async () => {

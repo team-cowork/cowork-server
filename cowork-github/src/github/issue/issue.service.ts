@@ -1,3 +1,4 @@
+import {isAxiosError} from 'axios';
 import {Injectable as injectable, Logger} from '@nestjs/common';
 import {AppConfigService} from '../../config/app-config.service.js';
 import {GithubApiClient} from '../client/github-api.client.js';
@@ -101,8 +102,10 @@ export class IssueService {
 				reservation ??= await this.history.reserve(command);
 				return [dto.body, reservation.marker].filter(Boolean).join('\n\n');
 			}).catch(async (error: unknown) => {
+			const isConnectionFailed = isAxiosError(error)
+				&& error.code !== undefined && ['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED'].includes(error.code);
 			if (command !== undefined && reservation !== undefined
-				&& (error instanceof GithubClientError || error instanceof GithubRateLimitError)) {
+				&& (isConnectionFailed || error instanceof GithubClientError || error instanceof GithubRateLimitError)) {
 				await this.history.release(command, reservation);
 			}
 

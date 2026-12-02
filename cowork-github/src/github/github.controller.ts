@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {Controller as controller, Logger} from '@nestjs/common';
 import {
 	Ctx as messageContext,
@@ -23,6 +24,12 @@ export class GithubController {
 		private readonly issueService: IssueService,
 		private readonly issueResultProducer: IssueResultProducer,
 	) {}
+
+	private commandKey(dto: CreateIssueDto, context: KafkaContext): string {
+		const {timestamp, offset} = context.getMessage();
+		const fingerprint = createHash('sha256').update(JSON.stringify([timestamp, dto])).digest('hex');
+		return `${context.getTopic()}:${context.getPartition()}:${offset}:${fingerprint}`;
+	}
 
 	private async processMessage(data: unknown, context: KafkaContext): Promise<void> {
 		if (data === null || typeof data !== 'object') {
@@ -51,7 +58,7 @@ export class GithubController {
 
 		try {
 			const command = isPresent(dto.channelId) && isPresent(dto.teamId)
-				? `${context.getTopic()}:${context.getPartition()}:${context.getMessage().offset}`
+				? this.commandKey(dto, context)
 				: undefined;
 			const result = await this.issueService.createIssue(dto, command);
 			if (isPresent(dto.channelId) && isPresent(dto.teamId)) {
