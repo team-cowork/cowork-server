@@ -1,6 +1,11 @@
 package channel
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+
+	"go.mongodb.org/mongo-driver/v2/bson"
+)
 
 func TestParseVoiceChannelSetting(t *testing.T) {
 	const topic = "preference.voice-channel-setting.state.v1"
@@ -76,4 +81,25 @@ func TestPermissionsFor(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestApplyFilterBackfillsMemberAuthorizationVersion(t *testing.T) {
+	backfill := bson.M{"source_version": int64(7), "authorization_version": bson.M{"$exists": false}}
+	hasBackfill := func(filter bson.M) bool {
+		for _, clause := range filter["$or"].(bson.A) {
+			if reflect.DeepEqual(clause, backfill) {
+				return true
+			}
+		}
+		return false
+	}
+	member := State{Key: "member:6:90", Kind: "member", Version: 7, AuthorizationVersion: 5}
+	if !hasBackfill(applyFilter(member)) {
+		t.Fatal("member replay at the same version does not fill a missing authorization version")
+	}
+	for _, kind := range []string{"channel", "access", "voice-setting"} {
+		if hasBackfill(applyFilter(State{Key: kind + ":1", Kind: kind, Version: 7})) {
+			t.Fatalf("%s replay at the same version replaced the stored state", kind)
+		}
+	}
 }

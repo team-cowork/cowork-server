@@ -174,18 +174,27 @@ func permissionsFor(ch State, member, decision *State) map[string]bool {
 	return decision.Permissions
 }
 func (p *Projection) Apply(ctx context.Context, s State) error {
+	_, err := p.col.UpdateOne(ctx, applyFilter(s), bson.M{"$set": s}, options.UpdateOne().SetUpsert(true))
+	if mongo.IsDuplicateKeyError(err) {
+		return nil
+	}
+	return err
+}
+
+// applyFilter selects the stored state that s may replace.
+func applyFilter(s State) bson.M {
 	op := "$lt"
 	if s.Deleted {
 		op = "$lte"
 	}
 	// An equal version is a replay of the same record and is ignored. Preference gives each changed decision a new version.
 	accepted := bson.A{bson.M{"source_version": bson.M{"$exists": false}}, bson.M{"source_version": bson.M{op: s.Version}}}
-	filter := bson.M{"_id": s.Key, "$or": accepted}
-	_, err := p.col.UpdateOne(ctx, filter, bson.M{"$set": s}, options.UpdateOne().SetUpsert(true))
-	if mongo.IsDuplicateKeyError(err) {
-		return nil
+	if s.Kind == "member" {
+		// Releases before v20261202.0 stored members without authorization versions, and a snapshot replays them at the
+		// same version. Without this backfill, permissionsFor denies those members until their membership changes.
+		accepted = append(accepted, bson.M{"source_version": s.Version, "authorization_version": bson.M{"$exists": false}})
 	}
-	return err
+	return bson.M{"_id": s.Key, "$or": accepted}
 }
 
 type EventHandler struct{ store StateStore }
