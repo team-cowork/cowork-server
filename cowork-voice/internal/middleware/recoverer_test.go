@@ -35,7 +35,8 @@ func TestRecovererLogsPanicAsJSONAndReturns500(t *testing.T) {
 	if err := json.Unmarshal(logs.Bytes(), &entry); err != nil {
 		t.Fatalf("log is not one JSON object: %v: %q", err, logs.String())
 	}
-	if entry["level"] != "ERROR" || entry["panic"] != "boom" || entry["path"] != "/voice/rooms" || entry["stack"] == "" {
+	stack, _ := entry["stack_trace"].(string)
+	if entry["level"] != "ERROR" || entry["panic"] != "boom" || entry["path"] != "/voice/rooms" || entry["exception_type"] != "GoPanic" || stack == "" {
 		t.Fatalf("unexpected log entry: %v", entry)
 	}
 }

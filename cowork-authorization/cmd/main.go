@@ -182,7 +182,7 @@ func main() {
 	}))
 	// gin.Recovery's request dump masks only Authorization, so it would log X-Cowork-Agent-Token in plain text.
 	router.Use(gin.CustomRecoveryWithWriter(io.Discard, func(c *gin.Context, rec any) {
-		slog.Error("Panic recovered", "panic", rec, "stack", string(debug.Stack()))
+		slog.Error("Panic recovered", "panic", rec, "exception_type", "GoPanic", "stack_trace", string(debug.Stack()))
 		c.AbortWithStatus(http.StatusInternalServerError)
 	}))
 	router.Use(monitoring.HTTPMetricsMiddleware())

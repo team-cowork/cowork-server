@@ -24,7 +24,8 @@ func Recoverer(next http.Handler) http.Handler {
 				"path", r.URL.Path,
 				"request_id", chimiddleware.GetReqID(r.Context()),
 				"panic", rec,
-				"stack", string(debug.Stack()),
+				"exception_type", "GoPanic",
+				"stack_trace", string(debug.Stack()),
 			)
 			if r.Header.Get("Connection") != "Upgrade" {
 				w.WriteHeader(http.StatusInternalServerError)
