@@ -396,14 +396,14 @@ func (c *ProjectionConsumer) Start(ctx context.Context) {
 
 		c.readiness.Set(false)
 		generation.Start(func(generationCtx context.Context) {
-			c.consumeGeneration(generationCtx, generation.Assignments)
+			c.consumeGeneration(generationCtx, generation)
 		})
 	}
 }
 
 func (c *ProjectionConsumer) consumeGeneration(
 	ctx context.Context,
-	assignments map[string][]segkafka.PartitionAssignment,
+	generation *segkafka.Generation,
 ) {
 	consumerCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -414,7 +414,8 @@ func (c *ProjectionConsumer) consumeGeneration(
 	}
 
 	var readers sync.WaitGroup
-	for topic, topicAssignments := range assignments {
+	var pending sync.Map
+	for topic, topicAssignments := range generation.Assignments {
 		for _, assignment := range topicAssignments {
 			partition := projection.TopicPartition{Topic: topic, Partition: assignment.ID}
 			offsetRange, exists := ranges[partition]
@@ -426,11 +427,17 @@ func (c *ProjectionConsumer) consumeGeneration(
 			go func() {
 				defer readers.Done()
 				defer cancel()
-				c.consumePartition(consumerCtx, partition, offsetRange)
+				c.consumePartition(consumerCtx, &pending, partition, offsetRange)
 			}()
 		}
 	}
 
+	readers.Add(1)
+	go func() {
+		defer readers.Done()
+		defer cancel()
+		commitProjectionOffsets(consumerCtx, generation, &pending)
+	}()
 	c.monitorBarrier(consumerCtx, ranges)
 	cancel()
 	readers.Wait()
@@ -467,8 +474,48 @@ func (c *ProjectionConsumer) initializeCheckpoints(
 	return true
 }
 
+// Readers publish only durable offsets. Each tick sends one request for the current generation.
+func commitProjectionOffsets(ctx context.Context, generation *segkafka.Generation, pending *sync.Map) {
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		offsets := make(map[string]map[int]int64)
+		pending.Range(func(key, value any) bool {
+			partition := key.(projection.TopicPartition)
+			if offsets[partition.Topic] == nil {
+				offsets[partition.Topic] = make(map[int]int64)
+			}
+			offsets[partition.Topic][partition.Partition] = value.(int64)
+			return true
+		})
+		if len(offsets) == 0 {
+			continue
+		}
+		if err := generation.CommitOffsets(offsets); err != nil {
+			if ctx.Err() != nil || errors.Is(err, segkafka.ErrGenerationEnded) ||
+				errors.Is(err, segkafka.IllegalGeneration) || errors.Is(err, segkafka.UnknownMemberId) ||
+				errors.Is(err, segkafka.RebalanceInProgress) {
+				return
+			}
+			slog.Error("projection offset commit failed; retrying", "group", generation.GroupID, "err", err)
+			continue
+		}
+		for topic, partitions := range offsets {
+			for partition, offset := range partitions {
+				pending.CompareAndDelete(projection.TopicPartition{Topic: topic, Partition: partition}, offset)
+			}
+		}
+	}
+}
+
 func (c *ProjectionConsumer) consumePartition(
 	ctx context.Context,
+	pending *sync.Map,
 	partition projection.TopicPartition,
 	offsetRange projectionOffsetRange,
 ) {
@@ -496,7 +543,8 @@ func (c *ProjectionConsumer) consumePartition(
 		return
 	}
 
-	for {
+	pending.Store(partition, nextOffset)
+	for ctx.Err() == nil {
 		message, err := reader.ReadMessage(ctx)
 		if err != nil {
 			if ctx.Err() != nil || errors.Is(err, segkafka.ErrGenerationEnded) {
@@ -516,6 +564,7 @@ func (c *ProjectionConsumer) consumePartition(
 		if !c.processWithRetry(ctx, message, offsetRange.TopicID) {
 			return
 		}
+		pending.Store(partition, message.Offset+1)
 	}
 }
 

@@ -149,12 +149,14 @@ public sealed class Consumers(AppConfig config, ProjectionReadiness readiness, K
         var owner = Guid.NewGuid().ToString();
         var leases = new Dictionary<int, ProjectionCheckpoint.Lease>();
         var assignmentEpoch = 0;
+        var assignmentOffsets = new Dictionary<TopicPartition, TopicPartitionOffset>();
 
         void Release(IEnumerable<int> partitions)
         {
             assignmentEpoch++;
             foreach (var partition in partitions.ToList())
             {
+                assignmentOffsets.Remove(new TopicPartition(topic, partition));
                 if (!leases.Remove(partition, out var lease)) continue;
                 try
                 {
@@ -172,7 +174,8 @@ public sealed class Consumers(AppConfig config, ProjectionReadiness readiness, K
                 BootstrapServers = config.KafkaBootstrapServers,
                 GroupId = groupId,
                 AutoOffsetReset = AutoOffsetReset.Earliest,
-                EnableAutoCommit = false,
+                EnableAutoCommit = true,
+                EnableAutoOffsetStore = false,
             })
             .SetPartitionsAssignedHandler((c, partitions) =>
             {
@@ -184,6 +187,7 @@ public sealed class Consumers(AppConfig config, ProjectionReadiness readiness, K
                     leases[tp.Partition.Value] = ProjectionCheckpoint.AssignmentLeaseAsync(groupId, topic, tp.Partition.Value, owner).GetAwaiter().GetResult();
                     readiness.AssignmentReplayFinished(groupId, topic, tp.Partition.Value);
                 }
+                foreach (var offset in offsets) assignmentOffsets[offset.TopicPartition] = offset;
                 return offsets;
             })
             .SetPartitionsRevokedHandler((_, partitions) => Release(partitions.Select(p => p.Partition.Value)))
@@ -203,6 +207,9 @@ public sealed class Consumers(AppConfig config, ProjectionReadiness readiness, K
                 }
 
                 var first = consumer.Consume(TimeSpan.FromSeconds(1));
+                // The native assignment takes effect when Consume returns from the rebalance callback.
+                foreach (var offset in assignmentOffsets.Values) consumer.StoreOffset(offset);
+                assignmentOffsets.Clear();
                 if (first is null) continue;
                 var epoch = assignmentEpoch;
                 var batch = new List<KafkaRecord> { Record(first) };
@@ -226,6 +233,11 @@ public sealed class Consumers(AppConfig config, ProjectionReadiness readiness, K
                         }
                         return 0;
                     }).GetAwaiter().GetResult();
+                    foreach (var record in batch)
+                    {
+                        var partition = new TopicPartition(record.Topic, record.Partition);
+                        consumer.StoreOffset(new TopicPartitionOffset(partition, record.Offset + 1));
+                    }
                 }
                 catch (Exception exception)
                 {

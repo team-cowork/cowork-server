@@ -2,7 +2,7 @@ package com.cowork.applet.global.projection
 
 import java.time.Duration
 import java.util.{Collection as JavaCollection, List as JavaList, Properties}
-import org.apache.kafka.clients.consumer.{ConsumerRebalanceListener, ConsumerRecord, ConsumerRecords, KafkaConsumer}
+import org.apache.kafka.clients.consumer.{ConsumerRebalanceListener, ConsumerRecord, ConsumerRecords, KafkaConsumer, OffsetAndMetadata}
 import org.apache.kafka.common.TopicPartition
 import org.apache.kafka.common.errors.WakeupException
 import org.apache.kafka.common.serialization.StringDeserializer
@@ -13,8 +13,7 @@ import scala.collection.mutable
 import scala.jdk.CollectionConverters.*
 import scala.util.control.NonFatal
 
-// Applies one topic to its projection on a dedicated thread. Broker group offsets are never committed or used:
-// the stored checkpoint is the only recovery authority. A storage failure seeks back so the record is retried.
+// Restore from the durable checkpoint and publish applied positions to the broker after storage succeeds.
 final class KafkaProjectionStream(
     clientProperties: Properties,
     projectionStore: ProjectionStore,
@@ -46,21 +45,35 @@ final class KafkaProjectionStream(
     thread.join(10_000)
 
   private def run(): Unit =
+    val pending = mutable.Map.empty[TopicPartition, OffsetAndMetadata]
     try
       consumer.subscribe(
         JavaList.of(handler.topic),
         new ConsumerRebalanceListener:
           override def onPartitionsAssigned(partitions: JavaCollection[TopicPartition]): Unit =
+            pending --= partitions.asScala
             readiness.onAssigned(consumer, partitions.asScala)
-          override def onPartitionsRevoked(partitions: JavaCollection[TopicPartition]): Unit = readiness.onRevoked()
+          override def onPartitionsRevoked(partitions: JavaCollection[TopicPartition]): Unit =
+            pending --= partitions.asScala
+            readiness.onRevoked()
       )
       while running do
-        KafkaProjectionStream.applyBatch(consumer.poll(Duration.ofSeconds(1)))(process).foreach {
+        KafkaProjectionStream.applyBatch(consumer.poll(Duration.ofSeconds(1))) { record =>
+          process(record)
+          pending.update(TopicPartition(record.topic(), record.partition()), OffsetAndMetadata(record.offset() + 1))
+        }.foreach {
           case BatchFailure(record, error, rewind) =>
             logger.warn(s"Failed to apply ${handler.topic} offset ${record.offset()}. Retrying it.", error)
             rewind.foreach((partition, offset) => consumer.seek(partition, offset))
             Thread.sleep(1000)
         }
+        if pending.nonEmpty then
+          try
+            consumer.commitSync(pending.asJava, Duration.ofSeconds(10))
+            pending.clear()
+          catch
+            case error: WakeupException => throw error
+            case NonFatal(error) => logger.warn(s"Failed to commit applied offsets for ${handler.topic}. Retrying after poll.", error)
     catch
       case _: WakeupException if !running => ()
       case NonFatal(error)                => logger.error(s"Stopped the ${handler.topic} projection stream.", error)

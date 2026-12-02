@@ -1,6 +1,8 @@
 package com.cowork.roadmap.global.team.projection.readiness;
 
+import java.time.Duration;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -8,6 +10,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 import org.apache.kafka.clients.consumer.Consumer;
+import org.apache.kafka.clients.consumer.OffsetAndMetadata;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.errors.InterruptException;
 import org.apache.kafka.common.errors.WakeupException;
@@ -19,6 +22,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import com.cowork.roadmap.global.team.projection.model.ProjectionBarrier;
 import com.cowork.roadmap.global.team.projection.model.ProjectionCheckpoint;
 import com.cowork.roadmap.global.team.projection.model.ProjectionPartitionRange;
+import com.cowork.roadmap.global.team.projection.model.ProjectionSeekDecision;
 import com.cowork.roadmap.global.team.projection.model.ProjectionTopicState;
 import com.cowork.roadmap.global.team.projection.policy.ProjectionCatchUpPolicy;
 import com.cowork.roadmap.global.team.projection.topic.ProjectionTopicGenerationRegistry;
@@ -139,11 +143,23 @@ public class ProjectionReadiness implements ConsumerAwareRebalanceListener, Heal
                 .filter(partition -> topic.equals(partition.topic()))
                 .map(TopicPartition::partition)
                 .collect(Collectors.toSet());
-        Map<Integer, Long> seekOffsets = projectionCheckpointRepository
+        Map<Integer, ProjectionSeekDecision> decisions = projectionCheckpointRepository
                 .initializeAssignment(consumerGroup, topic, topicId, ranges, assignedPartitions);
-        partitions.stream()
-                .filter(partition -> topic.equals(partition.topic()))
-                .forEach(partition -> consumer.seek(partition, requireSeekOffset(seekOffsets, partition.partition())));
+        Map<TopicPartition, OffsetAndMetadata> offsets = new HashMap<>();
+        for (int partition : assignedPartitions) {
+            TopicPartition tp = new TopicPartition(topic, partition);
+            ProjectionSeekDecision decision = decisions.get(partition);
+            if (decision == null) {
+                throw new IllegalStateException("Kafka projection seek offset is missing: " + tp);
+            }
+            consumer.seek(tp, decision.seekOffset());
+            if (decision.invalidCheckpointOffset() == null) {
+                offsets.put(tp, new OffsetAndMetadata(decision.seekOffset()));
+            }
+        }
+        if (!offsets.isEmpty()) {
+            consumer.commitSync(offsets, Duration.ofSeconds(10));
+        }
         projectionTopicGenerationRegistry.markAssigned(topicId);
         initialized = true;
         refresh();
@@ -229,11 +245,4 @@ public class ProjectionReadiness implements ConsumerAwareRebalanceListener, Heal
         return isReady() ? Health.up().build() : Health.outOfService().withDetail("initialized", initialized).build();
     }
 
-    private long requireSeekOffset(Map<Integer, Long> seekOffsets, int partition) {
-        Long offset = seekOffsets.get(partition);
-        if (offset == null) {
-            throw new IllegalStateException("Kafka projection seek offset is missing: " + topic + "-" + partition);
-        }
-        return offset;
-    }
 }

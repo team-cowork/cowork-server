@@ -37,7 +37,7 @@ class ProjectionStore @Inject() (surrealClient: SurrealClient)(using ExecutionCo
       topicId: String,
       ranges: Seq[PartitionRange],
       assigned: Set[Int]
-  ): Future[Map[Int, Long]] =
+  ): Future[Map[Int, SeekDecision]] =
     for
       existingCheckpoints <- checkpoints(group, topic)
       existingBarriers <- barriers(group, topic)
@@ -45,7 +45,7 @@ class ProjectionStore @Inject() (surrealClient: SurrealClient)(using ExecutionCo
         val decision = ProjectionPolicy.seekDecision(existingCheckpoints.get(range.partition), range, topicId)
         (
           range.partition,
-          decision.seekOffset,
+          decision,
           ProjectionPolicy.ensure(existingCheckpoints.get(range.partition), decision),
           ProjectionPolicy.barrier(existingBarriers.get(range.partition), topicId, range.endOffset)
         )

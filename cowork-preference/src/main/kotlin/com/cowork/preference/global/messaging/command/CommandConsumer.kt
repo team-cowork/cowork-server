@@ -6,15 +6,19 @@ import com.cowork.preference.global.messaging.command.model.CommandDecision
 import com.cowork.preference.global.messaging.command.model.CommandQuarantineRecord
 import io.vertx.core.Future
 import io.vertx.core.Vertx
+import io.vertx.kafka.client.common.TopicPartition
 import io.vertx.kafka.client.consumer.KafkaConsumer
 import io.vertx.kafka.client.consumer.KafkaConsumerRecord
 import io.vertx.kafka.client.consumer.KafkaConsumerRecords
+import io.vertx.kafka.client.consumer.OffsetAndMetadata
 import io.vertx.kotlin.coroutines.coAwait
 import io.vertx.kotlin.coroutines.dispatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import org.apache.kafka.clients.consumer.CommitFailedException
+import org.apache.kafka.common.errors.RebalanceInProgressException
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
@@ -33,6 +37,7 @@ abstract class CommandConsumer<C, E>(
     private val recordLabel: String,
     private val scope: CoroutineScope,
 ) {
+    private var assignmentEpoch = 0L
     private var closed = false
     private val consumer = KafkaConsumer.create<String, String>(
         vertx,
@@ -56,13 +61,27 @@ abstract class CommandConsumer<C, E>(
     protected abstract suspend fun quarantine(record: CommandQuarantineRecord)
 
     fun start() {
-        consumer.exceptionHandler { logger().error("Failed $label consumer", it) }
+        val log = logger()
+        consumer.exceptionHandler { log.error("Failed $label consumer", it) }
+        consumer.partitionsRevokedHandler { assignmentEpoch++ }
+        consumer.partitionsAssignedHandler { assignmentEpoch++ }
         consumer.batchHandler { records ->
+            val epoch = assignmentEpoch
             consumer.pause()
             scope.launch(vertx.dispatcher()) {
                 try {
-                    process(records)
-                    consumer.commit().coAwait()
+                    val offsets = process(records, epoch)
+                    if (offsets.isNotEmpty()) {
+                        retry("commit applied command offsets", epoch = epoch) {
+                            try {
+                                consumer.commit(offsets).coAwait()
+                            } catch (error: CommitFailedException) {
+                                log.warn("Resume polling {} after assignment loss", topic, error)
+                            } catch (error: RebalanceInProgressException) {
+                                log.warn("Resume polling {} to complete the rebalance", topic, error)
+                            }
+                        }
+                    }
                 } finally {
                     if (!closed) consumer.resume()
                 }
@@ -70,7 +89,7 @@ abstract class CommandConsumer<C, E>(
         }
         scope.launch(vertx.dispatcher()) {
             retry("subscribe") { consumer.subscribe(topic).coAwait() }
-            this@CommandConsumer.logger().info("Subscribed $label consumer topic={} group={}", topic, groupId)
+            log.info("Subscribed $label consumer topic={} group={}", topic, groupId)
         }
     }
 
@@ -79,25 +98,32 @@ abstract class CommandConsumer<C, E>(
         return consumer.close()
     }
 
-    private suspend fun process(records: KafkaConsumerRecords<String, String>) {
+    private suspend fun process(
+        records: KafkaConsumerRecords<String, String>,
+        epoch: Long,
+    ): Map<TopicPartition, OffsetAndMetadata> {
+        val offsets = mutableMapOf<TopicPartition, OffsetAndMetadata>()
         for (index in 0 until records.size()) {
+            if (epoch != assignmentEpoch) break
             val record = records.recordAt(index)
             when (val decision = parse(record.key(), record.value())) {
-                is CommandDecision.Apply -> retry("apply", record) { applyCommand(decision.command) }
+                is CommandDecision.Apply -> retry("apply", record, epoch) { applyCommand(decision.command) }
 
                 is CommandDecision.Reject -> {
-                    retry("rejection", record) {
+                    retry("rejection", record, epoch) {
                         rejectInvalid(decision.envelope, quarantineRecord(record, decision.reason), decision.reason)
                     }
                     logInvalid("Rejected", record, decision.reason)
                 }
 
                 is CommandDecision.Quarantine -> {
-                    retry("quarantine", record) { quarantine(quarantineRecord(record, decision.reason)) }
+                    retry("quarantine", record, epoch) { quarantine(quarantineRecord(record, decision.reason)) }
                     logInvalid("Quarantined", record, decision.reason)
                 }
             }
+            offsets[TopicPartition(record.topic(), record.partition())] = OffsetAndMetadata(record.offset() + 1, "")
         }
+        return offsets
     }
 
     private fun logInvalid(action: String, record: KafkaConsumerRecord<String, String>, reason: String) {
@@ -125,9 +151,10 @@ abstract class CommandConsumer<C, E>(
     private suspend fun <T> retry(
         operation: String,
         record: KafkaConsumerRecord<String, String>? = null,
+        epoch: Long? = null,
         block: suspend () -> T,
     ): T {
-        while (!closed) {
+        while (!closed && (epoch == null || epoch == assignmentEpoch)) {
             try {
                 return block()
             } catch (error: CancellationException) {
@@ -147,7 +174,7 @@ abstract class CommandConsumer<C, E>(
                 delay(RETRY_DELAY)
             }
         }
-        throw CancellationException("Stopped $label consumer")
+        throw CancellationException("Stopped $label operation for this assignment")
     }
 
     private companion object {

@@ -1,9 +1,10 @@
 package com.cowork.applet.global.projection
 
 import com.cowork.applet.global.kafka.KafkaTopicInspector
+import java.time.Duration
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
-import org.apache.kafka.clients.consumer.Consumer
+import org.apache.kafka.clients.consumer.{Consumer, OffsetAndMetadata}
 import org.apache.kafka.common.TopicPartition
 import org.apache.kafka.common.errors.{InterruptException, WakeupException}
 import play.api.Logger
@@ -75,10 +76,13 @@ final class ProjectionReadiness(
     val ends = consumer.endOffsets(all.asJava).asScala
     val ranges = all.map(p => PartitionRange(p.partition(), beginnings(p).longValue, ends(p).longValue))
     val assigned = partitions.filter(_.topic() == topic).map(_.partition()).toSet
-    val seeks = Await.result(projectionStore.initializeAssignment(group, topic, currentTopicId, ranges, assigned), 30.seconds)
-    partitions.filter(_.topic() == topic).foreach { partition =>
-      consumer.seek(partition, seeks.getOrElse(partition.partition(), throw IllegalStateException("Missing a projection seek offset.")))
-    }
+    val decisions = Await.result(projectionStore.initializeAssignment(group, topic, currentTopicId, ranges, assigned), 30.seconds)
+    val offsets = partitions.filter(_.topic() == topic).flatMap { partition =>
+      val decision = decisions.getOrElse(partition.partition(), throw IllegalStateException("Missing a projection seek offset."))
+      consumer.seek(partition, decision.seekOffset)
+      Option.when(decision.invalidCheckpointOffset.isEmpty)(partition -> OffsetAndMetadata(decision.seekOffset))
+    }.toMap
+    if offsets.nonEmpty then consumer.commitSync(offsets.asJava, Duration.ofSeconds(10))
     assignedTopicId.set(Some(currentTopicId))
     initialized = true
     refresh()

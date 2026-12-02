@@ -43,7 +43,7 @@ class ProjectionCheckpointRepository(private val pool: Pool) {
         assignedPartitions: Set<Int>,
     ): ProjectionAssignmentResult = withTransaction(serializeOutboxWrites = false) { connection ->
         val existing = load(connection, consumerGroup, topic)
-        val seekOffsets = mutableMapOf<Int, Long>()
+        val assigned = mutableMapOf<Int, ProjectionCheckpointResolution>()
         var invalidCheckpoint = false
         ranges.sortedBy { it.partition }.forEach { range ->
             val resolution = ProjectionCheckpointPolicy.resolve(
@@ -57,9 +57,9 @@ class ProjectionCheckpointRepository(private val pool: Pool) {
             if (resolution.invalidCheckpointOffset != null || existing[range.partition]?.invalidRecordOffset != null) {
                 invalidCheckpoint = true
             }
-            if (range.partition in assignedPartitions) seekOffsets[range.partition] = resolution.seekOffset
+            if (range.partition in assignedPartitions) assigned[range.partition] = resolution
         }
-        ProjectionAssignmentResult(seekOffsets, invalidCheckpoint)
+        ProjectionAssignmentResult(assigned, invalidCheckpoint)
     }
 
     suspend fun completeSnapshot(checkpoint: ProjectionCheckpoint, markerOffset: Long) {
