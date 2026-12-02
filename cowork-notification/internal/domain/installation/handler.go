@@ -3,7 +3,6 @@ package installation
 import (
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -34,17 +33,12 @@ func (h *Handler) RegisterInstallation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxRegisterInstallationBytes)
-	body, err := io.ReadAll(r.Body)
-	if err != nil {
+	var req registerInstallationRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 			http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
 			return
 		}
-		http.Error(w, "invalid request body", http.StatusBadRequest)
-		return
-	}
-	var req registerInstallationRequest
-	if err := json.Unmarshal(body, &req); err != nil {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
 		return
 	}
