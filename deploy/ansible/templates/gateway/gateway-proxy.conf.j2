@@ -25,6 +25,7 @@ server {
 
     location = /internal/deployment-state { return 404; }
 
+{% if mcp_ingress_enabled %}
     location ~ ^/(mcp|\.well-known/oauth-protected-resource/mcp)$ {
         proxy_pass http://{{ private_ip }}:21002;
         proxy_http_version 1.1;
@@ -37,6 +38,7 @@ server {
         client_max_body_size 1m;
         proxy_buffering off;
     }
+{% endif %}
 
     location / {
         proxy_pass $cowork_gateway_target;

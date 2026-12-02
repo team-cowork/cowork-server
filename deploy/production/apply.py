@@ -71,7 +71,9 @@ def main():
             gateway.snapshot(previous_gateway)
         prior_states = services.deployment_states()
         services.normalize_stale_states(prior_states, manifest, gateway_has_probe=bool(previous_gateway))
-        platform.ansible('site.yml')
+        ingress_vars = directory / 'ingress.json'
+        ingress_vars.write_text(json.dumps({'mcp_ingress_enabled': 'mcp' in manifest}))
+        platform.ansible('site.yml', ingress_vars)
         if previous_gateway:
             try:
                 gateway.verify(previous_port, directory)
