@@ -3,8 +3,6 @@
 // resending to installations that already reached a terminal outcome.
 package delivery
 
-import "time"
-
 type Status string
 
 const (
@@ -43,7 +41,7 @@ type Target struct {
 	ClaimToken     string
 }
 
-// Record is one durable (EventID, InstallationID) delivery row.
+// Record contains the fields the retry worker needs from a claimed delivery row.
 type Record struct {
 	ID             int64
 	EventID        string
@@ -52,13 +50,7 @@ type Record struct {
 	Title          string
 	Body           string
 	Data           map[string]string
-	Status         Status
-	AttemptCount   int
-	NextAttemptAt  *time.Time
-	LastErrorClass *ErrorClass
-	// ClaimToken is set while Status is IN_PROGRESS; the worker must echo it back to
+	// ClaimToken identifies the active claim. The worker must echo it back to
 	// Finalize* (see Target.ClaimToken).
 	ClaimToken string
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
 }
