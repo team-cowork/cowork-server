@@ -41,31 +41,68 @@ discovery.relabel "containers" {
   }
 }
 
+// Keep concurrent crash dumps separate until multiline processing finishes.
+discovery.relabel "go_crash_stream" {
+  targets = []
+  rule {
+    source_labels = ["task", "service", "__meta_docker_container_log_stream", "__meta_docker_container_id"]
+    regex = "app;(authorization|notification|voice);stderr;(.+)"
+    target_label = "go_crash_stream"
+    replacement = "$2"
+  }
+}
+
 loki.source.docker "containers" {
   host = "unix:///var/run/docker.sock"
   targets = discovery.relabel.containers.output
+  relabel_rules = discovery.relabel.go_crash_stream.rules
   labels = { env = "prod", host = sys.env("LOG_HOST") }
   forward_to = [loki.process.containers.receiver]
 }
 
 loki.process "containers" {
-  // A panic outside HTTP recovery terminates the Go process. Its stack frames follow this header on stderr.
-  stage.match {
-    selector = `{task="app", service=~"authorization|notification|voice"} |~ "^(panic:|fatal error:) "`
-    stage.template {
-      source = "panic_header"
-      template = `{{ dict "level" "ERROR" "service" (printf "cowork-%s" .service) "module" "runtime" "message" .Entry "exception_type" "GoPanic" | toJson }}`
-    }
-    stage.output {
-      source = "panic_header"
-    }
-  }
   stage.json {
     expressions = {
       json_level = "level",
       ecs_level = "\"log.level\"",
       app_timestamp = "\"@timestamp\"",
     }
+  }
+  stage.timestamp {
+    source = "app_timestamp"
+    format = "RFC3339Nano"
+    action_on_failure = "skip"
+  }
+  // Keep Docker's event time for crash dumps, including entries read after an Alloy restart.
+  stage.match {
+    selector = `{go_crash_stream=~".+"} !~ "^[{]"`
+    stage.regex {
+      expression = `^(?P<panic_header>(?:panic:|fatal error:) .*)`
+    }
+    stage.multiline {
+      firstline = "^(panic:|fatal error:) "
+    }
+    // Multiline preserves the header's extracted fields on blocks beyond its 128-line limit.
+    // Keep those frames visible at ERROR and count only the block that starts the panic.
+    stage.template {
+      source = "panic_event"
+      template = `{{- if .panic_header -}}
+        {{- $fields := dict "message" .Entry -}}
+        {{- if hasPrefix .panic_header .Entry -}}
+          {{- $fields = dict "message" .panic_header "exception_type" "GoPanic" "stack_trace" .Entry -}}
+        {{- end -}}
+        {{- merge $fields (dict "@timestamp" (now | date "2006-01-02T15:04:05.999999999Z07:00") "level" "ERROR" "service" (printf "cowork-%s" .service) "module" "runtime") | toJson -}}
+      {{- else -}}{{ .Entry }}{{- end -}}`
+    }
+    stage.output {
+      source = "panic_event"
+    }
+    stage.json {
+      expressions = { json_level = "level", app_timestamp = "\"@timestamp\"" }
+    }
+  }
+  stage.label_drop {
+    values = ["go_crash_stream"]
   }
   stage.regex {
     expression = "(?i)\\[(?P<plain_level>trace|debug|info|warn|warning|error|fatal)\\]"
@@ -90,11 +127,6 @@ loki.process "containers" {
     stage.labels {
       values = { parse_error = "" }
     }
-  }
-  stage.timestamp {
-    source = "app_timestamp"
-    format = "RFC3339Nano"
-    action_on_failure = "skip"
   }
   forward_to = [loki.write.central.receiver]
 }
