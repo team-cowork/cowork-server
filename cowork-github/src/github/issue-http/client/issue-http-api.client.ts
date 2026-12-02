@@ -31,6 +31,8 @@ export type GithubComment = {
 	updated_at: string;
 };
 
+export const COMMENT_PAGE_SIZE = 100;
+
 @injectable()
 export class IssueHttpApiClient {
 	constructor(
@@ -70,14 +72,14 @@ export class IssueHttpApiClient {
 		owner: string,
 		repo: string,
 		issueNumber: number,
-		since?: string,
+		{page = 1, since}: {page?: number; since?: string} = {},
 	): Promise<GithubComment[]> {
 		const {data} = await requestGithub(async () => {
 			const token = await this.authService.getInstallationToken(owner);
 			return firstValueFrom(
 				this.httpService.get<GithubComment[]>(
 					`${GITHUB_API}/repos/${owner}/${repo}/issues/${issueNumber}/comments`,
-					{params: {[githubField.perPage]: 100, ...(since !== undefined && {since})}, headers: githubAuthHeaders(token)},
+					{params: {[githubField.perPage]: COMMENT_PAGE_SIZE, page, since}, headers: githubAuthHeaders(token)},
 				),
 			);
 		});

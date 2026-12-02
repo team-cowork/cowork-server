@@ -11,7 +11,7 @@ const producer = () => ({send: jest.fn(), sendSyncCompleted: jest.fn()});
 describe('GithubBackfillService', () => {
 	let producers: Record<'repo' | 'issue' | 'pullRequest' | 'label' | 'issueComment', ReturnType<typeof producer>>;
 	let labelHttpService: {listLabels: jest.Mock};
-	let issueHttpService: {listIssues: jest.Mock; listComments: jest.Mock};
+	let issueHttpService: {listIssues: jest.Mock; commentPages: jest.Mock};
 	let timeline: {sync: jest.Mock};
 	let redis: {get: jest.Mock; set: jest.Mock; eval: jest.Mock};
 	let pullRequestService: {listPullRequests: jest.Mock; getPullRequestDetail: jest.Mock; listPullRequestFiles: jest.Mock};
@@ -26,7 +26,7 @@ describe('GithubBackfillService', () => {
 		redis = {get: jest.fn().mockResolvedValue(null), set: jest.fn().mockResolvedValue('OK'), eval: jest.fn()};
 		issueHttpService = {
 			listIssues: jest.fn().mockResolvedValue([{number: 1, updatedAt: '2026-01-01T00:00:00Z'}]),
-			listComments: jest.fn().mockResolvedValue([{id: 10, updatedAt: '2026-01-01T00:00:00Z'}]),
+			commentPages: jest.fn().mockReturnValue([[{id: 10, updatedAt: '2026-01-01T00:00:00Z'}]]),
 		};
 		pullRequestService = {
 			listPullRequests: jest.fn().mockResolvedValue([{
@@ -47,6 +47,9 @@ describe('GithubBackfillService', () => {
 	});
 
 	it('repo 동기화는 토픽마다 데이터를 모두 보낸 뒤 완료 마커를 보낸다', async () => {
+		const firstPage = Array.from({length: 100}, (_, index) => ({id: index + 1}));
+		issueHttpService.commentPages.mockReturnValue([firstPage, [{id: 101}]]);
+
 		await service.enqueue({type: 'REPOSITORY', owner: 'my-org', repo: 'my-repo'});
 
 		for (const name of ['label', 'issue', 'pullRequest', 'issueComment'] as const) {
@@ -58,7 +61,22 @@ describe('GithubBackfillService', () => {
 			}));
 		}
 
+		expect(producers.issueComment.send).toHaveBeenCalledTimes(202);
+		expect(producers.issueComment.send).toHaveBeenCalledWith(expect.objectContaining({parentType: 'ISSUE', parentNumber: 1, commentId: 101}));
+		expect(producers.issueComment.send).toHaveBeenCalledWith(expect.objectContaining({parentType: 'PULL_REQUEST', parentNumber: 2, commentId: 101}));
 		expect(redis.eval).toHaveBeenCalled();
+	});
+
+	it('두 번째 댓글 페이지 조회가 실패하면 동기화 완료 마커를 보내지 않는다', async () => {
+		issueHttpService.commentPages.mockImplementationOnce(function * () {
+			yield [{id: 10, updatedAt: '2026-01-01T00:00:00Z'}];
+			throw new Error('Failed to fetch comments');
+		});
+
+		await service.enqueue({type: 'REPOSITORY', owner: 'my-org', repo: 'my-repo'});
+
+		expect(producers.issueComment.send).toHaveBeenCalledTimes(1);
+		expect(producers.issueComment.sendSyncCompleted).not.toHaveBeenCalled();
 	});
 
 	it('all 최신 100건에 없는 오래된 열린 이슈도 중복 없이 보낸다', async () => {
