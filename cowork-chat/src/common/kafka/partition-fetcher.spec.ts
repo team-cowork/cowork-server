@@ -63,18 +63,18 @@ class FakeConsumer {
 		return new Map([[topic, offsets]]);
 	}
 
-	async listCommittedOffsets({topics}: {topics: Array<{partitions: number[]}>}) {
-		const offsets: bigint[] = [];
-		for (const partition of topics[0].partitions) {
-			offsets[partition] = this.committed.get(partition) ?? -1n;
+	async readAssignedOffsets(_topicId: string, partitions: number[]) {
+		const offsets = new Map<number, bigint>();
+		for (const partition of partitions) {
+			offsets.set(partition, this.committed.get(partition) ?? -1n);
 		}
 
 		await this.lookupGates.shift();
-		return new Map([[topic, offsets]]);
+		return offsets;
 	}
 
-	async commitAssignedOffsets(_topic: string, offsets: Array<{committedOffset: bigint}>): Promise<void> {
-		this.commits.push(...offsets.map(({committedOffset}) => committedOffset));
+	async commitAssignedOffsets(_topicId: string, offsets: Array<{offset: bigint}>): Promise<void> {
+		this.commits.push(...offsets.map(({offset}) => offset));
 	}
 
 	async fetch({node, topics}: {node: number; topics: Array<{topicId: string; partitions: Array<{partition: number; fetchOffset: bigint}>}>}) {

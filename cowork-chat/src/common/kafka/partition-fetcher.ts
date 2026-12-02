@@ -1,5 +1,4 @@
 import {setTimeout as delay} from 'node:timers/promises';
-import {promisify} from 'node:util';
 import {type Logger} from '@nestjs/common';
 import {type ConfigService} from '@nestjs/config';
 import {
@@ -8,17 +7,18 @@ import {
 	findErrorBy,
 	IS_CONTROL,
 	type KafkaRecord,
-	kGetApi,
 	ListOffsetTimestamps,
+	ProtocolError,
 	protocolErrors,
 	type RecordsBatch,
 	ResponseError,
 } from '@platformatic/kafka';
-import type {offsetCommitV9} from '@platformatic/kafka/apis';
 import {getKafkaClientConfig} from '../config/config.util.js';
 import {type Nullable} from '../type/nullable.js';
 import {connectWithRetry} from './connect-with-retry.js';
+import {commitByTopicId, fetchByTopicId, type PartitionOffset} from './group-offsets.js';
 
+const COMMIT_INTERVAL_MS = 1000;
 const INITIAL_BACKOFF_MS = 1000;
 const MAX_BACKOFF_MS = 30_000;
 const PARTITION_MAX_BYTES = 1_048_576;
@@ -92,6 +92,7 @@ export class PartitionFetcher implements KafkaConsumerHandle {
 	private readonly loops = new Map<number, PartitionLoop>();
 	private stopped = false;
 	private committing = false;
+	private commitTimer?: NodeJS.Timeout;
 	private wake?: () => void;
 	private readonly permits: Permits;
 	readonly consumer: GroupConsumer;
@@ -157,7 +158,6 @@ export class PartitionFetcher implements KafkaConsumerHandle {
 	 */
 	private async round(): Promise<boolean> {
 		try {
-			void this.commitPendingOffsets();
 			const positions = new Map([...this.loops].flatMap(([partition, loop]) => (
 				loop.status === 'fetching' && !loop.position.awaitingStartCommit ? [[partition, loop.position] as const] : []
 			)));
@@ -179,11 +179,18 @@ export class PartitionFetcher implements KafkaConsumerHandle {
 		}
 	}
 
-	private async commitPendingOffsets(): Promise<void> {
-		if (this.committing || this.stopped) {
+	private scheduleCommit(delayMs = COMMIT_INTERVAL_MS): void {
+		if (this.stopped || this.committing || this.commitTimer) {
 			return;
 		}
 
+		this.commitTimer = setTimeout(() => {
+			this.commitTimer = undefined;
+			void this.commitPendingOffsets();
+		}, delayMs).unref();
+	}
+
+	private async commitPendingOffsets(): Promise<void> {
 		const pending = [...this.loops].flatMap(([partition, loop]) =>
 			loop.status === 'claiming' || loop.position.pendingCommit === undefined
 				? []
@@ -194,36 +201,53 @@ export class PartitionFetcher implements KafkaConsumerHandle {
 		}
 
 		this.committing = true;
-		try {
-			await this.consumer.commitAssignedOffsets(this.options.topic, pending.map(({partition, offset}) => ({
-				partitionIndex: partition, committedOffset: offset, committedLeaderEpoch: -1,
-			})));
-
-			// 요청에 담은 위치만 갱신한다. 그사이 seek나 재배정이 일어났으면 새 위치는 별도 객체다.
-			for (const {partition, position, offset} of pending) {
-				if (position.pendingCommit !== offset) {
-					continue;
-				}
-
-				delete position.pendingCommit;
-				if (position.awaitingStartCommit && this.isCurrent(partition, position)) {
-					this.wake?.();
-				}
-
-				delete position.awaitingStartCommit;
-			}
-		} catch (error) {
-			if (this.stopped) {
-				return;
-			}
-
-			this.options.logger.warn(`Kafka offset commit failed, retrying [topic=${this.options.topic}]: ${describe(error)}`);
-			await delay(INITIAL_BACKOFF_MS, undefined, {ref: false});
-		} finally {
-			this.committing = false;
+		const byTopicId = Map.groupBy(pending, entry => entry.position.topicId);
+		const results = await Promise.allSettled([...byTopicId].map(async ([topicId, offsets]) => this.commitTopicOffsets(topicId, offsets)));
+		this.committing = false;
+		if (this.stopped) {
+			return;
 		}
 
-		void this.commitPendingOffsets();
+		for (const result of results) {
+			if (result.status === 'rejected') {
+				this.options.logger.warn(`Kafka offset commit failed, retrying [topic=${this.options.topic}]: ${describe(result.reason)}`);
+			}
+		}
+
+		// 전송 중 새 위치가 생겼거나 실패한 위치가 남았으면 다음 배치에 보낸다.
+		if (this.loops.values().some(loop => loop.status !== 'claiming' && loop.position.pendingCommit !== undefined)) {
+			this.scheduleCommit();
+		}
+	}
+
+	private async commitTopicOffsets(topicId: string, offsets: Array<PartitionOffset & {position: FetchPosition}>): Promise<void> {
+		try {
+			await this.consumer.commitAssignedOffsets(topicId, offsets);
+		} catch (error) {
+			const {resetTo} = this.options;
+			const isMissingTopic = error instanceof ProtocolError && (error.apiId === 'UNKNOWN_TOPIC_ID' || error.apiId === 'UNKNOWN_TOPIC_OR_PARTITION');
+			if (resetTo !== undefined && isMissingTopic) {
+				// 시작 커밋을 기다리는 파티션은 fetch에서 새 UUID를 발견할 수 없다.
+				await Promise.all(offsets.filter(({partition, position}) => position.awaitingStartCommit && this.isCurrent(partition, position))
+					.map(async ({partition, position}) => this.handleUnknownTopicId(partition, position, resetTo)));
+			}
+
+			throw error;
+		}
+
+		// 요청에 담은 위치만 갱신한다. 그사이 seek나 재배정이 일어났으면 새 위치는 별도 객체다.
+		for (const {partition, position, offset} of offsets) {
+			if (position.pendingCommit !== offset) {
+				continue;
+			}
+
+			delete position.pendingCommit;
+			if (position.awaitingStartCommit && this.isCurrent(partition, position)) {
+				this.wake?.();
+			}
+
+			delete position.awaitingStartCommit;
+		}
 	}
 
 	private async waitForWake(): Promise<void> {
@@ -365,6 +389,7 @@ export class PartitionFetcher implements KafkaConsumerHandle {
 			// Only broker-backed consumers use the end of a control or compacted batch as their checkpoint.
 			if (this.options.resetTo !== undefined) {
 				position.pendingCommit = batchEnd;
+				this.scheduleCommit();
 			}
 		}
 
@@ -400,6 +425,7 @@ export class PartitionFetcher implements KafkaConsumerHandle {
 
 		position.offset = record.offset + 1n;
 		position.pendingCommit = position.offset;
+		this.scheduleCommit();
 		return this.processRecords(partition, position, records, index + 1);
 	}
 
@@ -464,6 +490,7 @@ export class PartitionFetcher implements KafkaConsumerHandle {
 	 */
 	async close(): Promise<void> {
 		this.stopped = true;
+		clearTimeout(this.commitTimer);
 		this.loops.clear();
 		this.wake?.();
 		await this.consumer.close();
@@ -503,6 +530,7 @@ export class PartitionFetcher implements KafkaConsumerHandle {
 			nextPosition.pendingCommit = position.offset;
 			// Kafka에 복구 위치가 없는 액션 파티션은 첫 fetch 전에 시작 위치를 커밋한다.
 			nextPosition.awaitingStartCommit = this.options.resetTo !== undefined;
+			this.scheduleCommit(0);
 		}
 
 		this.loops.set(partition, {status: loop.status === 'fetching' ? 'fetching' : 'idle', position: nextPosition});
@@ -552,14 +580,7 @@ class Permits {
 }
 
 export class GroupConsumer extends Consumer {
-	// Consumer.commit can rejoin and resend the old offsets under the new generation.
-	// Send a single negotiated OffsetCommit bound to the member that processed these records.
-	async commitAssignedOffsets(topic: string, partitions: offsetCommitV9.OffsetCommitRequestPartition[]): Promise<void> {
-		const {groupId, memberId, generationId, groupInstanceId} = this;
-		if (memberId === null) {
-			throw new Error('Cannot commit without an assigned Kafka group member');
-		}
-
+	private async coordinatorConnection() {
 		const coordinator = await this.findGroupCoordinator();
 		const connections = await this.connectToBrokers([coordinator]);
 		const connection = connections.get(coordinator);
@@ -567,9 +588,30 @@ export class GroupConsumer extends Consumer {
 			throw new Error(`Kafka group coordinator is unavailable: ${coordinator}`);
 		}
 
-		const getApi = promisify(this[kGetApi]<offsetCommitV9.OffsetCommitRequest, offsetCommitV9.OffsetCommitResponse>).bind(this);
-		const commit = (await getApi('OffsetCommit'))!;
-		await commit.async(connection, groupId, generationId, memberId, groupInstanceId, [{name: topic, partitions}]);
+		return connection;
+	}
+
+	// Capture the member and generation before any await so a rejoin cannot resend old offsets as the new owner.
+	async commitAssignedOffsets(topicId: string, partitions: PartitionOffset[]): Promise<void> {
+		const {groupId, memberId, generationId, groupInstanceId} = this;
+		if (memberId === null) {
+			throw new Error('Cannot commit without an assigned Kafka group member');
+		}
+
+		const member = {
+			groupId, generationId, memberId, groupInstanceId,
+		};
+		await commitByTopicId.async(await this.coordinatorConnection(), member, topicId, partitions);
+	}
+
+	async readAssignedOffsets(topicId: string, partitions: number[]): Promise<Map<number, bigint>> {
+		const groups = await fetchByTopicId.async(await this.coordinatorConnection(), this.groupId, topicId, partitions);
+		const offsets = groups.get(this.groupId)?.get(topicId);
+		if (!offsets || partitions.some(partition => !offsets.has(partition))) {
+			throw new Error(`Incomplete Kafka offset response [group=${this.groupId}, topicId=${topicId}]`);
+		}
+
+		return offsets;
 	}
 }
 
@@ -679,29 +721,30 @@ async function startFromCommittedOffsets(
  파티션마다 group에 커밋된 offset을, 없으면 `resetTo` 위치를 읽는다. Topic UUID는 broker metadata를 새로 읽어 정한다.
  */
 async function readCommittedPositions(
-	consumer: Consumer,
+	consumer: GroupConsumer,
 	topic: string,
 	partitions: number[],
 	resetTo: 'earliest' | 'latest',
 ): Promise<{topicId: string; offsets: Map<number, {offset: bigint; isCommitted: boolean}>}> {
-	const [metadata, committed, fallback] = await Promise.all([
-		consumer.metadata({topics: [topic], forceUpdate: true}),
-		consumer.listCommittedOffsets({topics: [{topic, partitions}]}),
+	const metadata = await consumer.metadata({topics: [topic], forceUpdate: true});
+	const topicId = metadata.topics.get(topic)?.id;
+	if (topicId === undefined) {
+		throw new Error(`Kafka topic is missing from broker metadata: ${topic}`);
+	}
+
+	const [committed, fallback] = await Promise.all([
+		consumer.readAssignedOffsets(topicId, partitions),
 		consumer.listOffsets({
 			topics: [topic],
 			partitions: {[topic]: partitions},
 			timestamp: resetTo === 'earliest' ? ListOffsetTimestamps.EARLIEST : ListOffsetTimestamps.LATEST,
 		}),
 	]);
-	const topicId = metadata.topics.get(topic)?.id;
-	if (topicId === undefined) {
-		throw new Error(`Kafka topic is missing from broker metadata: ${topic}`);
-	}
 
 	return {
 		topicId,
 		offsets: new Map(partitions.map(partition => {
-			const offset = committed.get(topic)?.[partition] ?? -1n;
+			const offset = committed.get(partition)!;
 			return [partition, {offset: offset >= 0n ? offset : fallback.get(topic)![partition], isCommitted: offset >= 0n}];
 		})),
 	};
