@@ -850,6 +850,40 @@ export class ProjectionReadinessService implements OnModuleDestroy {
 		void admin.close().catch(() => undefined);
 	}
 
+	private async startRebuild(
+		name: ProjectionName, state: ProjectionCatchupState, reason: string, retiredGeneration?: string,
+	): Promise<ProjectionDatasetState> {
+		const {topicId, partitions: offsets} = await this.withAdmin(
+			name,
+			async admin => readTopicOffsets(admin, state.stream.topic),
+			`readTopicOffsets(${state.stream.topic})`,
+		);
+		const dataset = await this.datasets.requestRebuild(state.stream, {
+			reason,
+			topicId,
+			baseOffsets: offsets.map(({partition, low}) => ({partition, offset: low})),
+			targetOffsets: offsets.map(({partition, high}) => ({partition, offset: high})),
+		}, retiredGeneration);
+		state.dataset = dataset;
+		this.closeStreamReadiness(name, state);
+		state.catchupStartedAt = Date.now();
+		this.metrics.recordRebuild(name, 'requested');
+		this.states.set(name, state);
+		await this.driveRebuild(name, state);
+		this.schedulePoll(name);
+		return state.dataset;
+	}
+
+	private async resumeAcceptedRetirement(name: ProjectionName, state: ProjectionCatchupState): Promise<boolean> {
+		const {retirementReason, retirementAccepted, datasetGeneration} = state.dataset;
+		if (name !== 'teamSetting' || retirementAccepted !== true || retirementReason === undefined) {
+			return false;
+		}
+
+		await this.startRebuild(name, state, retirementReason, datasetGeneration);
+		return true;
+	}
+
 	/**
     한 stream의 dataset/checkpoint/high-watermark를 다시 읽어 그 stream의 readiness만 갱신한다.
     */
@@ -862,6 +896,10 @@ export class ProjectionReadinessService implements OnModuleDestroy {
 			}
 
 			state.dataset = dataset;
+			if (await this.resumeAcceptedRetirement(name, state)) {
+				return;
+			}
+
 			if (['REBUILD_REQUESTED', 'RESETTING', 'REBUILDING'].includes(dataset.status)) {
 				await this.driveRebuild(name, state);
 				if (state.dataset.status !== 'REBUILDING' && state.dataset.status !== 'ACTIVE') {
@@ -1406,17 +1444,20 @@ export class ProjectionReadinessService implements OnModuleDestroy {
 	/**
 	 공유 데이터셋을 초기화하는 동안에는 배정이 없는 복제본의 캐시도 읽기 근거가 될 수 없다.
 	 */
-	async readCaughtUpDataset<T>(name: ProjectionName, read: () => Promise<T>): Promise<{value: T} | undefined> {
+	async readCaughtUpDataset<T>(
+		name: ProjectionName, read: () => Promise<T>, requiresUnretiredGeneration = false,
+	): Promise<{value: T; generation: string} | undefined> {
 		const generation = this.states.get(name)?.dataset.datasetGeneration;
-		if (generation === undefined || !this.isCaughtUp(name) || await this.datasets.findActiveGeneration(name) !== generation) {
+		if (generation === undefined || !this.isCaughtUp(name)
+			|| await this.datasets.findActiveGeneration(name, requiresUnretiredGeneration) !== generation) {
 			return undefined;
 		}
 
 		const value = await read();
-		const activeGeneration = await this.datasets.findActiveGeneration(name);
+		const activeGeneration = await this.datasets.findActiveGeneration(name, requiresUnretiredGeneration);
 		return activeGeneration === generation && this.states.get(name)?.dataset.datasetGeneration === generation
 			&& this.isCaughtUp(name)
-			? {value}
+			? {value, generation}
 			: undefined;
 	}
 
@@ -1448,6 +1489,7 @@ export class ProjectionReadinessService implements OnModuleDestroy {
 			datasetGeneration: state.dataset.datasetGeneration,
 			...(state.dataset.topicId !== undefined && {topicId: state.dataset.topicId}),
 			...(state.dataset.reason !== undefined && {reason: state.dataset.reason}),
+			...(state.dataset.retirementReason !== undefined && {retirementReason: state.dataset.retirementReason}),
 			partitions: state.targets.map(target => {
 				const currentOffset = state.checkpoints.get(target.partition);
 				return {
@@ -1477,26 +1519,13 @@ export class ProjectionReadinessService implements OnModuleDestroy {
 			throw new BadRequestException(`Projection stream is not registered: ${streamName}`);
 		}
 
-		const {topicId, partitions: offsets} = await this.withAdmin(
-			name,
-			async admin => readTopicOffsets(admin, state.stream.topic),
-			`readTopicOffsets(${state.stream.topic})`,
-		);
-		const dataset = await this.datasets.requestRebuild(state.stream, {
-			reason,
-			topicId,
-			baseOffsets: offsets.map(({partition, low}) => ({partition, offset: low})),
-			targetOffsets: offsets.map(({partition, high}) => ({partition, offset: high})),
-		},
-		);
-		state.dataset = dataset;
-		this.closeStreamReadiness(name, state);
-		state.catchupStartedAt = Date.now();
-		this.metrics.recordRebuild(name, 'requested');
-		this.states.set(name, state);
-		await this.driveRebuild(name, state);
-		this.schedulePoll(name);
-		return state.dataset;
+		if (name === 'teamSetting') {
+			const dataset = await this.datasets.requestTeamSettingRetirement(reason);
+			this.schedulePoll(name);
+			return dataset;
+		}
+
+		return this.startRebuild(name, state, reason);
 	}
 
 	/**

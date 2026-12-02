@@ -13,20 +13,16 @@ class TeamAgentPolicyConfirmationTest {
 
     private val version = Instant.parse("2026-12-02T00:00:00.123456Z")
     private val attemptId = UUID.randomUUID()
-    private val previous = version.minusNanos(1_000)
-    private val newer = version.plusNanos(1_000)
 
     @Test
-    fun `세 서비스가 현재 요청의 저장 버전을 확인하면 성공한다`() = runBlocking {
+    fun `현재 팀 요청의 저장 버전에 대한 성공 판정을 기다린다`() = runBlocking {
         var attempts = 0
-        val confirmation = TeamAgentPolicyConfirmation(
-            appliedVersions = { teamId, attempt ->
-                assertEquals(42L, teamId)
-                assertEquals(attemptId, attempt)
-                attempts++
-                mapOf("team" to version, "channel" to version, "chat" to if (attempts == 1) previous else version)
-            },
-        )
+        val confirmation = TeamAgentPolicyConfirmation({ teamId, attempt, expectedVersion ->
+            assertEquals(42L, teamId)
+            assertEquals(attemptId, attempt)
+            assertEquals(version, expectedVersion)
+            ++attempts == 2
+        })
 
         confirmation.awaitApplied(42L, attemptId, version)
 
@@ -34,31 +30,28 @@ class TeamAgentPolicyConfirmationTest {
     }
 
     @Test
-    fun `과거 요청의 확인과 더 최신 버전으로는 현재 요청을 확인하지 않는다`() {
-        val previousAttempt = UUID.randomUUID()
-        val stored = mapOf(
-            previousAttempt to agentPolicyConsumers.associateWith { version },
-            attemptId to agentPolicyConsumers.associateWith { newer },
-        )
+    fun `폐기된 세대의 지연된 확인으로는 성공하지 않고 새 세대에서 같은 버전을 확인한다`() {
+        val retiredGeneration = UUID.randomUUID()
+        val replayedGeneration = UUID.randomUUID()
+        var chatEvidence = retiredGeneration
         val confirmation = TeamAgentPolicyConfirmation(
-            { _, attempt -> stored[attempt].orEmpty() },
+            { _, _, _ -> chatEvidence != retiredGeneration },
             timeout = 25.milliseconds,
         )
 
         assertThrows<ProjectionNotReadyException> { runBlocking { confirmation.awaitApplied(42L, attemptId, version) } }
+        chatEvidence = replayedGeneration
+        runBlocking { confirmation.awaitApplied(42L, attemptId, version) }
     }
 
     @Test
-    fun `서비스 하나라도 확인을 보내지 않으면 503으로 종료한다`() {
-        for (missing in agentPolicyConsumers) {
-            val confirmation = TeamAgentPolicyConfirmation(
-                { _, _ -> (agentPolicyConsumers - missing).associateWith { version } },
-                timeout = 25.milliseconds,
-            )
+    fun `성공 판정을 확정한 뒤 같은 세대를 폐기할 수 있다`() {
+        var retired = false
+        val confirmation = TeamAgentPolicyConfirmation({ _, _, _ -> !retired }, timeout = 25.milliseconds)
 
-            assertThrows<ProjectionNotReadyException> {
-                runBlocking { confirmation.awaitApplied(42L, attemptId, version) }
-            }
-        }
+        runBlocking { confirmation.awaitApplied(42L, attemptId, version) }
+        retired = true
+
+        assertThrows<ProjectionNotReadyException> { runBlocking { confirmation.awaitApplied(42L, attemptId, version) } }
     }
 }

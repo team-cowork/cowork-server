@@ -48,6 +48,8 @@ export type ProjectionDatasetState = {
 	topic: string;
 	topicId?: string;
 	datasetGeneration: string;
+	retirementReason?: string;
+	retirementAccepted?: boolean;
 	mode: ProjectionRunMode;
 	status: ProjectionDatasetStatus;
 	reason?: string;
@@ -144,6 +146,8 @@ export class ProjectionDatasetRepository {
 			topic: dataset.topic,
 			...((dataset.topicId !== null && dataset.topicId !== undefined) && {topicId: dataset.topicId}),
 			datasetGeneration: dataset.datasetGeneration,
+			...(dataset.retirementReason !== undefined && {retirementReason: dataset.retirementReason}),
+			...((dataset.retirementAccepted === true) && {retirementAccepted: true}),
 			mode: dataset.mode,
 			status: dataset.status,
 			...((dataset.reason !== null && dataset.reason !== undefined) && {reason: dataset.reason}),
@@ -161,10 +165,48 @@ export class ProjectionDatasetRepository {
 		return dataset ? this.toState(dataset) : undefined;
 	}
 
-	async findActiveGeneration(stream: ProjectionStreamName): Promise<string | undefined> {
-		const dataset = await this.datasets.findOne({stream, status: 'ACTIVE'}, {_id: 0, datasetGeneration: 1})
+	async findActiveGeneration(stream: ProjectionStreamName, requiresUnretiredGeneration = false): Promise<string | undefined> {
+		const filter = {
+			stream, status: 'ACTIVE' as const,
+			...(requiresUnretiredGeneration && {retirementReason: {$exists: false}}),
+		};
+		const dataset = await this.datasets.findOne(filter, {_id: 0, datasetGeneration: 1})
 			.read('primary').readConcern('majority').lean<Nullable<Pick<ProjectionDataset, 'datasetGeneration'>>>();
 		return dataset?.datasetGeneration;
+	}
+
+	async requestTeamSettingRetirement(reason: string): Promise<ProjectionDatasetState> {
+		const dataset = await this.datasets.findOneAndUpdate(
+			{stream: 'teamSetting', retirementReason: {$exists: false}},
+			{$set: {retirementReason: reason}},
+			{returnDocument: 'after', writeConcern: {w: 'majority'}},
+		).lean<Nullable<ProjectionDataset>>();
+		if (dataset) {
+			return this.toState(dataset);
+		}
+
+		const current = await this.find('teamSetting');
+		if (current === undefined) {
+			throw new Error('Team setting dataset disappeared before retirement');
+		}
+
+		return current;
+	}
+
+	async pendingTeamSettingRetirement(): Promise<string | undefined> {
+		const dataset = await this.datasets.findOne(
+			{stream: 'teamSetting', retirementReason: {$exists: true}, retirementAccepted: {$ne: true}},
+			{_id: 0, datasetGeneration: 1},
+		).read('primary').readConcern('majority').lean<Nullable<Pick<ProjectionDataset, 'datasetGeneration'>>>();
+		return dataset?.datasetGeneration;
+	}
+
+	async acceptTeamSettingRetirement(datasetGeneration: string): Promise<void> {
+		await this.datasets.updateOne(
+			{stream: 'teamSetting', datasetGeneration, retirementReason: {$exists: true}},
+			{$set: {retirementAccepted: true}},
+			{writeConcern: {w: 'majority'}},
+		);
 	}
 
 	async createBootstrap(
@@ -246,13 +288,20 @@ export class ProjectionDatasetRepository {
 			baseOffsets: ProjectionDatasetPartitionOffset[];
 			targetOffsets: ProjectionDatasetPartitionOffset[];
 		},
-
+		retiredGeneration?: string,
 	): Promise<ProjectionDatasetState> {
+		if (retiredGeneration === undefined && stream.name === 'teamSetting') {
+			throw new Error('Team setting rebuild requires an accepted retirement');
+		}
+
 		const {reason, topicId, baseOffsets, targetOffsets} = request;
 		const datasetGeneration = randomUUID();
 		const dataset = await this.datasets.findOneAndUpdate(
 			{
 				stream: stream.name,
+				...(retiredGeneration !== undefined && {
+					datasetGeneration: retiredGeneration, retirementAccepted: true,
+				}),
 			},
 			{
 				$set: {
@@ -260,6 +309,7 @@ export class ProjectionDatasetRepository {
 					topic: stream.topic,
 					topicId,
 					datasetGeneration,
+					...(retiredGeneration !== undefined && {rebuildAuthorizedGeneration: datasetGeneration}),
 					mode: 'REBUILD',
 					status: 'REBUILD_REQUESTED',
 					reason,
@@ -268,12 +318,25 @@ export class ProjectionDatasetRepository {
 					targetOffsets,
 				},
 				$setOnInsert: {activationDocumentCount: 0},
-				$unset: {activatedAt: ''},
+				$unset: {activatedAt: '', retirementReason: '', retirementAccepted: ''},
 			},
-			{upsert: true, returnDocument: 'after'},
-		).lean<ProjectionDataset>();
+			{
+				upsert: retiredGeneration === undefined,
+				returnDocument: 'after',
+				...(retiredGeneration !== undefined && {writeConcern: {w: 'majority' as const}}),
+			},
+		).lean<Nullable<ProjectionDataset>>();
 
-		return this.toState(dataset);
+		if (dataset) {
+			return this.toState(dataset);
+		}
+
+		const current = await this.find(stream.name as ProjectionStreamName);
+		if (current === undefined) {
+			throw new Error('Projection dataset disappeared before rebuild');
+		}
+
+		return current;
 	}
 
 	/**
@@ -294,7 +357,10 @@ export class ProjectionDatasetRepository {
 
 	async tryBeginReset(stream: ProjectionStreamName, datasetGeneration: string): Promise<boolean> {
 		const result = await this.datasets.updateOne(
-			{stream, datasetGeneration, status: 'REBUILD_REQUESTED'},
+			{
+				stream, datasetGeneration, status: 'REBUILD_REQUESTED',
+				...(stream === 'teamSetting' && {rebuildAuthorizedGeneration: datasetGeneration}),
+			},
 			{$set: {status: 'RESETTING'}},
 		);
 		return result.matchedCount === 1;

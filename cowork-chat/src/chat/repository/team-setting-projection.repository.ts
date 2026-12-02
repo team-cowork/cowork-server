@@ -1,6 +1,6 @@
 import {Injectable as injectable} from '@nestjs/common';
 import {InjectModel as injectModel} from '@nestjs/mongoose';
-import {Model, mongo} from 'mongoose';
+import {Model, mongo, type Types} from 'mongoose';
 import {TeamSettingProjection, type PendingTeamAgentPolicyAck} from '../schema/team-setting-projection.schema.js';
 import {type Nullable} from '../../common/type/nullable.js';
 import {
@@ -74,21 +74,21 @@ export class TeamSettingProjectionRepository {
 		return isProjectionUpdateApplied(result);
 	}
 
-	async findPendingAgentPolicyAcks(limit: number): Promise<Array<{teamId: number; ack: PendingTeamAgentPolicyAck}>> {
+	async findPendingAgentPolicyAcks(limit: number): Promise<Array<{_id: Types.ObjectId; teamId: number; ack: PendingTeamAgentPolicyAck}>> {
 		const active = {'pendingAgentPolicyAcks.expiresAt': {$gt: new Date()}};
-		return this.model.aggregate<{teamId: number; ack: PendingTeamAgentPolicyAck}>([
+		return this.model.aggregate<{_id: Types.ObjectId; teamId: number; ack: PendingTeamAgentPolicyAck}>([
 			{$match: {...active, deleted: {$ne: true}}},
 			{$unwind: '$pendingAgentPolicyAcks'},
 			{$match: active},
 			{$sort: {'pendingAgentPolicyAcks.expiresAt': 1}},
 			{$limit: limit},
-			{$project: {_id: 0, teamId: 1, ack: '$pendingAgentPolicyAcks'}},
+			{$project: {teamId: 1, ack: '$pendingAgentPolicyAcks'}},
 		]).read('primary').readConcern('majority').exec();
 	}
 
-	async confirmAgentPolicyAck(teamId: number, attemptId: string): Promise<void> {
+	async confirmAgentPolicyAck(projectionId: Types.ObjectId, attemptId: string): Promise<void> {
 		await this.model.updateOne(
-			{teamId},
+			{_id: projectionId},
 			{$pull: {pendingAgentPolicyAcks: {attemptId}}},
 			{timestamps: false},
 		);

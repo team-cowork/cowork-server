@@ -78,6 +78,7 @@ export type ProjectionStreamStatus = {
 	datasetGeneration: string;
 	topicId?: string;
 	reason?: string;
+	retirementReason?: string;
 	partitions: ProjectionPartitionStatus[];
 };
 

@@ -10,7 +10,12 @@ import kotlinx.coroutines.CoroutineScope
 import java.time.Instant
 import java.util.UUID
 
-internal data class TeamAgentPolicyAck(val teamId: Long, val version: Instant, val attemptId: UUID?)
+internal data class TeamAgentPolicyAck(
+    val teamId: Long,
+    val version: Instant,
+    val attemptId: UUID?,
+    val datasetGeneration: UUID?,
+)
 
 internal class TeamAgentPolicyAckConsumer(
     vertx: Vertx,
@@ -40,7 +45,10 @@ internal class TeamAgentPolicyAckConsumer(
         val attemptId = payload.getString("attemptId")?.let { value ->
             UUID.fromString(value).also { require(it.version() == 4 && it.toString() == value) }
         }
-        TeamAgentPolicyAck(teamId, version, attemptId)
+        val generation = payload.getString("datasetGeneration")?.let { value ->
+            UUID.fromString(value).also { require(it.version() == 4 && it.toString() == value) }
+        }
+        TeamAgentPolicyAck(teamId, version, attemptId, generation)
     }.fold(
         onSuccess = { CommandDecision.Apply(it) },
         onFailure = { CommandDecision.Quarantine(it.message ?: "invalid agent policy acknowledgment") },
@@ -48,7 +56,12 @@ internal class TeamAgentPolicyAckConsumer(
 
     override suspend fun applyCommand(command: TeamAgentPolicyAck) {
         val attemptId = command.attemptId ?: return
-        teamAgentPolicyAckRepository.record(consumerService, command.teamId, attemptId, command.version)
+        if (consumerService == "chat") {
+            val generation = command.datasetGeneration ?: return
+            teamAgentPolicyAckRepository.recordChat(command.teamId, attemptId, command.version, generation)
+        } else {
+            teamAgentPolicyAckRepository.record(consumerService, command.teamId, attemptId, command.version)
+        }
     }
 
     override suspend fun rejectInvalid(envelope: Nothing, record: CommandQuarantineRecord, reason: String) = Unit

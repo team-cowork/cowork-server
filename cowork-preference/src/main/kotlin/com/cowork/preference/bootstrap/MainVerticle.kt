@@ -38,6 +38,7 @@ import com.cowork.preference.domain.setting.command.GithubRepoSettingCommandCons
 import com.cowork.preference.domain.setting.command.GithubRepoSettingCommandProcessor
 import com.cowork.preference.domain.setting.command.repository.GithubRepoSettingCommandInboxRepository
 import com.cowork.preference.domain.setting.event.TeamAgentPolicyAckConsumer
+import com.cowork.preference.domain.setting.event.TeamAgentPolicyRetirementConsumer
 import com.cowork.preference.domain.setting.presentation.PreferenceHandler
 import com.cowork.preference.domain.setting.repository.PreferenceRepository
 import com.cowork.preference.domain.setting.repository.TeamAgentPolicyAckRepository
@@ -111,6 +112,7 @@ class MainVerticle : AbstractVerticle() {
     private lateinit var teamRoleCommandConsumer: TeamRoleCommandConsumer
     private lateinit var githubRepoSettingCommandConsumer: GithubRepoSettingCommandConsumer
     private var teamAgentPolicyAckConsumers = emptyList<TeamAgentPolicyAckConsumer>()
+    private var teamAgentPolicyRetirementConsumer: TeamAgentPolicyRetirementConsumer? = null
     private lateinit var channelRolePolicyCommandConsumer: ChannelRolePolicyCommandConsumer
     private lateinit var projectionTopicIdentity: ProjectionTopicIdentityProvider
 
@@ -164,7 +166,7 @@ class MainVerticle : AbstractVerticle() {
             prefRepo,
             preferenceCache,
             outboxRepository,
-            TeamAgentPolicyConfirmation(teamAgentPolicyAckRepository::appliedVersions),
+            TeamAgentPolicyConfirmation(teamAgentPolicyAckRepository::confirmAttempt),
         )
         val notifService = NotificationService(notifRepo, outboxRepository)
         val projectAccessRepo = ProjectAccessStateRepository(outboxRepository)
@@ -414,6 +416,14 @@ class MainVerticle : AbstractVerticle() {
                 .also(TeamAgentPolicyAckConsumer::start)
         }
 
+        teamAgentPolicyRetirementConsumer = TeamAgentPolicyRetirementConsumer(
+            vertx,
+            appConfig.kafka.bootstrapServers,
+            scope,
+            teamAgentPolicyAckRepository,
+            outboxRepository,
+        ).also(TeamAgentPolicyRetirementConsumer::start)
+
         channelRolePolicyCommandConsumer = ChannelRolePolicyCommandConsumer(
             vertx = vertx,
             bootstrapServers = appConfig.kafka.bootstrapServers,
@@ -555,6 +565,7 @@ class MainVerticle : AbstractVerticle() {
 
         val quiesceFutures = mutableListOf<Future<Void>>()
         teamAgentPolicyAckConsumers.forEach { quiesceFutures.add(it.close()) }
+        teamAgentPolicyRetirementConsumer?.let { quiesceFutures.add(it.close()) }
         if (::githubRepoSettingCommandConsumer.isInitialized) {
             quiesceFutures.add(githubRepoSettingCommandConsumer.close())
         }

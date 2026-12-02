@@ -26,7 +26,7 @@ export class TeamAgentPolicyAckPoller extends LazyKafkaProducer {
 		this.pollInProgress = true;
 		try {
 			const result = await this.readiness.readCaughtUpDataset(
-				'teamSetting', async () => this.repository.findPendingAgentPolicyAcks(100),
+				'teamSetting', async () => this.repository.findPendingAgentPolicyAcks(100), true,
 			);
 			if (result === undefined || result.value.length === 0) {
 				return;
@@ -36,10 +36,12 @@ export class TeamAgentPolicyAckPoller extends LazyKafkaProducer {
 			await this.publish(acks.map(({teamId, ack: {attemptId, version}}) => ({
 				topic: 'chat.agent-policy-applied.event.v1',
 				key: String(teamId),
-				value: JSON.stringify({teamId, version, attemptId}),
+				value: JSON.stringify({
+					teamId, version, attemptId, datasetGeneration: result.generation,
+				}),
 			})));
-			await Promise.all(acks.map(async ({teamId, ack}) =>
-				this.repository.confirmAgentPolicyAck(teamId, ack.attemptId)));
+			await Promise.all(acks.map(async ({_id, ack}) =>
+				this.repository.confirmAgentPolicyAck(_id, ack.attemptId)));
 		} finally {
 			this.pollInProgress = false;
 		}
