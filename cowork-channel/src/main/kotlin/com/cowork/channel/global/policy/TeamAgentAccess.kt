@@ -32,19 +32,15 @@ class TeamAgentAccess(
     fun apply(teamId: Long, allowed: Boolean, occurredAt: Instant) {
         jdbcTemplate.update(
             """
-                INSERT INTO tb_team_agent_access_projections
-                    (team_id, agent_access_allowed, source_occurred_at, agent_policy_ack_pending_at)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO tb_team_agent_access_projections (team_id, agent_access_allowed, source_occurred_at)
+                VALUES (?, ?, ?)
                 ON DUPLICATE KEY UPDATE
                     agent_access_allowed = IF(VALUES(source_occurred_at) >= source_occurred_at,
                         VALUES(agent_access_allowed), agent_access_allowed),
-                    agent_policy_ack_pending_at = IF(VALUES(source_occurred_at) >= source_occurred_at,
-                        VALUES(source_occurred_at), agent_policy_ack_pending_at),
                     source_occurred_at = GREATEST(VALUES(source_occurred_at), source_occurred_at)
             """.trimIndent(),
             teamId,
             allowed,
-            LocalDateTime.ofInstant(occurredAt, ZoneOffset.UTC),
             LocalDateTime.ofInstant(occurredAt, ZoneOffset.UTC),
         )
     }

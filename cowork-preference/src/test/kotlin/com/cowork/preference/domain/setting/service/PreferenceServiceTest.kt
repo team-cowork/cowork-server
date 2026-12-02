@@ -30,6 +30,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import java.time.Instant
+import java.util.UUID
 
 class PreferenceServiceTest {
 
@@ -64,13 +65,20 @@ class PreferenceServiceTest {
             firstArg<suspend (SqlConnection) -> VersionedSettings>()(connection)
         }
 
+        val published = mutableListOf<PreferenceEvent>()
+        coEvery { outboxRepository.enqueue(connection, capture(published)) } returns Unit
         val response = policyService.updateSettings(ResourceType.TEAM, teamId, policy).getOrThrow()
+        policyService.updateSettings(ResourceType.TEAM, teamId, policy).getOrThrow()
 
         assertEquals(false, response.getBoolean("agent_access_allowed"))
         assertEquals(true, response.getBoolean("agent_write_allowed"))
         coVerify(exactly = 0) { repository.upsertSettings(any(), any(), any(), any(), any()) }
-        coVerify { outboxRepository.enqueue(connection, match { it.occurredAt == state.stateOccurredAt }) }
-        coVerify { confirmation.awaitApplied(teamId, state.stateOccurredAt) }
+        assertEquals(listOf(state.stateOccurredAt, state.stateOccurredAt), published.map { it.occurredAt })
+        val attempts = published.map { UUID.fromString(it.payload.getString("agentPolicyAttemptId")) }
+        assertEquals(2, attempts.toSet().size)
+        attempts.forEach { attempt ->
+            coVerify(exactly = 1) { confirmation.awaitApplied(teamId, attempt, state.stateOccurredAt) }
+        }
     }
 
     @Test

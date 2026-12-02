@@ -1,7 +1,7 @@
 import {Injectable as injectable} from '@nestjs/common';
 import {InjectModel as injectModel} from '@nestjs/mongoose';
 import {Model, mongo} from 'mongoose';
-import {TeamSettingProjection} from '../schema/index.js';
+import {TeamSettingProjection, type PendingTeamAgentPolicyAck} from '../schema/team-setting-projection.schema.js';
 import {type Nullable} from '../../common/type/nullable.js';
 import {
 	activeProjectionCondition,
@@ -23,11 +23,19 @@ export class TeamSettingProjectionRepository {
 		tagSpamBlock: boolean;
 		agentAccessAllowed?: boolean;
 		agentWriteAllowed?: boolean;
-		agentPolicyVersion?: string;
+		pendingAgentPolicyAck?: PendingTeamAgentPolicyAck;
 		occurredAt: Date;
 		sourceVersion: mongo.Long;
 	}): Promise<boolean> {
 		const applyCondition = activeProjectionCondition(input.sourceVersion);
+		const pending = {
+			$filter: {
+				input: {$ifNull: ['$pendingAgentPolicyAcks', []]},
+				as: 'ack',
+				cond: {$gt: ['$$ack.expiresAt', '$$NOW']},
+			},
+		};
+		const attempt = input.pendingAgentPolicyAck;
 		const result = await this.model.updateOne(
 			{teamId: input.teamId},
 			[{
@@ -42,9 +50,15 @@ export class TeamSettingProjectionRepository {
 					agentWriteAllowed: {
 						$cond: [applyCondition, input.agentWriteAllowed ?? '$agentWriteAllowed', '$agentWriteAllowed'],
 					},
-					agentPolicyPendingVersion: {
-						$cond: [applyCondition, input.agentPolicyVersion ?? '$agentPolicyPendingVersion', '$agentPolicyPendingVersion'],
-					},
+					pendingAgentPolicyAcks: attempt === undefined
+						? pending
+						: {
+							$cond: [
+								{$and: [applyCondition, {$gt: [attempt.expiresAt, '$$NOW']}]},
+								{$setUnion: [pending, [attempt]]},
+								pending,
+							],
+						},
 					deleted: {$cond: [applyCondition, false, {$ifNull: ['$deleted', false]}]},
 					sourceOccurredAt: {
 						$cond: [applyCondition, input.occurredAt, {$ifNull: ['$sourceOccurredAt', PROJECTION_EPOCH]}],
@@ -53,22 +67,29 @@ export class TeamSettingProjectionRepository {
 					...projectionTimestampFields(applyCondition, input.occurredAt),
 				},
 			}],
-			{upsert: true, timestamps: false, updatePipeline: true, writeConcern: {w: 'majority'}},
+			{
+				upsert: true, timestamps: false, updatePipeline: true, writeConcern: {w: 'majority'},
+			},
 		);
 		return isProjectionUpdateApplied(result);
 	}
 
-	async findPendingAgentPolicyAcks(limit: number): Promise<Array<{teamId: number; agentPolicyPendingVersion: string}>> {
-		return this.model.find(
-			{agentPolicyPendingVersion: {$exists: true}, deleted: {$ne: true}},
-			{_id: 0, teamId: 1, agentPolicyPendingVersion: 1},
-		).sort({agentPolicyPendingVersion: 1}).limit(limit).lean<Array<{teamId: number; agentPolicyPendingVersion: string}>>();
+	async findPendingAgentPolicyAcks(limit: number): Promise<Array<{teamId: number; ack: PendingTeamAgentPolicyAck}>> {
+		const active = {'pendingAgentPolicyAcks.expiresAt': {$gt: new Date()}};
+		return this.model.aggregate<{teamId: number; ack: PendingTeamAgentPolicyAck}>([
+			{$match: {...active, deleted: {$ne: true}}},
+			{$unwind: '$pendingAgentPolicyAcks'},
+			{$match: active},
+			{$sort: {'pendingAgentPolicyAcks.expiresAt': 1}},
+			{$limit: limit},
+			{$project: {_id: 0, teamId: 1, ack: '$pendingAgentPolicyAcks'}},
+		]).read('primary').readConcern('majority').exec();
 	}
 
-	async confirmAgentPolicyAck(teamId: number, version: string): Promise<void> {
+	async confirmAgentPolicyAck(teamId: number, attemptId: string): Promise<void> {
 		await this.model.updateOne(
-			{teamId, agentPolicyPendingVersion: version},
-			{$unset: {agentPolicyPendingVersion: 1}},
+			{teamId},
+			{$pull: {pendingAgentPolicyAcks: {attemptId}}},
 			{timestamps: false},
 		);
 	}
@@ -77,7 +98,8 @@ export class TeamSettingProjectionRepository {
 		return this.model.findOne(
 			{teamId, deleted: {$ne: true}},
 			{_id: 0, agentAccessAllowed: 1, agentWriteAllowed: 1},
-		).lean<Nullable<Pick<TeamSettingProjection, 'agentAccessAllowed' | 'agentWriteAllowed'>>>();
+		).read('primary').readConcern('majority')
+			.lean<Nullable<Pick<TeamSettingProjection, 'agentAccessAllowed' | 'agentWriteAllowed'>>>();
 	}
 
 	async isTagSpamBlockEnabled(teamId: number): Promise<boolean> {

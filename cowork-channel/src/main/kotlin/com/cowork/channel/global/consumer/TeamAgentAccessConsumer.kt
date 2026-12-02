@@ -9,11 +9,15 @@ import org.springframework.kafka.annotation.KafkaListener
 import org.springframework.stereotype.Component
 import tools.jackson.databind.ObjectMapper
 import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneOffset
+import java.util.UUID
 
 @Component
 class TeamAgentAccessConsumer(
     private val objectMapper: ObjectMapper,
     private val teamAgentAccess: TeamAgentAccess,
+    private val teamAgentPolicyAckPublisher: TeamAgentPolicyAckPublisher,
     private val projectionRecordProcessor: ProjectionRecordProcessor,
     private val projectionStreams: ProjectionStreams,
 ) {
@@ -37,7 +41,18 @@ class TeamAgentAccessConsumer(
             val teamId = teamIdNode.asLong()
             require(teamId > 0 && record.key() == teamId.toString())
             val occurredAt = Instant.parse(node.path("occurredAt").asString()).toProjectionPrecision()
-            AgentAccessEvent(teamId, allowed.takeIf { it.isBoolean }?.asBoolean(), occurredAt)
+            val attemptId = node.path("agentPolicyAttemptId").takeUnless { it.isMissingNode }?.let {
+                require(it.isString)
+                UUID.fromString(it.asString()).also { id ->
+                    require(id.version() == 4 && id.toString() == it.asString())
+                }
+            }
+            val expiresAt = node.path("agentPolicyAttemptExpiresAt").takeUnless { it.isMissingNode }?.let {
+                require(it.isString)
+                Instant.parse(it.asString())
+            }
+            require((attemptId == null) == (expiresAt == null) && (attemptId == null || allowed.isBoolean))
+            AgentAccessEvent(teamId, allowed.takeIf { it.isBoolean }?.asBoolean(), occurredAt, attemptId, expiresAt)
         }.getOrElse {
             projectionRecordProcessor.quarantineRecord(stream, record, "Invalid team setting state: ${it.message}")
             return
@@ -45,8 +60,22 @@ class TeamAgentAccessConsumer(
 
         projectionRecordProcessor.applyRecord(stream, record) {
             event.allowed?.let { teamAgentAccess.apply(event.teamId, it, event.occurredAt) }
+            if (event.attemptId != null && event.expiresAt != null) {
+                teamAgentPolicyAckPublisher.stageAppliedAttempt(
+                    event.teamId,
+                    event.attemptId,
+                    LocalDateTime.ofInstant(event.occurredAt, ZoneOffset.UTC),
+                    event.expiresAt,
+                )
+            }
         }
     }
 
-    private data class AgentAccessEvent(val teamId: Long, val allowed: Boolean?, val occurredAt: Instant)
+    private data class AgentAccessEvent(
+        val teamId: Long,
+        val allowed: Boolean?,
+        val occurredAt: Instant,
+        val attemptId: UUID?,
+        val expiresAt: Instant?,
+    )
 }

@@ -281,7 +281,7 @@ class MainVerticle : AbstractVerticle() {
         )
         EffectivePermissionHandler(effectivePermissionService, scope).routes(router)
 
-        scheduleExpiryChecks(prefService, preferenceCache, webhookService)
+        scheduleExpiryChecks(prefService, preferenceCache, webhookService, teamAgentPolicyAckRepository)
         scheduleCacheRepair(preferenceCache)
         val snapshotPublisher = PreferenceSnapshotPublisher(
             projectAccessRepository = projectAccessRepo,
@@ -440,12 +440,20 @@ class MainVerticle : AbstractVerticle() {
         prefService: PreferenceService,
         cache: PreferenceCache,
         webhookService: WebhookService,
+        teamAgentPolicyAckRepository: TeamAgentPolicyAckRepository,
     ) {
         vertx.setPeriodic(60_000L) {
             scope.launch(vertx.dispatcher()) {
                 runCatchingCancellable { webhookService.clearExpiredReplaySecrets() }
                     .onFailure {
                         this@MainVerticle.logger().error("Failed to clear expired webhook response secrets", it)
+                    }
+                runCatchingCancellable { teamAgentPolicyAckRepository.clearExpired() }
+                    .onFailure {
+                        this@MainVerticle.logger().error(
+                            "Failed to clear expired team agent policy acknowledgments",
+                            it,
+                        )
                     }
                 checkExpiredStatuses(prefService, cache)
             }

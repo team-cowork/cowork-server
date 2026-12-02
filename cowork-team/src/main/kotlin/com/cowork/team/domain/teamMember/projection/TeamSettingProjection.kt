@@ -24,13 +24,4 @@ class TeamSettingProjection(
 
     @Column(name = "agent_access_allowed", nullable = false)
     var agentAccessAllowed: Boolean = true,
-
-    @Column(name = "agent_policy_ack_pending_at")
-    var agentPolicyAckPendingAt: Instant? = null,
-) {
-    fun applyUpsert(nicknameFormatEnforced: Boolean, nicknameFormatExample: String?, occurredAt: Instant) {
-        this.nicknameFormatEnforced = nicknameFormatEnforced
-        this.nicknameFormatExample = nicknameFormatExample
-        this.sourceOccurredAt = occurredAt
-    }
-}
+)

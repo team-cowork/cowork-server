@@ -161,6 +161,12 @@ export class ProjectionDatasetRepository {
 		return dataset ? this.toState(dataset) : undefined;
 	}
 
+	async findActiveGeneration(stream: ProjectionStreamName): Promise<string | undefined> {
+		const dataset = await this.datasets.findOne({stream, status: 'ACTIVE'}, {_id: 0, datasetGeneration: 1})
+			.read('primary').readConcern('majority').lean<Nullable<Pick<ProjectionDataset, 'datasetGeneration'>>>();
+		return dataset?.datasetGeneration;
+	}
+
 	async createBootstrap(
 		stream: ProjectionDatasetStream,
 		topicId: string,

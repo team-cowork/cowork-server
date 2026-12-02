@@ -8,8 +8,9 @@ import io.vertx.core.Vertx
 import io.vertx.core.json.JsonObject
 import kotlinx.coroutines.CoroutineScope
 import java.time.Instant
+import java.util.UUID
 
-internal data class TeamAgentPolicyAck(val teamId: Long, val version: Instant)
+internal data class TeamAgentPolicyAck(val teamId: Long, val version: Instant, val attemptId: UUID?)
 
 internal class TeamAgentPolicyAckConsumer(
     vertx: Vertx,
@@ -36,14 +37,19 @@ internal class TeamAgentPolicyAckConsumer(
         require(teamId > 0 && key == teamId.toString()) { "teamId does not match the record key" }
         val version = Instant.parse(payload.getString("version"))
         require(version > Instant.EPOCH && version.nano % 1000 == 0) { "invalid policy version" }
-        TeamAgentPolicyAck(teamId, version)
+        val attemptId = payload.getString("attemptId")?.let { value ->
+            UUID.fromString(value).also { require(it.version() == 4 && it.toString() == value) }
+        }
+        TeamAgentPolicyAck(teamId, version, attemptId)
     }.fold(
         onSuccess = { CommandDecision.Apply(it) },
         onFailure = { CommandDecision.Quarantine(it.message ?: "invalid agent policy acknowledgment") },
     )
 
-    override suspend fun applyCommand(command: TeamAgentPolicyAck) =
-        teamAgentPolicyAckRepository.record(consumerService, command.teamId, command.version)
+    override suspend fun applyCommand(command: TeamAgentPolicyAck) {
+        val attemptId = command.attemptId ?: return
+        teamAgentPolicyAckRepository.record(consumerService, command.teamId, attemptId, command.version)
+    }
 
     override suspend fun rejectInvalid(envelope: Nothing, record: CommandQuarantineRecord, reason: String) = Unit
 

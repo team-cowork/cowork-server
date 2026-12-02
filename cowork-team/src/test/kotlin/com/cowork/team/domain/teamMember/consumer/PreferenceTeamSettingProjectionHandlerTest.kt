@@ -1,91 +1,49 @@
 package com.cowork.team.domain.teamMember.consumer
 
-import com.cowork.team.domain.teamMember.projection.TeamSettingProjection
-import com.cowork.team.domain.teamMember.projection.TeamSettingProjectionRepository
 import io.kotest.core.spec.style.DescribeSpec
-import io.kotest.matchers.shouldBe
-import io.mockk.every
 import io.mockk.mockk
-import io.mockk.slot
-import io.mockk.verify
+import io.mockk.verifyOrder
+import org.springframework.jdbc.core.JdbcTemplate
 import java.time.Instant
-import java.util.Optional
+import java.time.LocalDateTime
+import java.time.ZoneOffset
+import java.util.UUID
 
 class PreferenceTeamSettingProjectionHandlerTest :
     DescribeSpec({
-        lateinit var repository: TeamSettingProjectionRepository
-        lateinit var handler: PreferenceTeamSettingProjectionHandler
+        it("정책과 닉네임을 원자적으로 버전 비교한 뒤 같은 버전의 확인을 요청한다") {
+            val jdbcTemplate = mockk<JdbcTemplate>(relaxed = true)
+            val publisher = mockk<TeamAgentPolicyAckPublisher>(relaxed = true)
+            val handler = PreferenceTeamSettingProjectionHandler(jdbcTemplate, publisher)
+            val version = Instant.parse("2026-12-02T00:00:00.123456Z")
+            val expires = version.plusSeconds(60)
+            val occurred = LocalDateTime.ofInstant(version, ZoneOffset.UTC)
+            val attemptId = UUID.randomUUID()
 
-        val version = Instant.parse("2026-10-24T01:02:03.000001Z")
+            handler.handle(
+                PreferenceTeamSettingEvent(
+                    eventType = "UPSERT",
+                    teamId = 42L,
+                    occurredAt = version,
+                    nicknameFormatEnforced = true,
+                    nicknameFormatExample = " ",
+                    agentAccessAllowed = false,
+                    agentPolicyAttemptId = attemptId,
+                    agentPolicyAttemptExpiresAt = expires,
+                ),
+            )
 
-        beforeEach {
-            repository = mockk()
-            handler = PreferenceTeamSettingProjectionHandler(repository)
-            every { repository.save(any()) } answers { firstArg() }
-        }
-
-        describe("PreferenceTeamSettingProjectionHandler 클래스의 handle 메서드는") {
-            it("정책 값과 확인 대기 버전을 함께 저장한다") {
-                val setting = TeamSettingProjection(teamId = 3L, sourceOccurredAt = version)
-                every { repository.findById(3L) } returns Optional.of(setting)
-
-                handler.handle(event(version, enforced = false, example = null).copy(agentAccessAllowed = false))
-
-                setting.agentAccessAllowed shouldBe false
-                setting.agentPolicyAckPendingAt shouldBe version
-            }
-
-            context("닉네임 형식 필드가 없는 과거 record와 같은 version의 snapshot을 받으면") {
-                it("snapshot의 닉네임 형식 안내로 덮어쓴다") {
-                    val existing = TeamSettingProjection(teamId = 3L, sourceOccurredAt = version)
-                    every { repository.findById(3L) } returns Optional.of(existing)
-
-                    handler.handle(event(version, enforced = true, example = "홍길동 / 프론트엔드"))
-
-                    existing.nicknameFormatEnforced shouldBe true
-                    existing.nicknameFormatExample shouldBe "홍길동 / 프론트엔드"
-                }
-            }
-
-            context("저장된 version보다 오래된 record를 받으면") {
-                it("projection을 바꾸지 않는다") {
-                    val existing = TeamSettingProjection(
-                        teamId = 3L,
-                        nicknameFormatEnforced = true,
-                        nicknameFormatExample = "2학년 홍길동",
-                        sourceOccurredAt = version,
-                    )
-                    every { repository.findById(3L) } returns Optional.of(existing)
-
-                    handler.handle(event(version.minusSeconds(1), enforced = false, example = null))
-
-                    existing.nicknameFormatEnforced shouldBe true
-                    verify(exactly = 0) { repository.save(any()) }
-                }
-            }
-
-            context("예시 없이 형식 안내만 켜진 record를 받으면") {
-                it("안내를 끈 상태로 저장한다") {
-                    val saved = slot<TeamSettingProjection>()
-                    every { repository.findById(3L) } returns Optional.empty()
-                    every { repository.save(capture(saved)) } answers { firstArg() }
-
-                    handler.handle(event(version, enforced = true, example = " "))
-
-                    saved.captured.nicknameFormatEnforced shouldBe false
-                    saved.captured.nicknameFormatExample shouldBe null
-                }
+            verifyOrder {
+                jdbcTemplate.update(
+                    match<String> { "ON DUPLICATE KEY UPDATE" in it && "GREATEST" in it },
+                    42L,
+                    false,
+                    null,
+                    occurred,
+                    false,
+                    false,
+                )
+                publisher.stageAppliedAttempt(42L, attemptId, occurred, expires)
             }
         }
-    }) {
-    companion object {
-        private fun event(occurredAt: Instant, enforced: Boolean?, example: String?) = PreferenceTeamSettingEvent(
-            eventType = "UPSERT",
-            schemaVersion = 1,
-            teamId = 3L,
-            nicknameFormatEnforced = enforced,
-            nicknameFormatExample = example,
-            occurredAt = occurredAt,
-        )
-    }
-}
+    })

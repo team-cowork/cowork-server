@@ -1404,6 +1404,23 @@ export class ProjectionReadinessService implements OnModuleDestroy {
 	}
 
 	/**
+	 공유 데이터셋을 초기화하는 동안에는 배정이 없는 복제본의 캐시도 읽기 근거가 될 수 없다.
+	 */
+	async readCaughtUpDataset<T>(name: ProjectionName, read: () => Promise<T>): Promise<{value: T} | undefined> {
+		const generation = this.states.get(name)?.dataset.datasetGeneration;
+		if (generation === undefined || !this.isCaughtUp(name) || await this.datasets.findActiveGeneration(name) !== generation) {
+			return undefined;
+		}
+
+		const value = await read();
+		const activeGeneration = await this.datasets.findActiveGeneration(name);
+		return activeGeneration === generation && this.states.get(name)?.dataset.datasetGeneration === generation
+			&& this.isCaughtUp(name)
+			? {value}
+			: undefined;
+	}
+
+	/**
      이 stream이 live mutation을 전달하는 중인지 판정한다.
      bootstrap catch-up과 rebuild replay 중에는 projection이 아직 권위가 없으므로,
      과거 레코드를 다시 적용하면서 소켓 이벤트나 접근 취소를 내보내면 안 된다.

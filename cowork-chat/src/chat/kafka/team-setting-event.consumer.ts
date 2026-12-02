@@ -20,6 +20,8 @@ type TeamSettingEvent = {
 	tagSpamBlock: boolean;
 	agentAccessAllowed?: boolean;
 	agentWriteAllowed?: boolean;
+	agentPolicyAttemptId?: string;
+	agentPolicyAttemptExpiresAt?: string;
 	occurredAt: string;
 	snapshot?: boolean;
 };
@@ -52,9 +54,13 @@ export class TeamSettingEventConsumer implements OnModuleInit, OnModuleDestroy {
 			tagSpamBlock: payload.tagSpamBlock,
 			agentAccessAllowed: payload.agentAccessAllowed,
 			agentWriteAllowed: payload.agentWriteAllowed,
-			agentPolicyVersion: payload.agentAccessAllowed !== undefined && payload.agentWriteAllowed !== undefined
-				? payload.occurredAt
-				: undefined,
+			pendingAgentPolicyAck: payload.agentPolicyAttemptId === undefined
+				? undefined
+				: {
+					attemptId: payload.agentPolicyAttemptId,
+					version: payload.occurredAt,
+					expiresAt: new Date(payload.agentPolicyAttemptExpiresAt!),
+				},
 			...eventTime,
 		});
 	}
@@ -78,12 +84,20 @@ export function isTeamSettingEvent(payload: unknown): payload is TeamSettingEven
 	}
 
 	const event = payload as Partial<TeamSettingEvent>;
+	const isAttemptValid = event.agentPolicyAttemptId === undefined
+		? event.agentPolicyAttemptExpiresAt === undefined
+		: typeof event.agentPolicyAttemptId === 'string'
+			&& /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/v.test(event.agentPolicyAttemptId)
+			&& typeof event.agentAccessAllowed === 'boolean'
+			&& typeof event.agentWriteAllowed === 'boolean'
+			&& parseEventTime(event.agentPolicyAttemptExpiresAt) !== null;
 	return event.schemaVersion === 1
 		&& event.eventType === 'UPSERT'
 		&& isSafePositiveInteger(event.teamId)
 		&& typeof event.tagSpamBlock === 'boolean'
 		&& (event.agentAccessAllowed === undefined || typeof event.agentAccessAllowed === 'boolean')
 		&& (event.agentWriteAllowed === undefined || typeof event.agentWriteAllowed === 'boolean')
+		&& isAttemptValid
 		&& parseEventTime(event.occurredAt) !== null
 		&& (event.snapshot === undefined || typeof event.snapshot === 'boolean');
 }

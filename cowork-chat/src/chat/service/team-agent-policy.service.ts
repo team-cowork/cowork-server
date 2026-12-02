@@ -15,11 +15,14 @@ export class TeamAgentPolicyService {
 			return;
 		}
 
-		if (!this.readiness.isCaughtUp('teamSetting')) {
+		const result = await this.readiness.readCaughtUpDataset(
+			'teamSetting', async () => this.repository.findAgentPolicy(teamId),
+		);
+		if (result === undefined) {
 			throw new ServiceUnavailableException('팀 설정을 동기화하고 있습니다.');
 		}
 
-		const policy = await this.repository.findAgentPolicy(teamId);
+		const policy = result.value;
 		if (policy?.agentAccessAllowed === false) {
 			throw new ForbiddenException({
 				message: '이 팀은 에이전트 접근을 허용하지 않습니다.',

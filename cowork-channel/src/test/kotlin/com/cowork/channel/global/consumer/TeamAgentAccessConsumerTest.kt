@@ -18,7 +18,8 @@ class TeamAgentAccessConsumerTest {
     private val access = mockk<TeamAgentAccess>(relaxed = true)
     private val processor = mockk<ProjectionRecordProcessor>()
     private val streams = ProjectionStreams()
-    private val consumer = TeamAgentAccessConsumer(mapper, access, processor, streams)
+    private val ackPublisher = mockk<TeamAgentPolicyAckPublisher>(relaxed = true)
+    private val consumer = TeamAgentAccessConsumer(mapper, access, ackPublisher, processor, streams)
     private val version = Instant.parse("2026-12-02T00:00:00.123456Z")
 
     @BeforeEach
@@ -39,6 +40,7 @@ class TeamAgentAccessConsumerTest {
         consumer.consume(record(agentAccessAllowed = null))
 
         verify(exactly = 0) { access.apply(any(), any(), any()) }
+        verify(exactly = 0) { ackPublisher.stageAppliedAttempt(any(), any(), any(), any()) }
     }
 
     private fun record(agentAccessAllowed: Boolean?): ConsumerRecord<String, String> {
