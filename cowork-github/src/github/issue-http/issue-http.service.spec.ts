@@ -2,7 +2,7 @@ import {Test, type TestingModule} from '@nestjs/testing';
 import {AppConfigService} from '../../config/app-config.service.js';
 import {githubField} from '../github-field.js';
 import {IssueHttpApiClient} from './client/issue-http-api.client.js';
-import {IssueHttpService} from './issue-http.service.js';
+import {type CommentResponse, IssueHttpService} from './issue-http.service.js';
 
 describe('IssueHttpService', () => {
 	let service: IssueHttpService;
@@ -155,7 +155,7 @@ describe('IssueHttpService', () => {
 
 			const result = await service.findCommentByOperation(parameters);
 
-			expect(apiClient.listComments).toHaveBeenCalledWith('my-org', 'my-repo', 1, parameters.since);
+			expect(apiClient.listComments).toHaveBeenCalledWith('my-org', 'my-repo', 1, {since: parameters.since});
 			expect(result).toEqual(expect.objectContaining({id: 100, author: 'octocat', body: '확인했습니다'}));
 		});
 
@@ -184,7 +184,28 @@ describe('IssueHttpService', () => {
 		});
 	});
 
-	describe('listComments', () => {
+	describe('commentPages', () => {
+		const readPages = async () => {
+			const pages: CommentResponse[][] = [];
+			for await (const page of service.commentPages('my-org', 'my-repo', 1)) {
+				pages.push(page);
+			}
+
+			return pages;
+		};
+
+		it('첫 페이지가 가득 차면 다음 페이지의 댓글까지 순서대로 반환한다', async () => {
+			const firstPage = Array.from({length: 100}, (_, index) => ({...baseComment, id: index + 1}));
+			apiClient.listComments.mockResolvedValueOnce(firstPage).mockResolvedValueOnce([{...baseComment, id: 101}]);
+
+			const pages = await readPages();
+
+			expect(pages.map(page => page.map(comment => comment.id))).toEqual([firstPage.map(comment => comment.id), [101]]);
+			expect(apiClient.listComments).toHaveBeenNthCalledWith(1, 'my-org', 'my-repo', 1, {page: 1});
+			expect(apiClient.listComments).toHaveBeenNthCalledWith(2, 'my-org', 'my-repo', 1, {page: 2});
+			expect(apiClient.listComments).toHaveBeenCalledTimes(2);
+		});
+
 		it('마커가 있으면 author를 마커 값으로, body는 마커를 제거한 값으로 반환한다', async () => {
 			apiClient.listComments.mockResolvedValue([
 				{
@@ -193,7 +214,7 @@ describe('IssueHttpService', () => {
 				},
 			]);
 
-			const result = await service.listComments('my-org', 'my-repo', 1);
+			const [result] = await readPages();
 
 			expect(result[0].author).toBe('octocat');
 			expect(result[0].body).toBe('확인했습니다');
@@ -202,7 +223,7 @@ describe('IssueHttpService', () => {
 		it('마커가 없으면 GitHub user.login을 author로 사용한다', async () => {
 			apiClient.listComments.mockResolvedValue([baseComment]);
 
-			const result = await service.listComments('my-org', 'my-repo', 1);
+			const [result] = await readPages();
 
 			expect(result[0].author).toBe('cowork-bot[bot]');
 			expect(result[0].body).toBe('hello');
@@ -219,7 +240,7 @@ describe('IssueHttpService', () => {
 				},
 			]);
 
-			const result = await service.listComments('my-org', 'my-repo', 1);
+			const [result] = await readPages();
 
 			expect(result[0].author).toBe('outsider');
 			expect(result[0].body).toBe(body);

@@ -8,6 +8,7 @@ import {
 } from '../common/comment-author-marker.js';
 import {GithubClientError} from '../github.errors.js';
 import {
+	COMMENT_PAGE_SIZE,
 	GithubComment,
 	IssueDetail,
 	IssueHttpApiClient,
@@ -112,17 +113,19 @@ export class IssueHttpService {
 			.map(issue => this.toIssueDetailResponse(issue));
 	}
 
-	async listComments(
+	async * commentPages(
 		owner: string,
 		repo: string,
 		issueNumber: number,
-	): Promise<CommentResponse[]> {
-		const comments = await this.apiClient.listComments(
-			owner,
-			repo,
-			issueNumber,
-		);
-		return comments.map(comment => this.toCommentResponse(comment));
+	): AsyncGenerator<CommentResponse[]> {
+		for (let page = 1; ; page++) {
+			// eslint-disable-next-line no-await-in-loop -- 이전 페이지가 가득 찼을 때만 다음 페이지를 조회한다.
+			const comments = await this.apiClient.listComments(owner, repo, issueNumber, {page});
+			yield comments.map(comment => this.toCommentResponse(comment));
+			if (comments.length < COMMENT_PAGE_SIZE) {
+				return;
+			}
+		}
 	}
 
 	async createComment({
@@ -151,13 +154,13 @@ export class IssueHttpService {
 		operationId,
 		since,
 	}: FindCommentByOperationParameters): Promise<CommentResponse | 'absent' | 'unknown'> {
-		const comments = await this.apiClient.listComments(owner, repo, issueNumber, since);
+		const comments = await this.apiClient.listComments(owner, repo, issueNumber, {since});
 		const found = comments.find(comment => readCommentAuthor(comment, this.config.githubAppId).operationId === operationId);
 		if (found !== undefined) {
 			return this.toCommentResponse(found);
 		}
 
-		return comments.length < 100 ? 'absent' : 'unknown';
+		return comments.length < COMMENT_PAGE_SIZE ? 'absent' : 'unknown';
 	}
 
 	async updateComment(

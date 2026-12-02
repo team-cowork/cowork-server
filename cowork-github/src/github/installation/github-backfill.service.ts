@@ -289,21 +289,22 @@ export class GithubBackfillService {
 		await this.scheduleTimelineBackfill({
 			type: 'TIMELINE', owner, repo, number: parentNumber, updatedAt: parameters.updatedAt,
 		});
-		const comments = await this.issueHttpService.listComments(owner, repo, parentNumber);
-		await Promise.all(comments.map(async comment => this.producers.issueComment.send({
-			owner,
-			repo,
-			commentId: comment.id,
-			parentType,
-			parentNumber,
-			author: comment.author,
-			body: comment.body,
-			htmlUrl: comment.htmlUrl,
-			createdAt: comment.createdAt,
-			updatedAt: comment.updatedAt,
-			deleted: false,
-			sourceOccurredAt: comment.updatedAt,
-		})));
+		for await (const comments of this.issueHttpService.commentPages(owner, repo, parentNumber)) {
+			await Promise.all(comments.map(async comment => this.producers.issueComment.send({
+				owner,
+				repo,
+				commentId: comment.id,
+				parentType,
+				parentNumber,
+				author: comment.author,
+				body: comment.body,
+				htmlUrl: comment.htmlUrl,
+				createdAt: comment.createdAt,
+				updatedAt: comment.updatedAt,
+				deleted: false,
+				sourceOccurredAt: comment.updatedAt,
+			})));
+		}
 	}
 
 	private async scheduleTimelineBackfill(target: Extract<GithubSyncTarget, {type: 'TIMELINE'}>): Promise<void> {
