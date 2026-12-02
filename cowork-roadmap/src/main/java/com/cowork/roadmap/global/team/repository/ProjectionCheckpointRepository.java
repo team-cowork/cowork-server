@@ -65,20 +65,20 @@ public class ProjectionCheckpointRepository {
     private final EntityManager entityManager;
 
     @Transactional
-    public Map<Integer, Long> initializeAssignment(String consumerGroup,
+    public Map<Integer, ProjectionSeekDecision> initializeAssignment(String consumerGroup,
             String topic,
             String topicId,
             List<ProjectionPartitionRange> ranges,
             Set<Integer> assignedPartitions) {
         Map<Integer, ProjectionCheckpoint> existing = findByTopic(consumerGroup, topic);
-        Map<Integer, Long> offsets = new HashMap<>();
+        Map<Integer, ProjectionSeekDecision> offsets = new HashMap<>();
         for (ProjectionPartitionRange range : ranges) {
             ProjectionSeekDecision decision = ProjectionCatchUpPolicy
                     .seekDecision(existing.get(range.partition()), range.beginningOffset(), range.endOffset(), topicId);
             upsertBarrier(consumerGroup, topic, topicId, range);
             ensureCheckpoint(consumerGroup, topic, range.partition(), decision);
             if (assignedPartitions.contains(range.partition())) {
-                offsets.put(range.partition(), decision.seekOffset());
+                offsets.put(range.partition(), decision);
             }
         }
         return offsets;
