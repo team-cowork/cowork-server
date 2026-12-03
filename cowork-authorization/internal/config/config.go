@@ -51,7 +51,6 @@ type AppConfig struct {
 	JWTRefreshExpire time.Duration
 
 	PublicAPIBaseURL string
-	MCPResourceURL   string
 	OAuthConsentURL  string
 }
 
@@ -145,20 +144,14 @@ func (cfg *AppConfig) loadMCPOAuth() error {
 		return fmt.Errorf(`required configuration "PUBLIC_API_BASE_URL" is not set`)
 	}
 	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" ||
-		strings.Contains(raw, "#") || (u.Scheme != "https" && !domain.IsLoopbackHTTPURL(u)) {
-		return fmt.Errorf("PUBLIC_API_BASE_URL must be an HTTPS or loopback HTTP URL without credentials, query or fragment")
+	if err != nil || u.Hostname() == "" || (u.EscapedPath() != "" && u.EscapedPath() != "/") {
+		return fmt.Errorf("PUBLIC_API_BASE_URL must be a gateway origin")
 	}
-	cfg.PublicAPIBaseURL = strings.TrimRight(raw, "/")
-	resource := os.Getenv("MCP_RESOURCE_URL")
-	if resource == "" {
-		resource = cfg.PublicAPIBaseURL + "/mcp"
-	}
-	canonical, err := domain.CanonicalizeResourceURI(resource)
+	origin, err := domain.CanonicalizeResourceURI(raw)
 	if err != nil {
-		return fmt.Errorf("MCP_RESOURCE_URL: %w", err)
+		return fmt.Errorf("PUBLIC_API_BASE_URL: %w", err)
 	}
-	cfg.MCPResourceURL = canonical
+	cfg.PublicAPIBaseURL = strings.TrimSuffix(origin, "/")
 	consent := getEnvOrDefault("OAUTH_CONSENT_URL", "cowork://oauth/consent")
 	u, err = url.Parse(consent)
 	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" ||

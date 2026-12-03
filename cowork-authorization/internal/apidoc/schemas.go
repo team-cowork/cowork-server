@@ -67,11 +67,11 @@ func schemas() openapi3.Schemas {
 			WithProperty("redirect_uri", &openapi3.Schema{Type: &openapi3.Types{"string"}, Format: "uri", Description: "authorization_code에서 필수이며 인가 요청과 같아야 합니다."}).
 			WithProperty("code_verifier", &openapi3.Schema{Type: &openapi3.Types{"string"}, Description: "authorization_code에서 필수입니다."}).
 			WithProperty("refresh_token", &openapi3.Schema{Type: &openapi3.Types{"string"}, Description: "refresh_token에서 필수입니다."}).
-			WithProperty("resource", &openapi3.Schema{Type: &openapi3.Types{"string"}, Format: "uri", Description: "보내면 인가한 MCP 서버 주소와 같아야 합니다."}).
+			WithProperty("resource", &openapi3.Schema{Type: &openapi3.Types{"string"}, Format: "uri", Description: "보내면 인가한 게이트웨이 주소와 같아야 합니다."}).
 			WithProperty("scope", &openapi3.Schema{Type: &openapi3.Types{"string"}, Description: "refresh_token에서 받은 scope 안으로 줄일 때 보냅니다."}).
 			WithRequired([]string{"grant_type", "client_id"})},
 		"internal_service.OAuthTokenResponse": &openapi3.SchemaRef{Value: openapi3.NewObjectSchema().
-			WithProperty("access_token", &openapi3.Schema{Type: &openapi3.Types{"string"}, Format: "jwt", Description: "token_use 클레임은 agent입니다. aud 클레임에는 MCP 서버 주소와 cowork-gateway가 들어 있습니다."}).
+			WithProperty("access_token", &openapi3.Schema{Type: &openapi3.Types{"string"}, Format: "jwt", Description: "token_use 클레임은 agent입니다. aud 클레임에는 게이트웨이 주소와 cowork-gateway가 들어 있습니다."}).
 			WithProperty("token_type", openapi3.NewStringSchema().WithEnum("Bearer")).
 			WithProperty("expires_in", openapi3.NewIntegerSchema()).
 			WithProperty("refresh_token", openapi3.NewStringSchema()).

@@ -22,7 +22,7 @@ import (
 
 const (
 	testIssuer      = "https://api.cowork.example"
-	testResource    = "https://api.cowork.example/mcp"
+	testResource    = testIssuer + "/"
 	testConsentURL  = "cowork://oauth/consent"
 	testClientID    = "https://client.example/oauth/metadata.json"
 	testRedirectURI = "http://127.0.0.1:43123/callback"
@@ -199,7 +199,7 @@ func newOAuthTestServer() *oauthTestServer {
 	}
 	cfg := &config.AppConfig{
 		JWTSecret: testJWTSecret, JWTAccessExpire: 30 * time.Minute, JWTRefreshExpire: 24 * time.Hour,
-		PublicAPIBaseURL: testIssuer, MCPResourceURL: testResource, OAuthConsentURL: testConsentURL,
+		PublicAPIBaseURL: testIssuer, OAuthConsentURL: testConsentURL,
 	}
 	svc := service.NewMCPOAuthService(cfg, server.fetcher, server.state, server.store, service.NewTokenService(cfg))
 	NewMCPOAuthHandler(svc).Register(server.router)
@@ -334,6 +334,7 @@ func TestMCPOAuthAuthorizeRejectsInvalidRequestsWithoutRedirect(t *testing.T) {
 		{"missing pkce", func(v url.Values) { v.Del("code_challenge") }, "invalid_request"},
 		{"plain pkce", func(v url.Values) { v.Set("code_challenge_method", "plain") }, "invalid_request"},
 		{"unknown scope", func(v url.Values) { v.Set("scope", "chat:read admin") }, "invalid_scope"},
+		{"retired MCP resource", func(v url.Values) { v.Set("resource", testIssuer+"/mcp") }, "invalid_target"},
 		{"other resource", func(v url.Values) { v.Set("resource", "https://other.example/mcp") }, "invalid_target"},
 		{"missing resource", func(v url.Values) { v.Del("resource") }, "invalid_target"},
 		{"http client id", func(v url.Values) { v.Set("client_id", "http://client.example/c.json") }, "invalid_request"},
