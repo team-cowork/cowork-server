@@ -67,7 +67,7 @@ def wait_for_broker(admin):
 
 def reconcile_topics(admin, topics):
     creations = [
-        NewTopic(name, num_partitions=spec["partitions"], replication_factor=1, config=spec["config"])
+        NewTopic(name, num_partitions=spec["partitions"], replication_factor=-1, config=spec["config"])
         for name, spec in topics.items()
     ]
     for future in admin.create_topics(creations, request_timeout=REQUEST_TIMEOUT).values():
