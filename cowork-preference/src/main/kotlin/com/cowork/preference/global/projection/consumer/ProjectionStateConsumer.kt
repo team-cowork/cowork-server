@@ -17,6 +17,7 @@ import io.vertx.kafka.client.common.TopicPartition
 import io.vertx.kafka.client.consumer.KafkaConsumer
 import io.vertx.kafka.client.consumer.KafkaConsumerRecord
 import io.vertx.kafka.client.consumer.KafkaConsumerRecords
+import io.vertx.kafka.client.consumer.OffsetAndMetadata
 import io.vertx.kotlin.coroutines.coAwait
 import io.vertx.kotlin.coroutines.dispatcher
 import kotlinx.coroutines.CancellationException
@@ -118,7 +119,7 @@ class ProjectionStateConsumer(
                     awaitConsumerOperation { consumer.pause(currentAssignment.partitions) }
                 }
                 if (checkpointRangeBlocked.get()) return@launch
-                processBatchWithRetry(records)
+                processBatchWithRetry(records, currentAssignment)
                 if (checkpointRangeBlocked.get()) return@launch
                 resumeAssignment(currentAssignment)
             }
@@ -167,8 +168,9 @@ class ProjectionStateConsumer(
             // Enter the drain before dispatch so successive reassignments cannot skip an older worker's cleanup.
             withContext(NonCancellable) { previousJob?.join() }
             currentCoroutineContext().ensureActive()
-            val localRangeViolation = initializeAssignedPartitionsWithRetry(partitions)
+            val localRangeViolation = initializeAssignedPartitionsWithRetry(currentAssignment)
             checkpointRangeBlocked.set(localRangeViolation)
+            currentAssignment.scope.launch { publishAppliedOffsets(currentAssignment) }
             assignmentBlocked.set(false)
             readiness.markInitialized()
             refreshReadiness()
@@ -180,8 +182,9 @@ class ProjectionStateConsumer(
         }
     }
 
-    private suspend fun initializeAssignedPartitionsWithRetry(partitions: Set<TopicPartition>): Boolean =
+    private suspend fun initializeAssignedPartitionsWithRetry(currentAssignment: Assignment): Boolean =
         retry("initialize assigned partition checkpoints") {
+            val partitions = currentAssignment.partitions
             awaitConsumerOperation { consumer.pause(partitions) }
             val topicState = topicIdentity.topicState(topic)
             currentCoroutineContext().ensureActive()
@@ -196,7 +199,8 @@ class ProjectionStateConsumer(
             )
             currentCoroutineContext().ensureActive()
             partitions.sortedBy(TopicPartition::getPartition).forEach { partition ->
-                val seekOffset = requireNotNull(result.seekOffsets[partition.partition])
+                val decision = result.assigned.getValue(partition.partition)
+                val seekOffset = decision.seekOffset
                 awaitConsumerOperation { consumer.seek(partition, seekOffset) }
                 logger().info(
                     "Kafka projection partition initialized topic={} partition={} checkpoint={} topicId={}",
@@ -206,18 +210,40 @@ class ProjectionStateConsumer(
                     topicState.topicId,
                 )
             }
+            for (partition in partitions) {
+                val decision = result.assigned.getValue(partition.partition)
+                if (decision.invalidCheckpointOffset == null) {
+                    currentAssignment.pendingOffsets[partition] = decision.seekOffset
+                }
+            }
             assignedTopicId = topicState.topicId
             result.invalidCheckpoint
         }
 
-    private suspend fun processBatchWithRetry(records: KafkaConsumerRecords<String, String>) {
+    private suspend fun publishAppliedOffsets(currentAssignment: Assignment) {
+        while (true) {
+            retry("commit applied projection offsets") {
+                val pending = currentAssignment.pendingOffsets.toMap()
+                if (pending.isEmpty()) return@retry
+                val offsets = pending.mapValues { (_, nextOffset) -> OffsetAndMetadata(nextOffset, "") }
+                awaitConsumerOperation { consumer.commit(offsets) }
+                pending.forEach { (partition, offset) -> currentAssignment.pendingOffsets.remove(partition, offset) }
+            }
+            delay(OFFSET_COMMIT_INTERVAL)
+        }
+    }
+
+    private suspend fun processBatchWithRetry(
+        records: KafkaConsumerRecords<String, String>,
+        currentAssignment: Assignment,
+    ) {
         val rangeIsValid = retry("validate batch checkpoint range") {
             validateBatchCheckpointRange(records)
         }
         if (!rangeIsValid) return
         for (index in 0 until records.size()) {
             if (checkpointRangeBlocked.get()) return
-            processWithRetry(records.recordAt(index))
+            processWithRetry(records.recordAt(index), currentAssignment)
         }
     }
 
@@ -236,7 +262,7 @@ class ProjectionStateConsumer(
         return !rangeViolation
     }
 
-    private suspend fun processWithRetry(record: KafkaConsumerRecord<String, String>) {
+    private suspend fun processWithRetry(record: KafkaConsumerRecord<String, String>, currentAssignment: Assignment) {
         val partition = TopicPartition(record.topic(), record.partition())
         while (true) {
             currentCoroutineContext().ensureActive()
@@ -244,6 +270,8 @@ class ProjectionStateConsumer(
             val checkpoint = checkpoint(record.partition(), record.offset() + 1)
             try {
                 processRecord(checkpoint, record)
+                currentCoroutineContext().ensureActive()
+                currentAssignment.pendingOffsets[partition] = checkpoint.nextOffset
                 if (checkpointRangeBlocked.get()) return
                 retry("align consumer position with database checkpoint") {
                     if (checkpointRangeBlocked.get()) return@retry
@@ -446,10 +474,12 @@ class ProjectionStateConsumer(
 
     private companion object {
         val RETRY_DELAY: Duration = 1.seconds
+        val OFFSET_COMMIT_INTERVAL: Duration = 1.seconds
         val READINESS_REFRESH_INTERVAL: Duration = 1.seconds
     }
 
     private class Assignment(val partitions: Set<TopicPartition>, val scope: CoroutineScope) {
+        val pendingOffsets = mutableMapOf<TopicPartition, Long>()
         var acceptingBatches = false
         var replayRequired = false
     }

@@ -37,9 +37,14 @@ import com.cowork.preference.domain.setting.cache.PreferenceCache
 import com.cowork.preference.domain.setting.command.GithubRepoSettingCommandConsumer
 import com.cowork.preference.domain.setting.command.GithubRepoSettingCommandProcessor
 import com.cowork.preference.domain.setting.command.repository.GithubRepoSettingCommandInboxRepository
+import com.cowork.preference.domain.setting.event.TeamAgentPolicyAckConsumer
+import com.cowork.preference.domain.setting.event.TeamAgentPolicyRetirementConsumer
 import com.cowork.preference.domain.setting.presentation.PreferenceHandler
 import com.cowork.preference.domain.setting.repository.PreferenceRepository
+import com.cowork.preference.domain.setting.repository.TeamAgentPolicyAckRepository
 import com.cowork.preference.domain.setting.service.PreferenceService
+import com.cowork.preference.domain.setting.service.TeamAgentPolicyConfirmation
+import com.cowork.preference.domain.setting.service.agentPolicyConsumers
 import com.cowork.preference.domain.teamrole.command.TeamRoleCommandConsumer
 import com.cowork.preference.domain.teamrole.command.TeamRoleCommandProcessor
 import com.cowork.preference.domain.teamrole.command.repository.TeamRoleCommandInboxRepository
@@ -106,6 +111,8 @@ class MainVerticle : AbstractVerticle() {
     private lateinit var dmParticipantProjectionConsumer: ProjectionStateConsumer
     private lateinit var teamRoleCommandConsumer: TeamRoleCommandConsumer
     private lateinit var githubRepoSettingCommandConsumer: GithubRepoSettingCommandConsumer
+    private var teamAgentPolicyAckConsumers = emptyList<TeamAgentPolicyAckConsumer>()
+    private var teamAgentPolicyRetirementConsumer: TeamAgentPolicyRetirementConsumer? = null
     private lateinit var channelRolePolicyCommandConsumer: ChannelRolePolicyCommandConsumer
     private lateinit var projectionTopicIdentity: ProjectionTopicIdentityProvider
 
@@ -154,7 +161,13 @@ class MainVerticle : AbstractVerticle() {
         )
         projectionTopicIdentity = ProjectionTopicIdentityProvider(appConfig.kafka.bootstrapServers)
 
-        val prefService = PreferenceService(prefRepo, preferenceCache, outboxRepository)
+        val teamAgentPolicyAckRepository = TeamAgentPolicyAckRepository(pool)
+        val prefService = PreferenceService(
+            prefRepo,
+            preferenceCache,
+            outboxRepository,
+            TeamAgentPolicyConfirmation(teamAgentPolicyAckRepository::confirmAttempt),
+        )
         val notifService = NotificationService(notifRepo, outboxRepository)
         val projectAccessRepo = ProjectAccessStateRepository(outboxRepository)
         val teamAccessRepo = TeamAccessStateRepository(outboxRepository)
@@ -270,7 +283,7 @@ class MainVerticle : AbstractVerticle() {
         )
         EffectivePermissionHandler(effectivePermissionService, scope).routes(router)
 
-        scheduleExpiryChecks(prefService, preferenceCache, webhookService)
+        scheduleExpiryChecks(prefService, preferenceCache, webhookService, teamAgentPolicyAckRepository)
         scheduleCacheRepair(preferenceCache)
         val snapshotPublisher = PreferenceSnapshotPublisher(
             projectAccessRepository = projectAccessRepo,
@@ -398,6 +411,19 @@ class MainVerticle : AbstractVerticle() {
         )
         githubRepoSettingCommandConsumer.start()
 
+        teamAgentPolicyAckConsumers = agentPolicyConsumers.map {
+            TeamAgentPolicyAckConsumer(vertx, appConfig.kafka.bootstrapServers, it, teamAgentPolicyAckRepository, scope)
+                .also(TeamAgentPolicyAckConsumer::start)
+        }
+
+        teamAgentPolicyRetirementConsumer = TeamAgentPolicyRetirementConsumer(
+            vertx,
+            appConfig.kafka.bootstrapServers,
+            scope,
+            teamAgentPolicyAckRepository,
+            outboxRepository,
+        ).also(TeamAgentPolicyRetirementConsumer::start)
+
         channelRolePolicyCommandConsumer = ChannelRolePolicyCommandConsumer(
             vertx = vertx,
             bootstrapServers = appConfig.kafka.bootstrapServers,
@@ -424,12 +450,20 @@ class MainVerticle : AbstractVerticle() {
         prefService: PreferenceService,
         cache: PreferenceCache,
         webhookService: WebhookService,
+        teamAgentPolicyAckRepository: TeamAgentPolicyAckRepository,
     ) {
         vertx.setPeriodic(60_000L) {
             scope.launch(vertx.dispatcher()) {
                 runCatchingCancellable { webhookService.clearExpiredReplaySecrets() }
                     .onFailure {
                         this@MainVerticle.logger().error("Failed to clear expired webhook response secrets", it)
+                    }
+                runCatchingCancellable { teamAgentPolicyAckRepository.clearExpired() }
+                    .onFailure {
+                        this@MainVerticle.logger().error(
+                            "Failed to clear expired team agent policy acknowledgments",
+                            it,
+                        )
                     }
                 checkExpiredStatuses(prefService, cache)
             }
@@ -530,6 +564,8 @@ class MainVerticle : AbstractVerticle() {
         if (::preferenceOutboxDispatcher.isInitialized) preferenceOutboxDispatcher.close()
 
         val quiesceFutures = mutableListOf<Future<Void>>()
+        teamAgentPolicyAckConsumers.forEach { quiesceFutures.add(it.close()) }
+        teamAgentPolicyRetirementConsumer?.let { quiesceFutures.add(it.close()) }
         if (::githubRepoSettingCommandConsumer.isInitialized) {
             quiesceFutures.add(githubRepoSettingCommandConsumer.close())
         }

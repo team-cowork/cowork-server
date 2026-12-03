@@ -373,11 +373,6 @@ func toRecord(row deliveryRow) (delivery.Record, error) {
 			return delivery.Record{}, err
 		}
 	}
-	var errClass *delivery.ErrorClass
-	if row.LastErrorClass != nil {
-		ec := delivery.ErrorClass(*row.LastErrorClass)
-		errClass = &ec
-	}
 	var claimToken string
 	if row.ClaimToken != nil {
 		claimToken = *row.ClaimToken
@@ -390,12 +385,6 @@ func toRecord(row deliveryRow) (delivery.Record, error) {
 		Title:          row.Title,
 		Body:           row.Body,
 		Data:           data,
-		Status:         delivery.Status(row.Status),
-		AttemptCount:   row.AttemptCount,
-		NextAttemptAt:  row.NextAttemptAt,
-		LastErrorClass: errClass,
 		ClaimToken:     claimToken,
-		CreatedAt:      row.CreatedAt,
-		UpdatedAt:      row.UpdatedAt,
 	}, nil
 }

@@ -43,34 +43,31 @@ func TestGitHubLoginRequiresCompleteConfiguration(t *testing.T) {
 
 func TestMCPOAuthConfiguration(t *testing.T) {
 	for _, tc := range []struct {
-		base, resource, consent             string
-		wantBase, wantResource, wantConsent string
-		valid                               bool
+		base, consent, wantBase, wantConsent string
+		valid                                bool
 	}{
-		{"", "", "", "", "", "", false},
-		{"https://api.cowork.example/", "", "", "https://api.cowork.example", "https://api.cowork.example/mcp", "cowork://oauth/consent", true},
-		{"https://api.cowork.example", "https://MCP.cowork.example:443/mcp/", "https://web.cowork.example/oauth/consent", "https://api.cowork.example", "https://mcp.cowork.example/mcp", "https://web.cowork.example/oauth/consent", true},
-		{"http://localhost:8080", "", "http://127.0.0.1:3000/consent", "http://localhost:8080", "http://localhost:8080/mcp", "http://127.0.0.1:3000/consent", true},
-		{"http://api.cowork.example", "", "", "", "", "", false},
-		{"https://user@api.cowork.example", "", "", "", "", "", false},
-		{"https://api.cowork.example?x=1", "", "", "", "", "", false},
-		{"https://api.cowork.example#x", "", "", "", "", "", false},
-		{"https://api.cowork.example", "http://mcp.cowork.example/mcp", "", "", "", "", false},
-		{"https://api.cowork.example", "https://mcp.cowork.example/mcp#x", "", "", "", "", false},
-		{"https://api.cowork.example", "", "javascript://oauth/consent", "", "", "", false},
-		{"https://api.cowork.example", "", "cowork://oauth/consent?x=1", "", "", "", false},
-		{"https://api.cowork.example", "", "cowork:///consent", "", "", "", false},
-		{"https://api.cowork.example", "", "http://web.cowork.example/consent", "", "", "", false},
+		{"", "", "", "", false},
+		{"https://API.cowork.example:443/", "", "https://api.cowork.example", "cowork://oauth/consent", true},
+		{"https://api.cowork.example", "https://web.cowork.example/oauth/consent", "https://api.cowork.example", "https://web.cowork.example/oauth/consent", true},
+		{"http://localhost:8080", "http://127.0.0.1:3000/consent", "http://localhost:8080", "http://127.0.0.1:3000/consent", true},
+		{"https://api.cowork.example/mcp", "", "", "", false},
+		{"http://api.cowork.example", "", "", "", false},
+		{"https://user@api.cowork.example", "", "", "", false},
+		{"https://api.cowork.example?x=1", "", "", "", false},
+		{"https://api.cowork.example#x", "", "", "", false},
+		{"https://api.cowork.example", "javascript://oauth/consent", "", "", false},
+		{"https://api.cowork.example", "cowork://oauth/consent?x=1", "", "", false},
+		{"https://api.cowork.example", "cowork:///consent", "", "", false},
+		{"https://api.cowork.example", "http://web.cowork.example/consent", "", "", false},
 	} {
 		t.Setenv("PUBLIC_API_BASE_URL", tc.base)
-		t.Setenv("MCP_RESOURCE_URL", tc.resource)
 		t.Setenv("OAUTH_CONSENT_URL", tc.consent)
 		cfg := &AppConfig{}
 		err := cfg.loadMCPOAuth()
 		if (err == nil) != tc.valid {
 			t.Fatalf("case=%+v err=%v", tc, err)
 		}
-		if tc.valid && (cfg.PublicAPIBaseURL != tc.wantBase || cfg.MCPResourceURL != tc.wantResource || cfg.OAuthConsentURL != tc.wantConsent) {
+		if tc.valid && (cfg.PublicAPIBaseURL != tc.wantBase || cfg.OAuthConsentURL != tc.wantConsent) {
 			t.Fatalf("case=%+v cfg=%+v", tc, cfg)
 		}
 	}

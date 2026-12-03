@@ -1,8 +1,10 @@
 package com.cowork.channel.domain.meetingNote.presentation.data.request
 
+import com.cowork.channel.global.validation.NotBlankText
 import org.hibernate.validator.constraints.CodePointLength
 
 data class CreateTemplateSectionRequest(
+    @field:NotBlankText(message = "템플릿 섹션 제목은 공백일 수 없습니다.")
     @field:CodePointLength(max = 100, message = "템플릿 섹션 제목은 100자를 초과할 수 없습니다.")
     val title: String,
     val type: String,

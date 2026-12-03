@@ -97,7 +97,9 @@ jobs:
         env:
           SERVICE: ${{ matrix.service }}
         run: python3 -m deploy.production.release stamp --service "$SERVICE"
+      # build-image sets up its own Buildx builder, and imagetools works with the default builder. (d1ng1724, 2026-12-03T01:16:30Z)
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+        if: ${{ !matrix.application }}
       - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4
         with:
           registry: ghcr.io
@@ -204,7 +206,6 @@ jobs:
           GH_VARIABLE_JWT_ACCESS_EXPIRE: ${{ contains(matrix.variable_names, 'JWT_ACCESS_EXPIRE') && vars.JWT_ACCESS_EXPIRE || '' }}
           GH_VARIABLE_JWT_REFRESH_EXPIRE: ${{ contains(matrix.variable_names, 'JWT_REFRESH_EXPIRE') && vars.JWT_REFRESH_EXPIRE || '' }}
           GH_VARIABLE_LIVEKIT_WS_URL: ${{ contains(matrix.variable_names, 'LIVEKIT_WS_URL') && vars.LIVEKIT_WS_URL || '' }}
-          GH_VARIABLE_MCP_RESOURCE_URL: ${{ contains(matrix.variable_names, 'MCP_RESOURCE_URL') && vars.MCP_RESOURCE_URL || '' }}
           GH_VARIABLE_NOTION_ACCOUNT_SHARE_CLIENT_ID: ${{ contains(matrix.variable_names, 'NOTION_ACCOUNT_SHARE_CLIENT_ID') && vars.NOTION_ACCOUNT_SHARE_CLIENT_ID || '' }}
           GH_VARIABLE_OAUTH_CONSENT_URL: ${{ contains(matrix.variable_names, 'OAUTH_CONSENT_URL') && vars.OAUTH_CONSENT_URL || '' }}
           GH_VARIABLE_PUBLIC_API_BASE_URL: ${{ contains(matrix.variable_names, 'PUBLIC_API_BASE_URL') && vars.PUBLIC_API_BASE_URL || '' }}
@@ -338,6 +339,8 @@ jobs:
 
   apply:
     name: Apply All Production VMs
+    outputs:
+      deployment_id: ${{ steps.deployment.outputs.id }}
     needs: [prepare, manifest]
     if: >-
       !cancelled() && needs.prepare.result == 'success' &&
@@ -458,6 +461,42 @@ jobs:
           RELEASE_SHA: ${{ needs.prepare.outputs.source_sha }}
         run: python3 -m deploy.production.release publish
 
+  announce-release:
+    name: Announce Deployed Release to ${{ matrix.channel }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - channel: desktop
+            webhook: DISCORD_RELEASE_WEBHOOK_URL
+          - channel: web
+            webhook: DISCORD_WEB_RELEASE_WEBHOOK_URL
+          - channel: mobile
+            webhook: DISCORD_MOBILE_RELEASE_WEBHOOK_URL
+    needs: [prepare, apply, publish]
+    if: >-
+      !cancelled() && needs.apply.result == 'success' && needs.publish.result == 'success' &&
+      needs.prepare.outputs.mode != 'plan'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      deployments: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Send Release Summary To Discord
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: v${{ needs.prepare.outputs.version }}
+          SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
+          DEPLOYMENT_ID: ${{ needs.apply.outputs.deployment_id }}
+          DISCORD_CHANNEL: ${{ matrix.channel }}
+          DISCORD_WEBHOOK_URL: ${{ secrets[matrix.webhook] }}
+        run: python3 -m deploy.production.announce_release
+
   notify:
     name: Send Deployment Notification
     runs-on: ubuntu-latest
@@ -508,10 +547,12 @@ jobs:
             apply) operation="현재 선언 적용"; apply_label="클러스터 배포" ;;
             *) operation="릴리스 배포"; apply_label="클러스터 배포" ;;
           esac
-          echo "status=${status}" >> "$GITHUB_OUTPUT"
-          echo "color=${color}" >> "$GITHUB_OUTPUT"
-          echo "operation=${operation}" >> "$GITHUB_OUTPUT"
-          echo "apply_label=${apply_label}" >> "$GITHUB_OUTPUT"
+          {
+            echo "status=${status}"
+            echo "color=${color}"
+            echo "operation=${operation}"
+            echo "apply_label=${apply_label}"
+          } >> "$GITHUB_OUTPUT"
       - name: Send Discord Notification
         uses: sarisia/actions-status-discord@eb045afee445dc055c18d3d90bd0f244fd062708 # v1
         with:

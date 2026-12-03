@@ -1,10 +1,14 @@
 ---
 paths:
-  - "cowork-*/src/main/**/*.{kt,java}"
-  - "cowork-*/src/**/*.ts"
+  - "cowork-*/src/main/**/{presentation,openapi,swagger}/**"
+  - "cowork-*/src/main/**/*{Controller,OpenApiConfig}.{kt,java}"
+  - "cowork-{chat,github}/src/**/*.{controller,decorator,dto}.ts"
+  - "cowork-{chat,github}/src/**/swagger*.ts"
+  - "cowork-{chat,github}/src/main.ts"
   - "cowork-*/internal/apidoc/**"
   - "cowork-user/src/Http/**"
   - "cowork-applet/app/**/*Controller.scala"
+  - "cowork-applet/app/**/swagger/**"
   - "cowork-applet/conf/routes"
   - "cowork-applet/conf/swagger.yml"
   - "**/openapi.{json,yaml,yml}"

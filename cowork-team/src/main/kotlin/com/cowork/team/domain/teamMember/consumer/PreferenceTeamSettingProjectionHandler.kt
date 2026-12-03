@@ -1,33 +1,47 @@
 package com.cowork.team.domain.teamMember.consumer
 
-import com.cowork.team.domain.teamMember.projection.TeamSettingProjection
-import com.cowork.team.domain.teamMember.projection.TeamSettingProjectionRepository
 import com.cowork.team.global.toProjectionPrecision
+import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
+import java.time.LocalDateTime
+import java.time.ZoneOffset
 
 @Component
 class PreferenceTeamSettingProjectionHandler(
-    private val teamSettingProjectionRepository: TeamSettingProjectionRepository,
+    private val jdbcTemplate: JdbcTemplate,
+    private val teamAgentPolicyAckPublisher: TeamAgentPolicyAckPublisher,
 ) {
-
-    /**
-     * Preference snapshot은 저장된 version을 그대로 다시 보내면서 새로 추가된 필드를 채울 수 있으므로
-     * 같은 version도 다시 적용한다. 닉네임 형식 필드가 없는 과거 record는 안내를 끈 것으로 본다.
-     */
     @Transactional
     fun handle(event: PreferenceTeamSettingEvent) {
-        val occurredAt = event.occurredAt.toProjectionPrecision()
-        val existing = teamSettingProjectionRepository.findById(event.teamId).orElse(null)
-        if (existing?.sourceOccurredAt?.toProjectionPrecision()?.isAfter(occurredAt) == true) return
-
+        val version = LocalDateTime.ofInstant(event.occurredAt.toProjectionPrecision(), ZoneOffset.UTC)
         val example = event.nicknameFormatExample?.takeIf { it.isNotBlank() }
-        val setting = existing ?: TeamSettingProjection(teamId = event.teamId, sourceOccurredAt = occurredAt)
-        setting.applyUpsert(
-            nicknameFormatEnforced = event.nicknameFormatEnforced == true && example != null,
-            nicknameFormatExample = example,
-            occurredAt = occurredAt,
+        jdbcTemplate.update(
+            """
+            INSERT INTO tb_team_setting_projections
+                (team_id, nickname_format_enforced, nickname_format_example, source_occurred_at, agent_access_allowed)
+            VALUES (?, ?, ?, ?, COALESCE(?, TRUE))
+            ON DUPLICATE KEY UPDATE
+                nickname_format_enforced = IF(VALUES(source_occurred_at) >= source_occurred_at,
+                    VALUES(nickname_format_enforced), nickname_format_enforced),
+                nickname_format_example = IF(VALUES(source_occurred_at) >= source_occurred_at,
+                    VALUES(nickname_format_example), nickname_format_example),
+                agent_access_allowed = IF(VALUES(source_occurred_at) >= source_occurred_at,
+                    COALESCE(?, agent_access_allowed), agent_access_allowed),
+                source_occurred_at = GREATEST(VALUES(source_occurred_at), source_occurred_at)
+            """.trimIndent(),
+            event.teamId,
+            event.nicknameFormatEnforced == true && example != null,
+            example,
+            version,
+            event.agentAccessAllowed,
+            event.agentAccessAllowed,
         )
-        teamSettingProjectionRepository.save(setting)
+
+        val attemptId = event.agentPolicyAttemptId
+        val expiresAt = event.agentPolicyAttemptExpiresAt
+        if (attemptId != null && expiresAt != null) {
+            teamAgentPolicyAckPublisher.stageAppliedAttempt(event.teamId, attemptId, version, expiresAt)
+        }
     }
 }

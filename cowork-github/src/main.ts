@@ -1,14 +1,15 @@
 import {readFileSync} from 'node:fs';
-import {Logger, ValidationPipe} from '@nestjs/common';
+import {ValidationPipe} from '@nestjs/common';
 import {NestFactory} from '@nestjs/core';
 import {type MicroserviceOptions, Transport} from '@nestjs/microservices';
 import {Logger as PinoLogger} from 'nestjs-pino';
+import {monitorProcessExceptions} from './unhandled-exception.js';
 import {AppConfigService} from './config/app-config.service.js';
 import {setupSwagger} from './config/swagger.js';
 
 async function bootstrap() {
 	const {AppModule: appModule} = await import('./app.module.js');
-	const app = await NestFactory.create(appModule, {rawBody: true, bufferLogs: true});
+	const app = await NestFactory.create(appModule, {rawBody: true, bufferLogs: true, abortOnError: false});
 	app.useLogger(app.get(PinoLogger));
 	const config = app.get(AppConfigService);
 
@@ -43,10 +44,5 @@ async function bootstrap() {
 	await app.listen(config.port);
 }
 
-try {
-	await bootstrap();
-} catch (error) {
-	new Logger('Bootstrap').error('Application failed to start', error instanceof Error ? error.stack : String(error));
-	// A rejected top-level await terminates with exit code 1 even when Redis clients keep sockets open.
-	throw error;
-}
+monitorProcessExceptions();
+await bootstrap();

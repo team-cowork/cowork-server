@@ -63,7 +63,15 @@ public class RoadmapAccessGuard {
     }
 
     public boolean canReadTeam(Long teamId, Long userId) {
-        return accountAllows(userId, "read_all_team_roadmaps") || (teamId != null && activeMember(teamId, userId));
+        return canReadAllTeams(userId) || canReadTeamAsMember(teamId, userId);
+    }
+
+    public boolean canReadAllTeams(Long userId) {
+        return accountAllows(userId, "read_all_team_roadmaps");
+    }
+
+    public boolean canReadTeamAsMember(Long teamId, Long userId) {
+        return teamId != null && activeMember(teamId, userId);
     }
 
     public void requireAssignmentCreation(Long userId, Long teamId) {

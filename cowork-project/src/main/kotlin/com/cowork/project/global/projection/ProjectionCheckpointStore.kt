@@ -19,7 +19,7 @@ class ProjectionCheckpointStore(
         topicId: String,
         ranges: List<ProjectionPartitionRange>,
         assignedPartitions: Set<Int>,
-    ): Map<Int, Long> {
+    ): Map<Int, ProjectionSeekDecision> {
         ranges.forEach { range ->
             jdbcTemplate.update(
                 """
@@ -44,7 +44,7 @@ class ProjectionCheckpointStore(
         }
 
         val existing = findCheckpoints(stream)
-        val seeks = mutableMapOf<Int, Long>()
+        val seeks = mutableMapOf<Int, ProjectionSeekDecision>()
         ranges.filter { it.partition in assignedPartitions }.forEach { range ->
             val decision = ProjectionCatchUpPolicy.seekDecision(
                 existing[range.partition],
@@ -65,7 +65,7 @@ class ProjectionCheckpointStore(
                 )
             }
             ensureCheckpointState(stream, range.partition, decision)
-            seeks[range.partition] = decision.seekOffset
+            seeks[range.partition] = decision
         }
         return seeks
     }

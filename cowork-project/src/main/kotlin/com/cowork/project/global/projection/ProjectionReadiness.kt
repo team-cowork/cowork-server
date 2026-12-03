@@ -1,6 +1,7 @@
 package com.cowork.project.global.projection
 
 import org.apache.kafka.clients.consumer.Consumer
+import org.apache.kafka.clients.consumer.OffsetAndMetadata
 import org.apache.kafka.common.TopicPartition
 import org.apache.kafka.common.errors.InterruptException
 import org.apache.kafka.common.errors.WakeupException
@@ -153,15 +154,21 @@ class ProjectionAssignmentCoordinator(
             )
         }
         val assignedPartitions = partitions.filter { it.topic() == projectionStream.topic }
-        val seekOffsets = projectionCheckpointStore.initializeAssignment(
+        val decisions = projectionCheckpointStore.initializeAssignment(
             projectionStream,
             topicId,
             ranges,
             assignedPartitions.mapTo(mutableSetOf()) { it.partition() },
         )
+        val offsets = mutableMapOf<TopicPartition, OffsetAndMetadata>()
         assignedPartitions.forEach { partition ->
-            consumer.seek(partition, requireNotNull(seekOffsets[partition.partition()]))
+            val decision = decisions.getValue(partition.partition())
+            consumer.seek(partition, decision.seekOffset)
+            if (decision.invalidCheckpointOffset == null) {
+                offsets[partition] = OffsetAndMetadata(decision.seekOffset)
+            }
         }
+        if (offsets.isNotEmpty()) consumer.commitSync(offsets, CONSUMER_API_TIMEOUT)
         projectionTopicGenerationRegistry.markAssigned(projectionStream, topicId)
         projectionReadinessState.markInitialized(projectionStream, assignedPartitions.isNotEmpty())
     }

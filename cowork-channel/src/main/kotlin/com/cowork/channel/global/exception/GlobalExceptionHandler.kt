@@ -1,5 +1,7 @@
 package com.cowork.channel.global.exception
 
+import com.cowork.channel.global.policy.TeamAgentAccess
+import com.fasterxml.jackson.annotation.JsonInclude
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.http.converter.HttpMessageNotReadableException
@@ -18,11 +20,21 @@ import org.springframework.web.ErrorResponse as SpringErrorResponse
 @RestControllerAdvice
 class GlobalExceptionHandler {
 
-    data class ErrorResponse(val message: String)
+    data class ErrorResponse(
+        val message: String,
+        @get:JsonInclude(JsonInclude.Include.NON_NULL)
+        val data: Map<String, String>? = null,
+    )
 
     @ExceptionHandler(ExpectedException::class)
-    fun handleExpectedException(e: ExpectedException): ResponseEntity<ErrorResponse> =
-        ResponseEntity.status(e.statusCode).body(ErrorResponse(e.message ?: e.statusCode.reasonPhrase))
+    fun handleExpectedException(e: ExpectedException): ResponseEntity<ErrorResponse> {
+        val data = if (e.statusCode == HttpStatus.FORBIDDEN && e.message == TeamAgentAccess.DENIED_MESSAGE) {
+            mapOf("reason" to TeamAgentAccess.DENIED_REASON)
+        } else {
+            null
+        }
+        return ResponseEntity.status(e.statusCode).body(ErrorResponse(e.message ?: e.statusCode.reasonPhrase, data))
+    }
 
     @ExceptionHandler(MethodArgumentNotValidException::class)
     fun handleMethodArgumentNotValid(e: MethodArgumentNotValidException): ResponseEntity<ErrorResponse> =

@@ -1,6 +1,7 @@
 package com.cowork.channel.global.consumer
 
 object Topics {
+    const val PREFERENCE_TEAM_SETTING_STATE = "preference.team-setting.state.v1"
     const val PROJECT_EVENT = "project.event.v2"
     const val TEAM_MEMBER_EVENT = "team.member.event"
     const val TEAM_LIFECYCLE = "team.lifecycle"

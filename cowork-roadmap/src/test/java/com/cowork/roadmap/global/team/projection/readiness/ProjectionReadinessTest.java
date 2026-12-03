@@ -15,10 +15,12 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
 import org.apache.kafka.clients.consumer.Consumer;
+import org.apache.kafka.clients.consumer.OffsetAndMetadata;
 import org.apache.kafka.common.PartitionInfo;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.errors.WakeupException;
@@ -28,6 +30,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import com.cowork.roadmap.global.team.projection.model.ProjectionBarrier;
 import com.cowork.roadmap.global.team.projection.model.ProjectionBrokerRange;
 import com.cowork.roadmap.global.team.projection.model.ProjectionCheckpoint;
+import com.cowork.roadmap.global.team.projection.model.ProjectionSeekDecision;
 import com.cowork.roadmap.global.team.projection.model.ProjectionTopicState;
 import com.cowork.roadmap.global.team.projection.topic.ProjectionTopicGenerationRegistry;
 import com.cowork.roadmap.global.team.projection.topic.ProjectionTopicIdentityProvider;
@@ -125,7 +128,7 @@ class ProjectionReadinessTest {
         stubCaughtUp();
         when(checkpoints.initializeAssignment(anyString(), anyString(), anyString(), anyList(), anySet()))
                 .thenThrow(new IllegalStateException("database unavailable"))
-                .thenReturn(Map.of(0, 5L));
+                .thenReturn(Map.of(0, new ProjectionSeekDecision(5L, TOPIC_ID, null)));
         readiness.onPartitionsAssigned(consumer, List.of(PARTITION));
         clearInvocations(consumer);
 
@@ -134,6 +137,7 @@ class ProjectionReadinessTest {
         assertTrue(readiness.isReady());
         assertEquals(TOPIC_ID, topicGeneration.requireTopicId());
         verify(consumer).seek(PARTITION, 5L);
+        verify(consumer).commitSync(Map.of(PARTITION, new OffsetAndMetadata(5L)), Duration.ofSeconds(10));
         verify(consumer, never()).enforceRebalance(anyString());
     }
 
@@ -221,7 +225,7 @@ class ProjectionReadinessTest {
         when(consumer.beginningOffsets(any())).thenReturn(Map.of(PARTITION, 0L));
         when(consumer.endOffsets(any())).thenReturn(Map.of(PARTITION, 5L));
         when(checkpoints.initializeAssignment(anyString(), anyString(), anyString(), anyList(), anySet()))
-                .thenReturn(Map.of(0, 5L));
+                .thenReturn(Map.of(0, new ProjectionSeekDecision(5L, TOPIC_ID, null)));
         when(checkpoints.findBarriers(GROUP, TOPIC)).thenReturn(Map.of(0, new ProjectionBarrier(TOPIC_ID, 5L)));
         when(checkpoints.findByTopic(GROUP, TOPIC))
                 .thenReturn(Map.of(0, new ProjectionCheckpoint(5L, TOPIC_ID, null, 3L)));

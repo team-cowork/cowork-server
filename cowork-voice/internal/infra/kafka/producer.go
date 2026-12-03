@@ -25,7 +25,7 @@ func NewProducer(security config.KafkaSecurity, brokers, topic string, messageTi
 		Balancer:     &kafka.Hash{},
 		BatchTimeout: 10 * time.Millisecond,
 		WriteTimeout: time.Duration(messageTimeoutMs) * time.Millisecond,
-		RequiredAcks: kafka.RequireOne,
+		RequiredAcks: kafka.RequireAll,
 		Async:        false,
 	}
 	return &Producer{writer: w, transport: transport}

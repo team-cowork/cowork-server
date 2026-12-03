@@ -165,7 +165,7 @@ public static class Router
         }
         catch (Exception exception) when (!context.Response.HasStarted)
         {
-            logger.LogError(exception, "Request failed request_id={RequestId}", requestId);
+            logger.LogError(LineLoggerProvider.UnhandledExceptionEvent, exception, "Request failed request_id={RequestId}", requestId);
             context.Response.StatusCode = 500;
         }
         finally

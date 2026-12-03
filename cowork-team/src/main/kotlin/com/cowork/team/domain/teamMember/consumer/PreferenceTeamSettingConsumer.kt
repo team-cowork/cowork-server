@@ -41,9 +41,20 @@ class PreferenceTeamSettingConsumer(
 
     private fun contractViolation(event: PreferenceTeamSettingEvent, key: String?): String? = when {
         event.eventType != "UPSERT" -> "지원하지 않는 eventType입니다."
+
         event.schemaVersion != SCHEMA_VERSION -> "지원하지 않는 schemaVersion입니다."
+
         event.teamId <= 0 -> "teamId는 양수여야 합니다."
+
         key != event.teamId.toString() -> "team setting aggregate key가 일치하지 않습니다."
+
+        (event.agentPolicyAttemptId == null) != (event.agentPolicyAttemptExpiresAt == null) ->
+            "정책 확인 ID와 만료 시각이 모두 필요합니다."
+
+        event.agentPolicyAttemptId != null &&
+            (event.agentPolicyAttemptId.version() != 4 || event.agentAccessAllowed == null) ->
+            "정책 확인 ID 또는 정책 값이 올바르지 않습니다."
+
         else -> null
     }
 

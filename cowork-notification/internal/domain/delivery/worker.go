@@ -14,11 +14,8 @@ const (
 	workerInterval       = 15 * time.Second
 	workerBatchSize      = 100
 	staleInProgressAfter = 2 * time.Minute
-	// attemptConcurrency bounds how many claimed rows Worker.tick sends to FCM at
-	// once. Attempting workerBatchSize rows one at a time would let a slow FCM
-	// response keep the tail of a batch IN_PROGRESS past staleInProgressAfter and
-	// stretch one tick far past workerInterval. Fanning attempts out keeps the whole
-	// claimed batch's wall-clock time well under that threshold.
+	// attemptConcurrency caps the number of concurrent delivery attempts. If all
+	// 100 sends take 30 seconds, 20 slots still require 150 seconds for sends alone.
 	attemptConcurrency = 20
 
 	// fcmSendTimeout bounds a single Send call. The Firebase Admin SDK's default HTTP
@@ -119,9 +116,9 @@ func (w *Worker) tick(ctx context.Context) {
 	w.purgeIfDue(ctx)
 }
 
-// attemptAll fans claimed rows out across a bounded worker pool so the whole batch's
-// wall-clock time cannot approach staleInProgressAfter even when FCM is slow. Each
-// row belongs to a different installation, so attempts share no mutable state.
+// attemptAll runs up to attemptConcurrency deliveries at a time and waits for all
+// claimed rows. Slow sends, installation lookups, and finalization can push the
+// batch past staleInProgressAfter.
 func (w *Worker) attemptAll(ctx context.Context, due []Record) {
 	if len(due) == 0 {
 		return

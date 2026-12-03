@@ -70,15 +70,15 @@ export class ChannelEventConsumer implements OnModuleInit, OnModuleDestroy {
 		}
 
 		const event = payload;
+		const eventTime = parseEventTime(event.occurredAt);
+		if (!eventTime) {
+			throw new ProjectionContractError('channel event occurredAt must be RFC3339');
+		}
+
 		if (messageKey !== `${event.channelId}`) {
 			throw new ProjectionContractError(
 				`channel event key does not match channelId [key=${messageKey ?? '<missing>'}, channelId=${event.channelId}]`,
 			);
-		}
-
-		const eventTime = parseEventTime(event.occurredAt);
-		if (!eventTime) {
-			throw new ProjectionContractError('channel event occurredAt must be RFC3339');
 		}
 
 		const deletionRecipientSocketIds = event.eventType === 'DELETED'
@@ -203,7 +203,6 @@ function hasValidChannelEventEnvelope(event: Partial<ChannelEvent>): boolean {
 		&& isSafePositiveInteger(event.channelId)
 		&& (event.teamId === null || isSafePositiveInteger(event.teamId))
 		&& (event.projectId === undefined || event.projectId === null || isSafePositiveInteger(event.projectId))
-		&& parseEventTime(event.occurredAt) !== null
 		&& (event.snapshot === undefined || typeof event.snapshot === 'boolean');
 }
 

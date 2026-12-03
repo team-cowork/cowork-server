@@ -50,22 +50,30 @@ class ProjectCalendarReminderScheduler(
         // 오래 멈췄다면 지난 리마인더를 한꺼번에 보내지 않고 최근 것만 보낸다.
         val after = maxOf(cursor.checkedAt, now.minus(MAX_CATCH_UP))
         if (!after.isBefore(now)) return
-        val candidates = projectCalendarEventRepository.findReminderCandidates(
-            after,
-            now.plus(CalendarReminderPolicy.MAX_LEAD).plusSeconds(1),
-        )
+        val latestStart = now.plus(CalendarReminderPolicy.MAX_LEAD)
+        val candidates = projectCalendarEventRepository.findReminderCandidates(after, latestStart.plusSeconds(1))
+        val remindersByEvent = candidates.mapNotNull { event ->
+            val due = CalendarReminderPolicy.due(event.series(), event.reminders, after, now)
+            if (due.isEmpty()) null else event to due
+        }
+        val delivered = remindersByEvent.asSequence()
+            .map { (event, _) -> event.id }
+            .chunked(DELIVERY_LOOKUP_BATCH_SIZE)
+            .flatMap {
+                projectCalendarReminderDeliveryRepository.findByEventIdInAndStartAtBetween(it, after, latestStart)
+            }
+            .mapTo(mutableSetOf()) { DeliveryKey(it.eventId, it.originalStartAt, it.startAt, it.minutesBefore) }
         val readers = mutableMapOf<Long, Set<Long>>()
         var published = 0
-        candidates.forEach { event ->
-            CalendarReminderPolicy.due(event.series(), event.reminders, after, now).forEach { due ->
-                val alreadySent = projectCalendarReminderDeliveryRepository
-                    .existsByEventIdAndOriginalStartAtAndStartAtAndMinutesBeforeEquals(
-                        event.id,
-                        due.occurrence.originalStartAt,
-                        due.occurrence.startAt,
-                        due.minutesBefore,
-                    )
-                if (alreadySent) return@forEach
+        remindersByEvent.forEach { (event, reminders) ->
+            reminders.forEach reminder@{ due ->
+                val key = DeliveryKey(
+                    event.id,
+                    due.occurrence.originalStartAt,
+                    due.occurrence.startAt,
+                    due.minutesBefore,
+                )
+                if (!delivered.add(key)) return@reminder
                 projectCalendarReminderDeliveryRepository.save(
                     ProjectCalendarReminderDelivery(
                         eventId = event.id,
@@ -83,7 +91,7 @@ class ProjectCalendarReminderScheduler(
                     event.attendeeUserIds,
                     projectReaders,
                 )
-                if (recipients.isEmpty()) return@forEach
+                if (recipients.isEmpty()) return@reminder
                 // 알림 서비스는 eventId로 중복을 거르므로 옮긴 발생분의 리마인더가 걸러지지 않게 실제 시작 시각도 넣는다.
                 val notificationId = "calendar-reminder:${event.id}:${due.occurrence.originalStartAt}:" +
                     "${due.occurrence.startAt}:${due.minutesBefore}"
@@ -115,8 +123,16 @@ class ProjectCalendarReminderScheduler(
         if (published > 0) log.info("Published {} calendar reminders", published)
     }
 
+    private data class DeliveryKey(
+        val eventId: Long,
+        val originalStartAt: Instant,
+        val startAt: Instant,
+        val minutesBefore: Int,
+    )
+
     private companion object {
         const val INTERVAL_MS = 60_000L
+        const val DELIVERY_LOOKUP_BATCH_SIZE = 500
         const val NOTIFICATION_TOPIC = "notification.trigger"
         const val CALENDAR_EVENT_REMINDER = "CALENDAR_EVENT_REMINDER"
         val MAX_CATCH_UP: Duration = Duration.ofMinutes(10)

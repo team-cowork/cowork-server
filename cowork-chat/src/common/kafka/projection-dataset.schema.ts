@@ -28,6 +28,9 @@ export class ProjectionDataset {
     */
 	@prop({type: String, default: null}) topicId!: Nullable<string>;
 	@prop({required: true}) datasetGeneration!: string;
+	@prop({type: String}) retirementReason?: string;
+	@prop({type: Boolean}) retirementAccepted?: boolean;
+	@prop({type: String}) rebuildAuthorizedGeneration?: string;
 	@prop({required: true}) mode!: ProjectionRunMode;
 	@prop({required: true}) status!: ProjectionDatasetStatus;
 	@prop({type: String, default: null}) reason!: Nullable<string>;

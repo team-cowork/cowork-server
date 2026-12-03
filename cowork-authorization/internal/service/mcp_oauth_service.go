@@ -163,7 +163,7 @@ func NewMCPOAuthService(
 ) *MCPOAuthService {
 	return &MCPOAuthService{
 		issuer:     cfg.PublicAPIBaseURL,
-		resource:   cfg.MCPResourceURL,
+		resource:   cfg.PublicAPIBaseURL + "/",
 		consentURL: cfg.OAuthConsentURL,
 		fetcher:    fetcher,
 		state:      state,
@@ -187,6 +187,24 @@ func (s *MCPOAuthService) Metadata() OAuthServerMetadata {
 	}
 }
 
+func (s *MCPOAuthService) clientMetadata(ctx context.Context, clientID string) (*OAuthClientMetadata, error) {
+	if clientID == "urn:cowork:mcp:local" {
+		return &OAuthClientMetadata{
+			ClientID: clientID, ClientName: "cowork MCP",
+			RedirectURIs: []string{"http://127.0.0.1/callback"},
+		}, nil
+	}
+	if _, err := domain.ValidateClientIDURL(clientID); err != nil {
+		return nil, oauthError("invalid_request", err.Error())
+	}
+	metadata, err := s.fetcher.Fetch(ctx, clientID)
+	if err != nil {
+		slog.Warn("Reject client metadata document", "client_id", clientID, "err", err)
+		return nil, oauthError("invalid_request", "client metadata document is unavailable or invalid")
+	}
+	return metadata, nil
+}
+
 // Authorize validates an authorization request, stores it and returns the consent screen URL.
 // Every validation failure is an *OAuthError for the caller to show instead of redirecting.
 func (s *MCPOAuthService) Authorize(ctx context.Context, params url.Values) (string, error) {
@@ -201,9 +219,6 @@ func (s *MCPOAuthService) Authorize(ctx context.Context, params url.Values) (str
 		return "", oauthError("unsupported_response_type", "response_type must be code")
 	}
 	clientID := params.Get("client_id")
-	if _, err := domain.ValidateClientIDURL(clientID); err != nil {
-		return "", oauthError("invalid_request", err.Error())
-	}
 	redirectURI := params.Get("redirect_uri")
 	if redirectURI == "" {
 		return "", oauthError("invalid_request", "redirect_uri is required")
@@ -214,7 +229,7 @@ func (s *MCPOAuthService) Authorize(ctx context.Context, params url.Values) (str
 	}
 	resource, err := domain.CanonicalizeResourceURI(params.Get("resource"))
 	if err != nil || resource != s.resource {
-		return "", oauthError("invalid_target", "resource must be the cowork MCP server")
+		return "", oauthError("invalid_target", "resource must be the cowork gateway origin")
 	}
 	scopes, err := domain.NormalizeOAuthScopes(params.Get("scope"))
 	if err != nil {
@@ -225,10 +240,9 @@ func (s *MCPOAuthService) Authorize(ctx context.Context, params url.Values) (str
 		return "", oauthError("invalid_request", "state is too long")
 	}
 
-	metadata, err := s.fetcher.Fetch(ctx, clientID)
+	metadata, err := s.clientMetadata(ctx, clientID)
 	if err != nil {
-		slog.Warn("Reject client metadata document", "client_id", clientID, "err", err)
-		return "", oauthError("invalid_request", "client metadata document is unavailable or invalid")
+		return "", err
 	}
 	if !domain.MatchesRegisteredRedirectURI(redirectURI, metadata.RedirectURIs) {
 		return "", oauthError("invalid_request", "redirect_uri is not registered by the client")
@@ -341,6 +355,12 @@ func (s *MCPOAuthService) Token(ctx context.Context, form url.Values) (*OAuthTok
 			return nil, oauthError("invalid_request", name+" must not be repeated")
 		}
 	}
+	if resource := form.Get("resource"); resource != "" {
+		canonical, err := domain.CanonicalizeResourceURI(resource)
+		if err != nil || canonical != s.resource {
+			return nil, oauthError("invalid_target", "resource must be the cowork gateway origin")
+		}
+	}
 	switch form.Get("grant_type") {
 	case "authorization_code":
 		return s.exchangeCode(ctx, form)
@@ -369,10 +389,8 @@ func (s *MCPOAuthService) exchangeCode(ctx context.Context, form url.Values) (*O
 	if grant.ClientID != clientID || grant.RedirectURI != redirectURI || !domain.VerifyPKCE(verifier, grant.CodeChallenge) {
 		return nil, oauthError("invalid_grant", "authorization code does not match the request")
 	}
-	if resource := form.Get("resource"); resource != "" {
-		if canonical, err := domain.CanonicalizeResourceURI(resource); err != nil || canonical != grant.Resource {
-			return nil, oauthError("invalid_target", "resource does not match the authorization")
-		}
+	if grant.Resource != s.resource {
+		return nil, oauthError("invalid_target", "authorization code was issued for another resource")
 	}
 
 	now := s.now().UTC().Truncate(time.Microsecond)
@@ -410,7 +428,7 @@ func (s *MCPOAuthService) refresh(ctx context.Context, form url.Values) (*OAuthT
 		return nil, err
 	}
 	grant, err := s.store.RotateRefreshToken(
-		ctx, HashToken(oldToken), clientID, form.Get("resource"), form.Get("scope"),
+		ctx, HashToken(oldToken), clientID, s.resource, form.Get("scope"),
 		refreshHash, now.Add(s.tokenSvc.RefreshExpire()), now,
 	)
 	switch {

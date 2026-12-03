@@ -236,7 +236,7 @@ func paths() *openapi3.Paths {
 	})
 	paths.Set("/oauth/authorize", &openapi3.PathItem{Get: &openapi3.Operation{
 		Summary:     "MCP 클라이언트 인가 시작",
-		Description: "요청을 검증해 10분 동안 저장하고 동의 화면 주소에 request 파라미터로 요청 ID를 붙여 리다이렉트합니다. client_id는 Client ID Metadata Document의 HTTPS 주소이고 redirect_uri는 그 문서에 등록된 값이어야 합니다. 루프백 HTTP redirect_uri는 포트만 달라도 허용합니다. scope를 생략하면 허용 scope 전부를 요청합니다. 검증에 실패하면 redirect_uri로 보내지 않고 400 오류를 반환합니다. 응답은 Gateway 응답 형식으로 감싸지 않습니다.",
+		Description: "요청을 검증해 10분 동안 저장하고 동의 화면 주소에 request 파라미터로 요청 ID를 붙여 리다이렉트합니다. 로컬 MCP의 client_id는 urn:cowork:mcp:local이고 redirect_uri는 http://127.0.0.1/callback입니다. 그 밖의 클라이언트는 HTTPS 메타데이터 문서에 등록된 주소를 사용합니다. 루프백 HTTP redirect_uri는 포트만 달라도 허용합니다. scope를 생략하면 허용 scope 전부를 요청합니다. 검증에 실패하면 redirect_uri로 보내지 않고 400 오류를 반환합니다. 응답은 Gateway 응답 형식으로 감싸지 않습니다.",
 		Tags:        []string{"mcp-oauth"},
 		Parameters: openapi3.Parameters{
 			{Value: openapi3.NewQueryParameter("response_type").WithRequired(true).WithSchema(openapi3.NewStringSchema().WithEnum("code"))},
@@ -244,7 +244,7 @@ func paths() *openapi3.Paths {
 			{Value: openapi3.NewQueryParameter("redirect_uri").WithRequired(true).WithSchema(openapi3.NewStringSchema().WithFormat("uri"))},
 			{Value: openapi3.NewQueryParameter("code_challenge").WithRequired(true).WithSchema(openapi3.NewStringSchema().WithMinLength(43).WithMaxLength(128).WithPattern("^[A-Za-z0-9_-]+$"))},
 			{Value: openapi3.NewQueryParameter("code_challenge_method").WithRequired(true).WithSchema(openapi3.NewStringSchema().WithEnum("S256"))},
-			{Value: &openapi3.Parameter{In: "query", Name: "resource", Required: true, Description: "cowork MCP 서버 주소", Schema: &openapi3.SchemaRef{Value: openapi3.NewStringSchema().WithFormat("uri")}}},
+			{Value: &openapi3.Parameter{In: "query", Name: "resource", Required: true, Description: "cowork 게이트웨이의 공개 원본 주소", Schema: &openapi3.SchemaRef{Value: openapi3.NewStringSchema().WithFormat("uri")}}},
 			{Value: &openapi3.Parameter{In: "query", Name: "scope", Description: "공백으로 구분한 scope 목록", Schema: &openapi3.SchemaRef{Value: openapi3.NewStringSchema()}}},
 			{Value: openapi3.NewQueryParameter("state").WithSchema(openapi3.NewStringSchema().WithMaxLength(1024))},
 		},

@@ -64,8 +64,6 @@ func (s *TokenService) GenerateAgentAccessToken(userID int64, scope string, issu
 	return token.SignedString([]byte(s.cfg.JWTSecret))
 }
 
-// GenerateOAuthAgentAccessToken signs an MCP OAuth access JWT. It carries the same token_use and scope claims
-// as an exchanged agent JWT, plus the issuer and the MCP server and Gateway audiences.
 func (s *TokenService) GenerateOAuthAgentAccessToken(
 	userID int64,
 	scope, issuer string,

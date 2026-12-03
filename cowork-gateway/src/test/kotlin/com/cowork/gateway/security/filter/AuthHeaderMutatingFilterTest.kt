@@ -25,7 +25,7 @@ class AuthHeaderMutatingFilterTest :
             MockServerHttpRequest.get("/api/projects")
                 .header("X-User-Id", "attacker")
                 .header("X-User-Role", "OWNER")
-                .header("X-Cowork-Agent", "true"),
+                .header("X-cowork-Agent", "true"),
         )
 
         fun forwardedAgentToken(routeId: String, authentication: UsernamePasswordAuthenticationToken?): String? {
@@ -75,7 +75,7 @@ class AuthHeaderMutatingFilterTest :
 
                     forwarded.captured.request.headers.getFirst("X-User-Id") shouldBe null
                     forwarded.captured.request.headers.getFirst("X-User-Role") shouldBe null
-                    forwarded.captured.request.headers.getFirst("X-Cowork-Agent") shouldBe null
+                    forwarded.captured.request.headers.getFirst("X-cowork-Agent") shouldBe null
                 }
             }
 
@@ -92,7 +92,7 @@ class AuthHeaderMutatingFilterTest :
 
                     forwarded.captured.request.headers.getFirst("X-User-Id") shouldBe "42"
                     forwarded.captured.request.headers.getFirst("X-User-Role") shouldBe null
-                    forwarded.captured.request.headers.getFirst("X-Cowork-Agent") shouldBe null
+                    forwarded.captured.request.headers.getFirst("X-cowork-Agent") shouldBe null
                 }
             }
 
@@ -112,7 +112,7 @@ class AuthHeaderMutatingFilterTest :
                         .block()
 
                     forwarded.captured.request.headers.getFirst("X-User-Id") shouldBe "42"
-                    forwarded.captured.request.headers.getFirst("X-Cowork-Agent") shouldBe "true"
+                    forwarded.captured.request.headers.getFirst("X-cowork-Agent") shouldBe "true"
                 }
             }
         }

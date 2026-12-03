@@ -20,6 +20,7 @@ export class ProjectionStreamStatusDto {
 	@apiProperty() datasetGeneration!: string;
 	@apiPropertyOptional() topicId?: string;
 	@apiPropertyOptional() reason?: string;
+	@apiPropertyOptional({description: '세대 폐기 확인을 기다리는 재구축 사유'}) retirementReason?: string;
 	@apiProperty({type: [ProjectionPartitionStatusDto]}) partitions!: ProjectionPartitionStatusDto[];
 }
 
@@ -37,6 +38,8 @@ export class ProjectionDatasetDto {
 	@apiProperty({enum: modes}) mode!: string;
 	@apiProperty({enum: statuses}) status!: string;
 	@apiPropertyOptional() reason?: string;
+	@apiPropertyOptional({description: '세대 폐기 확인을 기다리는 재구축 사유'}) retirementReason?: string;
+	@apiPropertyOptional() retirementAccepted?: boolean;
 	@apiPropertyOptional({format: 'date-time'}) rebuildRequestedAt?: string;
 	@apiPropertyOptional({format: 'date-time'}) activatedAt?: string;
 	@apiProperty() activationDocumentCount!: number;

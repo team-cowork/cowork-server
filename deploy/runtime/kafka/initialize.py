@@ -46,7 +46,8 @@ def load_configuration():
     for principal, grant in policy["principals"].items():
         if not principal.startswith("cowork-"):
             raise ValueError("Application principals must use the cowork namespace")
-        if not set(grant["topics"]) <= set(policy["topics"]):
+        declared = set(grant["topics"]) | set(grant.get("readOnlyTopics", [])) | set(grant.get("writeOnlyTopics", []))
+        if not declared <= set(policy["topics"]):
             raise ValueError("Application ACL references an undeclared topic")
     return policy, credentials
 
@@ -67,7 +68,7 @@ def wait_for_broker(admin):
 
 def reconcile_topics(admin, topics):
     creations = [
-        NewTopic(name, num_partitions=spec["partitions"], replication_factor=1, config=spec["config"])
+        NewTopic(name, num_partitions=spec["partitions"], replication_factor=-1, config=spec["config"])
         for name, spec in topics.items()
     ]
     for future in admin.create_topics(creations, request_timeout=REQUEST_TIMEOUT).values():
@@ -105,9 +106,16 @@ def desired_acls(policy):
         for topic in specification["topics"]:
             for operation in (AclOperation.READ, AclOperation.WRITE, AclOperation.DESCRIBE):
                 allow(principal, ResourceType.TOPIC, topic, operation)
-        if specification["topics"]:
+        for topic in specification.get("readOnlyTopics", []):
+            allow(principal, ResourceType.TOPIC, topic, AclOperation.READ)
+            allow(principal, ResourceType.TOPIC, topic, AclOperation.DESCRIBE)
+        for topic in specification.get("writeOnlyTopics", []):
+            allow(principal, ResourceType.TOPIC, topic, AclOperation.WRITE)
+            allow(principal, ResourceType.TOPIC, topic, AclOperation.DESCRIBE)
+        if specification["topics"] or specification.get("readOnlyTopics"):
             for operation in (AclOperation.READ, AclOperation.DESCRIBE):
                 allow(principal, ResourceType.GROUP, principal, operation, ResourcePatternType.PREFIXED)
+        if specification["topics"] or specification.get("writeOnlyTopics"):
             allow(principal, ResourceType.BROKER, "kafka-cluster", AclOperation.IDEMPOTENT_WRITE)
     # Monitoring reads metadata and offsets, never message payloads or commits.
     for operation in (AclOperation.DESCRIBE, AclOperation.DESCRIBE_CONFIGS):

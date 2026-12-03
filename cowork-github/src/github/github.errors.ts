@@ -10,6 +10,12 @@ export class GithubClientError extends Error {
 	}
 }
 
+export class IssueCreationUnconfirmedError extends Error {
+	constructor() {
+		super('이슈가 생성되었는지 확인할 수 없습니다. GitHub에서 확인해 주세요.');
+	}
+}
+
 export class GithubRateLimitError extends Error {
 	constructor(
 		message: string,

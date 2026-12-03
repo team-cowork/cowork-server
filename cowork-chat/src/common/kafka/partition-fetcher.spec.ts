@@ -1,8 +1,8 @@
 import {Buffer} from 'node:buffer';
 import {setInterval, setTimeout as delay} from 'node:timers/promises';
 import {type Logger} from '@nestjs/common';
-import {type Consumer, ListOffsetTimestamps, protocolErrors} from '@platformatic/kafka';
-import {createCommittedFetcher, type FetchPosition, PartitionFetcher} from './partition-fetcher.js';
+import {ListOffsetTimestamps, protocolErrors} from '@platformatic/kafka';
+import {createCommittedFetcher, type GroupConsumer, PartitionFetcher} from './partition-fetcher.js';
 
 const topic = 'test.topic';
 const topicId = 'test-topic-uuid';
@@ -63,17 +63,17 @@ class FakeConsumer {
 		return new Map([[topic, offsets]]);
 	}
 
-	async listCommittedOffsets({topics}: {topics: Array<{partitions: number[]}>}) {
-		const offsets: bigint[] = [];
-		for (const partition of topics[0].partitions) {
-			offsets[partition] = this.committed.get(partition) ?? -1n;
+	async readAssignedOffsets(_topicId: string, partitions: number[]) {
+		const offsets = new Map<number, bigint>();
+		for (const partition of partitions) {
+			offsets.set(partition, this.committed.get(partition) ?? -1n);
 		}
 
 		await this.lookupGates.shift();
-		return new Map([[topic, offsets]]);
+		return offsets;
 	}
 
-	async commit({offsets}: {offsets: Array<{offset: bigint}>}): Promise<void> {
+	async commitAssignedOffsets(_topicId: string, offsets: Array<{offset: bigint}>): Promise<void> {
 		this.commits.push(...offsets.map(({offset}) => offset));
 	}
 
@@ -142,14 +142,13 @@ async function waitFor(isMet: () => boolean, timeoutMs = 3000): Promise<void> {
 function createFetcher(options: {
 	handle?: (value: string, partition: number) => Promise<void>;
 	resetTo?: 'earliest' | 'latest';
-	onProgress?: (partition: number, position: FetchPosition) => Promise<void>;
 	concurrency?: number;
 } = {}) {
 	const consumer = new FakeConsumer();
 	const handled: string[] = [];
 	const fetcher = new PartitionFetcher({
 		logger,
-		consumer: consumer as unknown as Consumer,
+		consumer: consumer as unknown as GroupConsumer,
 		topic,
 		concurrency: options.concurrency ?? 1,
 		async handle(record) {
@@ -157,7 +156,6 @@ function createFetcher(options: {
 			handled.push(record.value!);
 		},
 		...(options.resetTo !== undefined && {resetTo: options.resetTo}),
-		...(options.onProgress !== undefined && {onProgress: options.onProgress}),
 	});
 	return {consumer, fetcher, handled};
 }
@@ -305,25 +303,21 @@ describe('PartitionFetcher', () => {
 	});
 
 	it('처리한 record 다음 offset만 진행으로 알리고, 실패한 record는 알리지 않는다', async () => {
-		const progress: bigint[] = [];
 		const {consumer, fetcher, handled} = await start({
 			async handle(value) {
 				if (value === 'b') {
 					throw new Error('always fails');
 				}
 			},
-			async onProgress(_partition, position) {
-				progress.push(position.offset);
-			},
 		});
 		consumer.logs.set(0, ['a', 'b', 'c']);
 		consumer.assign([0]);
 		fetcher.seek(0, {topicId, offset: 0n});
 		fetcher.resume([0]);
-		await waitFor(() => progress.length > 0);
+		await waitFor(() => consumer.commits.includes(1n));
 		await delay(50);
 		expect(handled).toEqual(['a']);
-		expect(progress).toEqual([1n]);
+		expect(consumer.commits).toEqual([0n, 1n]);
 	});
 
 	it('파티션 안의 record는 fetch를 여러 번 거쳐도 순서대로 한 번씩 처리한다', async () => {
@@ -386,7 +380,7 @@ describe('createCommittedFetcher', () => {
 	async function start(isFromBeginning: boolean) {
 		const consumer = new FakeConsumer();
 		const handled: string[] = [];
-		const fetcher = createCommittedFetcher(consumer as unknown as Consumer, {
+		const fetcher = createCommittedFetcher(consumer as unknown as GroupConsumer, {
 			logger,
 			topic,
 			fromBeginning: isFromBeginning,
@@ -407,6 +401,7 @@ describe('createCommittedFetcher', () => {
 		await waitFor(() => handled.length === 2);
 		expect(handled).toEqual(['b', 'c']);
 		await waitFor(() => consumer.commits.at(-1) === 3n);
+		expect(consumer.commits).toEqual([3n]);
 	});
 
 	it('커밋된 offset이 없으면 fromBeginning에 따른 위치부터 처리한다', async () => {
@@ -414,6 +409,7 @@ describe('createCommittedFetcher', () => {
 		consumer.logs.set(0, ['a', 'b']);
 		consumer.assign([0]);
 		await waitFor(() => consumer.fetchOffsets.length > 0);
+		expect(consumer.commits).toEqual([2n]);
 		consumer.logs.get(0)!.push('c');
 		await waitFor(() => handled.length === 1);
 		expect(handled).toEqual(['c']);

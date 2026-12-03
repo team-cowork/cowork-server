@@ -21,7 +21,7 @@ class QueryMyTeamsServiceImplTest :
                         Team(id = 5L, name = "기획", description = null, iconUrl = null, ownerId = 10L),
                     )
 
-                    val result = QueryMyTeamsServiceImpl(memberships, teams).execute(10L)
+                    val result = QueryMyTeamsServiceImpl(memberships, teams, mockk()).execute(10L)
 
                     result.map { it.name } shouldBe listOf("기획", "개발")
                 }

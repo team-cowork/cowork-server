@@ -1,6 +1,5 @@
 import process from 'node:process';
 import {join} from 'node:path';
-import {getHeapStatistics} from 'node:v8';
 // @nestjs/core가 reflect-metadata를 먼저 로드하므로, 데코레이터가 있는 내부 모듈보다 앞에 둔다.
 import {NestFactory} from '@nestjs/core';
 import {type NestExpressApplication} from '@nestjs/platform-express';
@@ -11,6 +10,7 @@ import {Logger as PinoLogger} from 'nestjs-pino';
 import {Gauge, register} from 'prom-client';
 import {createChatApiDocument} from './common/config/swagger.js';
 import {GlobalExceptionFilter} from './common/filter/global-exception.filter.js';
+import {monitorProcessExceptions} from './common/filter/unhandled-exception.js';
 import {
 	CHANNEL_PERMISSION_STREAMS,
 	PROJECTION_STREAMS,
@@ -61,20 +61,13 @@ function debugStartup(message: string) {
 async function bootstrap() {
 	debugStartup('creating Nest application');
 	const appModule = await import('./app.module.js');
-	const app = await NestFactory.create<NestExpressApplication>(appModule.AppModule, {bufferLogs: true});
+	const app = await NestFactory.create<NestExpressApplication>(appModule.AppModule, {bufferLogs: true, abortOnError: false});
 	debugStartup('Nest application created');
 	app.useLogger(app.get(PinoLogger));
-	// 힙 알림은 V8 최대치와 비교한다. nodejs_heap_size_total_bytes는 현재 확보된 힙일 뿐이다.
-	// bun(JavaScriptCore)에서는 이 값이 고정 한도가 아니라 힙이 커지면 같이 늘어나므로, 알림 분모로
-	// 쓰면 오탐·미탐이 생긴다. bun에서는 coworkChatHighMemory(RSS 기준) 알림이 대신한다.
-	if (process.versions.bun === undefined) {
-		new Gauge({
-			name: 'cowork_nodejs_heap_size_limit_bytes',
-			help: 'V8 heap size limit in bytes.',
-		}).set(getHeapStatistics().heap_size_limit);
-	} else {
-		// Nodejs_heap_size_total_bytes는 bun에서 의미 없는 값을 반환한다. bun:jsc의 heapStats()가
-		// 돌려주는 JavaScriptCore 힙 크기를 대신 내보낸다.
+	// Bun reports no useful nodejs_heap_size_total_bytes, so the dashboard reads the JavaScriptCore
+	// heap from bun:jsc. Memory alerts use RSS against the Nomad limit instead.
+	// (d1ng1724, 2026-12-03T01:22:59Z)
+	if (process.versions.bun !== undefined) {
 		const {heapStats} = await import('bun:jsc');
 		register.registerMetric(new Gauge({
 			name: 'cowork_bun_heap_size_bytes',
@@ -168,10 +161,5 @@ async function bootstrap() {
 	new Logger('Bootstrap').log(`Swagger UI: ${await app.getUrl()}/api`);
 }
 
-try {
-	await bootstrap();
-} catch (error) {
-	new Logger('Bootstrap').error('Application failed to start', error instanceof Error ? error.stack : String(error));
-	// 다시 던져 이미 열린 연결이 있어도 종료 코드 1로 프로세스를 끝낸다.
-	throw error;
-}
+monitorProcessExceptions();
+await bootstrap();

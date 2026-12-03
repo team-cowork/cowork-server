@@ -40,6 +40,7 @@ import {
 	UserContext,
 } from './dto/index.js';
 import {ChatMessageProducer} from './kafka/chat-message.producer.js';
+import {TeamAgentPolicyService} from './service/team-agent-policy.service.js';
 import {ChatGithubIssueCommandProducer} from './kafka/chat-github-issue.producer.js';
 import {
 	ProjectClient,
@@ -200,6 +201,9 @@ export class ChatService {
 
 	@inject()
 	private readonly tagSpamService!: TagSpamService;
+
+	@inject()
+	private readonly teamAgentPolicyService!: TeamAgentPolicyService;
 
 	@inject()
 	private readonly channelReadService!: ChannelReadService;
@@ -685,7 +689,7 @@ export class ChatService {
      */
 	async requireSendable(
 		ctx: ChannelUserContext,
-		target: {parentMessageId?: string; threadId?: number; attachmentCount: number; revealDm: boolean},
+		target: {parentMessageId?: string; threadId?: number; attachmentCount: number; revealDm: boolean; isAgent?: boolean},
 	): Promise<MessageScope> {
 		const permissions: ChannelActionPermission[] = [
 			sendPermission(target.threadId),
@@ -704,6 +708,10 @@ export class ChatService {
 		const scope = resolveMessageScope(channel);
 		if (!scope) {
 			throw new ServiceUnavailableException('채널 정보가 일치하지 않습니다');
+		}
+
+		if (target.isAgent === true) {
+			await this.teamAgentPolicyService.requireAllowed(scope.teamId, 'write');
 		}
 
 		await this.requireSendTarget(ctx, target.parentMessageId, target.threadId);
@@ -734,7 +742,7 @@ export class ChatService {
 
 		const requestedClientMessageId = presentString(dto.clientMessageId);
 		const scope = await this.requireSendable(ctx, {
-			parentMessageId, threadId, attachmentCount, revealDm: true,
+			parentMessageId, threadId, attachmentCount, revealDm: true, isAgent,
 		});
 
 		if (requestedClientMessageId === undefined && attachmentCount > 0) {
@@ -852,8 +860,18 @@ export class ChatService {
      @throws BadRequestException 커서를 2개 이상 지정한 경우
      @throws NotFoundException `around` 메시지가 채널에 없는 경우
      */
-	async getMessages(ctx: ChannelUserContext, query: GetMessagesDto = {}) {
+	async getMessages(ctx: ChannelUserContext, query: GetMessagesDto = {}, isAgent = false) {
 		await this.requireChannelRead(ctx.channelId, ctx.userId);
+		if (isAgent) {
+			const channel = await this.channelProjectionRepository.findById(ctx.channelId);
+			const scope = channel && resolveMessageScope(channel);
+			if (!scope) {
+				throw new ServiceUnavailableException('채널 정보가 일치하지 않습니다');
+			}
+
+			await this.teamAgentPolicyService.requireAllowed(scope.teamId, 'read');
+		}
+
 		const {before, after, around, parentMessageId, threadId} = query;
 		if ([before, after, around].filter(cursor => cursor !== undefined).length > 1) {
 			throw new BadRequestException('before, after, around는 하나만 지정할 수 있습니다');

@@ -1,6 +1,8 @@
 package com.cowork.roadmap.domain.roadmap.service.impl;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -42,11 +44,15 @@ public class ListRoadmapsServiceImpl implements ListRoadmapsService {
         }
         if (projectId != null) {
             requireScope(scope, RoadmapScope.PROJECT, "projectId");
-            return roadmapRepository.findListByOwnerProjectId(projectId, categoryFilter)
-                    .stream()
-                    .filter(roadmap -> roadmapAccessGuard.canReadTeam(roadmap.getOwnerTeamId(), userId))
-                    .map(RoadmapResDto::from)
-                    .toList();
+            var roadmaps = roadmapRepository.findListByOwnerProjectId(projectId, categoryFilter);
+            var visibleRoadmaps = roadmaps.stream();
+            if (!roadmaps.isEmpty() && !roadmapAccessGuard.canReadAllTeams(userId)) {
+                Map<Long, Boolean> readableTeams = new HashMap<>();
+                visibleRoadmaps = visibleRoadmaps
+                        .filter(roadmap -> readableTeams.computeIfAbsent(roadmap.getOwnerTeamId(),
+                                ownerTeamId -> roadmapAccessGuard.canReadTeamAsMember(ownerTeamId, userId)));
+            }
+            return visibleRoadmaps.map(RoadmapResDto::from).toList();
         }
         RoadmapScope target = scope == null ? RoadmapScope.GLOBAL : scope;
         if (target != RoadmapScope.GLOBAL) {

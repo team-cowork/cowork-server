@@ -171,3 +171,36 @@ describe('시작 시 topic UUID 연속성 판정', () => {
 		expect(resolved).toMatchObject({status: 'ACTIVE', topicId: BROKER_TOPIC_ID});
 	});
 });
+
+describe('팀 설정 데이터셋 폐기', () => {
+	it('승인 전에는 재설정하지 않고 승인 후 실패하면 남은 요청을 다시 처리한다', async () => {
+		const dataset = {
+			status: 'ACTIVE', datasetGeneration: 'old-generation', retirementReason: 'repair',
+		} as const;
+		const find = jest.fn().mockResolvedValue(dataset);
+		const requestTeamSettingRetirement = jest.fn().mockResolvedValue(dataset);
+		const service = new ProjectionReadinessService(
+			{} as never, {find, requestTeamSettingRetirement} as never, {} as never,
+		);
+		const state = {dataset, stream: PROJECTION_STREAMS.teamSetting, ready: true};
+		const startRebuild = jest.fn().mockRejectedValueOnce(new Error('broker unavailable')).mockResolvedValue(undefined);
+		Object.assign(service, {
+			states: new Map([['teamSetting', state]]),
+			schedulePoll: jest.fn(),
+			startRebuild,
+		});
+		const internal = service as unknown as {doCheckStream(name: string, input: unknown): Promise<void>};
+
+		await expect(service.requestRebuild('teamSetting', 'repair')).resolves.toBe(dataset);
+		expect(requestTeamSettingRetirement).toHaveBeenCalledWith('repair');
+		await internal.doCheckStream('teamSetting', state);
+		expect(startRebuild).not.toHaveBeenCalled();
+
+		find.mockResolvedValue({...dataset, retirementAccepted: true});
+		await internal.doCheckStream('teamSetting', state);
+		await internal.doCheckStream('teamSetting', state);
+
+		expect(startRebuild).toHaveBeenCalledTimes(2);
+		expect(startRebuild).toHaveBeenLastCalledWith('teamSetting', state, 'repair', 'old-generation');
+	});
+});
