@@ -34,7 +34,7 @@ job "cowork-mcp" {
 
   constraint {
     attribute = "${meta.cowork_vm}"
-    value     = "gateway"
+    value     = "mcp"
   }
 
   group "app" {

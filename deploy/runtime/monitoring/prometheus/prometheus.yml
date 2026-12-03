@@ -406,6 +406,11 @@ scrape_configs:
       service: host
       host: applet
   - targets:
+    - 10.0.0.225:9100
+    labels:
+      service: host
+      host: mcp
+  - targets:
     - 10.0.0.137:9100
     labels:
       service: host
@@ -553,6 +558,11 @@ scrape_configs:
     labels:
       service: alloy
       host: applet
+  - targets:
+    - 10.0.0.225:12345
+    labels:
+      service: alloy
+      host: mcp
   - targets:
     - 10.0.0.137:12345
     labels:
