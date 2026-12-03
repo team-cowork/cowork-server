@@ -20,7 +20,7 @@ runs:
   using: composite
   steps:
     - name: Set Up Docker Buildx
-      uses: docker/setup-buildx-action@v4
+      uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
       if: inputs.contract == 'true'
       id: builder
       with:
@@ -79,7 +79,7 @@ runs:
         utility-image: alpine:3.24.1@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b
     - name: Verify Source And Export Coverage
       if: inputs.contract == 'true'
-      uses: docker/build-push-action@v7
+      uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
       with:
         context: ${{ inputs.source }}
         file: ${{ inputs.source }}/${{ inputs.module }}/Dockerfile
