@@ -19,6 +19,14 @@ export type GithubIssueResultEvent = {
     생성된 이슈 번호; `success`가 true일 때만 존재
     */
 	issueNumber?: number;
+	/**
+	 With success=false, this code means GitHub may already have created the issue. Older producers omit it.
+	 (codex, 2026-12-03T15:14:50Z)
+	 */
 	errorCode?: 'ISSUE_CREATION_UNCONFIRMED';
+	/**
+	 Chat displays this text for failed or unconfirmed requests. The producer omits it on success.
+	 (codex, 2026-12-03T15:14:50Z)
+	 */
 	error?: string;
 };
