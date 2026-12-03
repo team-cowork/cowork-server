@@ -86,7 +86,7 @@ Run these commands from the repository root:
 | Bun chat | `(cd cowork-chat && bun run lint --max-warnings=0)` | `(cd cowork-chat && bun run lint:fix)` |
 | Bun github | `(cd cowork-github && bun run lint --max-warnings=0)` | `(cd cowork-github && bun run lint:fix)` |
 | Java roadmap | `(cd cowork-roadmap && ./gradlew spotlessCheck)` | `(cd cowork-roadmap && ./gradlew spotlessApply)` |
-| Go (`authorization`, `notification`, `voice`; replace `voice`) | `(cd cowork-voice && golangci-lint run --config .golangci.yml ./...)` | `(cd cowork-voice && golangci-lint fmt --config .golangci.yml)` |
+| Go (`authorization`, `notification`, `voice`, `mcp`; replace `voice`) | `(cd cowork-voice && golangci-lint run --config .golangci.yml ./...)` | `(cd cowork-voice && golangci-lint fmt --config .golangci.yml)` |
 
 `cowork-chat` and `cowork-github` use XO's default rules and file discovery. Fix diagnostics in code; do not add inline `eslint-disable` comments or rule overrides. Chat and GitHub use `xo.config.mjs` only to give `import-x/extensions` leading dots, which `eslint-config-xo` omits; without them, `import-x/no-cycle` checks nothing. Each module's ESLint adapter passes XO configuration to editors. Review fixes and run the module build; CI rejects warnings and errors.
 

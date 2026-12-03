@@ -72,6 +72,11 @@ all:
       ansible_port: 27134
       ansible_user: ubuntu
       private_ip: 10.0.0.144
+    mcp:
+      ansible_host: ssh.gsmsv.site
+      ansible_port: 27148
+      ansible_user: ubuntu
+      private_ip: 10.0.0.225
     monitoring:
       ansible_host: ssh.gsmsv.site
       ansible_port: 21111
@@ -116,6 +121,7 @@ all:
         github: {}
         roadmap: {}
         applet: {}
+        mcp: {}
         monitoring: {}
         kafka: {}
         redis: {}

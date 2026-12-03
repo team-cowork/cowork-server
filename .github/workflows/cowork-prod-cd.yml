@@ -385,6 +385,7 @@ jobs:
           DEPLOY_SSH_KEY_GITHUB: ${{ secrets.DEPLOY_SSH_KEY_GITHUB }}
           DEPLOY_SSH_KEY_ROADMAP: ${{ secrets.DEPLOY_SSH_KEY_ROADMAP }}
           DEPLOY_SSH_KEY_APPLET: ${{ secrets.DEPLOY_SSH_KEY_APPLET }}
+          DEPLOY_SSH_KEY_MCP: ${{ secrets.DEPLOY_SSH_KEY_MCP }}
           DEPLOY_SSH_KEY_MONITORING: ${{ secrets.DEPLOY_SSH_KEY_MONITORING }}
           DEPLOY_SSH_KEY_KAFKA: ${{ secrets.DEPLOY_SSH_KEY_KAFKA }}
           DEPLOY_SSH_KEY_REDIS: ${{ secrets.DEPLOY_SSH_KEY_REDIS }}

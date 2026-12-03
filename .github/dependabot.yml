@@ -113,6 +113,21 @@ updates:
         patterns:
           - "*"
 
+  - package-ecosystem: "gomod"
+    directory: "/cowork-mcp"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 0
+    commit-message:
+      prefix: "[mcp] "
+    labels:
+      - "bug:버그"
+    groups:
+      gomod-security:
+        applies-to: "security-updates"
+        patterns:
+          - "*"
+
   - package-ecosystem: "nuget"
     directories:
       - "/cowork-user/src"

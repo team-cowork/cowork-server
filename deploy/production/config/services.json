@@ -18,6 +18,16 @@
       "S3_BUCKET": "S3_BUCKET"
     }
   },
+  "mcp": {
+    "environment": "Prod-CD(mcp)",
+    "secret_bindings": {},
+    "data_secret_bindings": {},
+    "immutable_secrets": [],
+    "variable_bindings": {
+      "PUBLIC_API_BASE_URL": "PUBLIC_API_BASE_URL",
+      "MCP_RESOURCE_URL": "MCP_RESOURCE_URL"
+    }
+  },
   "authorization": {
     "environment": "Prod-CD(authorization)",
     "secret_bindings": {
