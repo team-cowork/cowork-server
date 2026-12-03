@@ -1,6 +1,6 @@
 import {Types} from 'mongoose';
 import {type MessageBroadcastPayload} from '../repository/index.js';
-import {GithubIssueResultConsumer} from './github-issue-result.consumer.js';
+import {GithubIssueResultConsumer, githubIssueResultMessage} from './github-issue-result.consumer.js';
 import {type ChatGithubIssueCreateResult} from './event/chat-github-issue.event.js';
 
 const mockChatService = {
@@ -14,6 +14,28 @@ const mockProjectionReadiness = {
 	areReady: jest.fn().mockReturnValue(true),
 	checkCatchup: jest.fn().mockResolvedValue(undefined),
 };
+
+describe('githubIssueResultMessage', () => {
+	const event = {channelId: 3, teamId: 10, success: false};
+	const unconfirmedMessage = '이슈가 생성되었는지 확인할 수 없습니다. GitHub에서 확인해 주세요.';
+
+	it('생성 여부가 확인되지 않으면 GitHub에서 확인하도록 안내한다', () => {
+		expect(githubIssueResultMessage({...event, errorCode: 'ISSUE_CREATION_UNCONFIRMED'})).toBe(unconfirmedMessage);
+	});
+
+	it('이전 버전이 보낸 확인 불가 안내도 그대로 표시한다', () => {
+		expect(githubIssueResultMessage({...event, error: unconfirmedMessage})).toBe(unconfirmedMessage);
+	});
+
+	it('생성이 실패하면 실패 사유를 표시한다', () => {
+		expect(githubIssueResultMessage({...event, error: 'Repo not found'})).toBe('❌ 이슈 생성 실패: Repo not found');
+	});
+
+	it('생성이 확인되면 이슈 링크를 표시한다', () => {
+		const issueUrl = 'https://github.com/org/repo/issues/1';
+		expect(githubIssueResultMessage({...event, success: true, issueUrl})).toBe(`✅ 이슈가 생성됐어요: ${issueUrl}`);
+	});
+});
 
 describe('GithubIssueResultConsumer', () => {
 	let consumer: GithubIssueResultConsumer;

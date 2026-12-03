@@ -18,6 +18,20 @@ import {ChatGithubIssueCreateResult} from './event/chat-github-issue.event.js';
 import {type KafkaMessageSource, systemMessageKey} from './system-message-key.js';
 import {startSystemMessageConsumer} from './system-message-result-consumer.js';
 
+const unconfirmedMessage = '이슈가 생성되었는지 확인할 수 없습니다. GitHub에서 확인해 주세요.';
+
+export function githubIssueResultMessage(event: GithubIssueResultEvent): string {
+	if (event.success) {
+		return `✅ 이슈가 생성됐어요: ${event.issueUrl}`;
+	}
+
+	// TODO(codex, 2026-12-03T14:13:16Z) Remove the text match once all results from producers without errorCode expire from Kafka.
+	const isLegacyUnconfirmed = event.errorCode === undefined && event.error === unconfirmedMessage;
+	return isLegacyUnconfirmed || event.errorCode === 'ISSUE_CREATION_UNCONFIRMED'
+		? event.error ?? unconfirmedMessage
+		: `❌ 이슈 생성 실패: ${event.error ?? '알 수 없는 오류'}`;
+}
+
 /**
  GitHub 이슈 생성 결과를 SYSTEM 메시지로 저장하고 브로드캐스트한다.
 
@@ -38,8 +52,7 @@ export class GithubIssueResultConsumer implements OnModuleInit, OnModuleDestroy 
 	) {}
 
 	private async handleIssueResult(event: GithubIssueResultEvent, source: KafkaMessageSource): Promise<void> {
-		const content = event.success ? `✅ 이슈가 생성됐어요: ${event.issueUrl}` : `❌ 이슈 생성 실패: ${event.error ?? '알 수 없는 오류'}`;
-		await this.saveAndBroadcast(event, content, source);
+		await this.saveAndBroadcast(event, githubIssueResultMessage(event), source);
 	}
 
 	private async handleCommandResult(event: ChatGithubIssueCreateResult, source: KafkaMessageSource): Promise<void> {
