@@ -53,4 +53,22 @@ class MeetingNoteTemplateInputValidationTest {
             errors(UpdateTemplateSectionRequest(title = "😀".repeat(100), placeholder = "😀".repeat(255))),
         )
     }
+
+    @Test
+    fun `공백만 있는 템플릿 이름과 섹션 제목을 거부한다`() {
+        listOf("", " \t", "\u3000").forEach { blank ->
+            val nameMessage = listOf("회의록 템플릿 이름은 공백일 수 없습니다.")
+            val titleMessage = listOf("템플릿 섹션 제목은 공백일 수 없습니다.")
+
+            assertEquals(nameMessage, errors(CreateMeetingNoteTemplateRequest(blank)))
+            assertEquals(nameMessage, errors(UpdateMeetingNoteTemplateRequest(blank)))
+            assertEquals(titleMessage, errors(CreateTemplateSectionRequest(title = blank, type = "TEXT")))
+            assertEquals(titleMessage, errors(UpdateTemplateSectionRequest(title = blank)))
+        }
+    }
+
+    @Test
+    fun `섹션 수정에서 제목을 생략하면 검사하지 않는다`() {
+        assertEquals(emptyList<String>(), errors(UpdateTemplateSectionRequest(title = null)))
+    }
 }
