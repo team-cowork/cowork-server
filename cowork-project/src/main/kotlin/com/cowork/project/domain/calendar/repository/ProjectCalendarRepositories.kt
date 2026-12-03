@@ -64,12 +64,11 @@ interface ProjectCalendarCategoryRepository : JpaRepository<ProjectCalendarCateg
 }
 
 interface ProjectCalendarReminderDeliveryRepository : JpaRepository<ProjectCalendarReminderDelivery, Long> {
-    fun existsByEventIdAndOriginalStartAtAndStartAtAndMinutesBeforeEquals(
-        eventId: Long,
-        originalStartAt: Instant,
-        startAt: Instant,
-        minutesBefore: Int,
-    ): Boolean
+    fun findByEventIdInAndStartAtBetween(
+        eventIds: Collection<Long>,
+        from: Instant,
+        until: Instant,
+    ): List<ProjectCalendarReminderDelivery>
 
     @Modifying
     @Query("DELETE FROM ProjectCalendarReminderDelivery d WHERE d.deliveredAt < :before")
