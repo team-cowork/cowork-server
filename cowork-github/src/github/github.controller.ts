@@ -84,6 +84,7 @@ export class GithubController {
 						channelId: dto.channelId,
 						teamId: dto.teamId,
 						success: false,
+						errorCode: error instanceof IssueCreationUnconfirmedError ? 'ISSUE_CREATION_UNCONFIRMED' : undefined,
 						error: error.message,
 					});
 				}
