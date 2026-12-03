@@ -5,7 +5,6 @@
   "DB_PORT": "13306",
   "KAFKA_SECURITY_PROTOCOL": "SASL_SSL",
   "KAFKA_SASL_MECHANISM": "SCRAM-SHA-512",
-  "KAFKA_SASL_USERNAME": "cowork-project",
   "KAFKA_SSL_CA_LOCATION": "/etc/cowork/ca/ca.crt",
   "SPRING_PROFILES_ACTIVE": "prod",
   "COWORK_GITHUB_URL": "http://127.0.0.1:18090"

@@ -3,7 +3,7 @@
 set -euo pipefail
 
 if [[ $# -ne 4 ]]; then
-  echo "Usage: $0 <go|jest|bun|dotnet> <module> <absolute-source-root> <absolute-output-dir>" >&2
+  echo "Usage: $0 <go|bun|dotnet> <module> <absolute-source-root> <absolute-output-dir>" >&2
   exit 2
 fi
 
@@ -11,14 +11,13 @@ runner=$1
 module=$2
 source_root=$3
 output_dir=$4
-tool_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 case "$source_root:$output_dir" in
   /*:/*) ;;
   *) echo "Source and output directories must be absolute paths." >&2; exit 2 ;;
 esac
 case "$runner" in
-  go|jest|bun|dotnet) ;;
+  go|bun|dotnet) ;;
   *) echo "Unsupported coverage runner: $runner" >&2; exit 2 ;;
 esac
 
@@ -48,101 +47,10 @@ case "$runner" in
     go test -coverpkg=./... -covermode=atomic -coverprofile="$output_dir/raw-go.out" ./...
     cp "$output_dir/raw-go.out" "$output_dir/report.out"
     ;;
-  jest)
-    npm ci --no-audit --no-fund
-    # Reuse test's configuration flags and environment for both invocations. Extra
-    # separators preserve appended Jest arguments through ordinary npm run chains.
-    forwarding=$(python3 - <<'PY'
-import json
-import re
-import shlex
-from pathlib import Path
-scripts = json.loads(Path('package.json').read_text()).get('scripts', {})
-script = scripts.get('test')
-if not script:
-    print(-1)
-    raise SystemExit(0)
-seen = set()
-separators = 0
-name = 'test'
-while True:
-    if name in seen:
-        raise SystemExit('Cyclic npm test-script forwarding is unsupported')
-    seen.add(name)
-    lexer = shlex.shlex(script, posix=True, punctuation_chars=';&|<>')
-    lexer.whitespace_split = True
-    tokens = list(lexer)
-    if any(token and all(character in ';&|<>' for character in token) for token in tokens):
-        raise SystemExit('Jest test scripts with shell chains or redirection need an explicit adapter')
-    if tokens and tokens[0] in ('cross-env', 'env'):
-        tokens.pop(0)
-    while tokens and re.match(r'^[A-Za-z_][A-Za-z0-9_]*=', tokens[0]):
-        tokens.pop(0)
-    if not tokens or tokens[0] != 'npm':
-        break
-    tokens = tokens[1:]
-    while tokens and tokens[0] in ('--silent', '-s', '--quiet', '-q'):
-        tokens.pop(0)
-    if not tokens or tokens[0] not in ('run', 'run-script'):
-        raise SystemExit('Only npm run <script> forwarding is supported for Jest test scripts')
-    tokens = tokens[1:]
-    while tokens and tokens[0] in ('--silent', '-s', '--quiet', '-q'):
-        tokens.pop(0)
-    if not tokens or tokens[0].startswith('-'):
-        raise SystemExit('The forwarded npm test script could not be resolved')
-    name = tokens[0]
-    if '--' not in tokens[1:]:
-        separators += 1
-    script = scripts.get(name)
-    if not script:
-        raise SystemExit(f'Forwarded npm test script does not exist: {name}')
-print(separators)
-PY
-)
-    if [[ "$forwarding" -lt 0 ]]; then
-      jest_command=(npm exec --yes=false -- jest)
-    else
-      jest_command=(npm --silent test --)
-      while [[ "$forwarding" -gt 0 ]]; do
-        jest_command+=(--)
-        forwarding=$((forwarding - 1))
-      done
-    fi
-    # Resolve the module's own root, transforms, test selection and coverage scope.
-    # Only append shared exclusions; never replace a declared production-file scope.
-    "${jest_command[@]}" --showConfig > "$output_dir/jest-config.json"
-    python3 - "$output_dir/jest-config.json" "$output_dir/jest-coverage-globs.txt" <<'PY'
-import json
-import sys
-from pathlib import Path
-configs = json.loads(Path(sys.argv[1]).read_text())['configs']
-scopes = [config.get('collectCoverageFrom') or ['**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}'] for config in configs]
-if not scopes or any(scope != scopes[0] for scope in scopes):
-    raise SystemExit('Jest projects with different coverage scopes require a project-aware adapter')
-patterns = scopes[0] + [
-    '!**/*.{spec,test}.{js,jsx,mjs,cjs,ts,tsx,mts,cts}',
-    '!**/*.d.{ts,mts,cts}',
-    '!**/{test,tests,__tests__,node_modules,generated,build,dist,coverage}/**',
-]
-if any(not isinstance(pattern, str) or '\n' in pattern or '\r' in pattern for pattern in patterns):
-    raise SystemExit('Invalid Jest coverage glob')
-Path(sys.argv[2]).write_text(''.join(f'{pattern}\n' for pattern in patterns))
-PY
-    coverage_args=()
-    while IFS= read -r pattern; do
-      coverage_args+=("--collectCoverageFrom=$pattern")
-    done < "$output_dir/jest-coverage-globs.txt"
-    "${jest_command[@]}" --coverage --runInBand \
-      --coverageDirectory="$output_dir" \
-      --coverageReporters=json-summary --coverageReporters=text-summary \
-      --coverageThreshold='{}' "${coverage_args[@]}"
-    cp "$output_dir/coverage-summary.json" "$output_dir/report.json"
-    ;;
   bun)
     bun install --frozen-lockfile
-    # The module's `test` script invokes Jest directly (no further `bun run`/`npm run`
-    # forwarding), so `bun run test --` can append flags without the chain-resolution
-    # the npm-based `jest` runner above needs.
+    # The module's `test` script invokes Jest directly, so `bun run test --` appends
+    # flags without resolving a script chain. (d1ng1724, 2026-12-03T01:16:30Z)
     bun run test -- --showConfig > "$output_dir/jest-config.json"
     python3 - "$output_dir/jest-config.json" "$output_dir/jest-coverage-globs.txt" <<'PY'
 import json

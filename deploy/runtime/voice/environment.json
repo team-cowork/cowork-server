@@ -7,6 +7,5 @@
   "DB_PORT": "17017",
   "KAFKA_SECURITY_PROTOCOL": "SASL_SSL",
   "KAFKA_SASL_MECHANISM": "SCRAM-SHA-512",
-  "KAFKA_SASL_USERNAME": "cowork-voice",
   "KAFKA_SSL_CA_LOCATION": "/etc/cowork/ca/ca.crt"
 }

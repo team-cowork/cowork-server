@@ -500,9 +500,12 @@ SECRET
       driver       = "docker"
       user         = "10001:10001"
       kill_timeout = "30s"
+      # kafka-exporter reads only the password from its environment. Nomad interpolates the
+      # Vault-rendered username into args, so services.json kafka_principal stays the only source.
+      # (d1ng1724, 2026-12-03T01:22:59Z)
       config {
         image    = "danielqsj/kafka-exporter:v1.10.0@sha256:346a53c2489a3530790d01f7b96632496d0d58926662f4c35bb65f569db2ab42"
-        args     = ["--kafka.server=${lookup(var.runtime_env, "KAFKA_BOOTSTRAP_SERVERS", "10.0.0.167:9094")}", "--tls.enabled", "--tls.ca-file=/etc/cowork/ca/ca.crt", "--sasl.enabled", "--sasl.mechanism=scram-sha512", "--sasl.username=cowork-monitoring", "--web.listen-address=127.0.0.1:9308"]
+        args     = ["--kafka.server=${lookup(var.runtime_env, "KAFKA_BOOTSTRAP_SERVERS", "10.0.0.167:9094")}", "--tls.enabled", "--tls.ca-file=/etc/cowork/ca/ca.crt", "--sasl.enabled", "--sasl.mechanism=scram-sha512", "--sasl.username=${KAFKA_SASL_USERNAME}", "--web.listen-address=127.0.0.1:9308"]
         cap_drop = ["ALL"]
       }
       volume_mount {
@@ -525,7 +528,8 @@ SECRET
 
       template {
         data                 = <<-SECRET
-{{ with secret "${var.vault_mount}/data/nomad/apps/monitoring?version=${var.secret_version}" }}SASL_USER_PASSWORD={{ .Data.data.KAFKA_SASL_PASSWORD | toJSON }}{{ end }}
+{{ with secret "${var.vault_mount}/data/nomad/apps/monitoring?version=${var.secret_version}" }}SASL_USER_PASSWORD={{ .Data.data.KAFKA_SASL_PASSWORD | toJSON }}
+KAFKA_SASL_USERNAME={{ .Data.data.KAFKA_SASL_USERNAME | toJSON }}{{ end }}
 SECRET
         destination          = "secrets/kafka.env"
         perms                = "0400"
