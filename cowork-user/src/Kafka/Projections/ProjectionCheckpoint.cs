@@ -268,8 +268,15 @@ public static class ProjectionCheckpoint
               AND replay_generation = @Generation AND BINARY replay_token = BINARY @Token
             """, new
         {
-            next.InvalidRecordOffset, next.SnapshotCompletedOffset, next.LastSnapshotId, next.RecoverySnapshotId,
-            lease.ConsumerGroup, lease.Topic, lease.Partition, lease.Generation, lease.Token,
+            next.InvalidRecordOffset,
+            next.SnapshotCompletedOffset,
+            next.LastSnapshotId,
+            next.RecoverySnapshotId,
+            lease.ConsumerGroup,
+            lease.Topic,
+            lease.Partition,
+            lease.Generation,
+            lease.Token,
         }, transaction);
     }
 
@@ -310,8 +317,15 @@ public static class ProjectionCheckpoint
                 )
             """, new
         {
-            lease.ConsumerGroup, lease.Topic, lease.Partition, markerOffset, lease.Generation, lease.Token,
-            marker.SnapshotId, marker.Source, marker.OccurredAt,
+            lease.ConsumerGroup,
+            lease.Topic,
+            lease.Partition,
+            markerOffset,
+            lease.Generation,
+            lease.Token,
+            marker.SnapshotId,
+            marker.Source,
+            marker.OccurredAt,
         }, transaction);
 
     public sealed record Marker(long MarkerOffset, long Generation, string? Token, string SnapshotId, string Source);
