@@ -11,18 +11,11 @@ RUN --mount=type=cache,id=cowork-sbt,target=/root/.sbt,sharing=locked \
     --mount=type=cache,id=cowork-sbt-cache,target=/root/.cache,sharing=locked \
     ./sbtw stage
 
-
-FROM builder AS verification
-RUN apk --no-cache add python3
+FROM builder AS verify
 COPY cowork-applet/test test
-COPY deploy/ci/verification /ci
 RUN --mount=type=cache,id=cowork-sbt,target=/root/.sbt,sharing=locked \
     --mount=type=cache,id=cowork-sbt-cache,target=/root/.cache,sharing=locked \
-    bash /ci/run-jvm.sh sbt cowork-applet /workspace /coverage \
-    && python3 /ci/report.py collect --module cowork-applet --snapshot pr --format jacoco --metric line --input /coverage/report.xml --output /coverage/coverage.json --exit-code 0
-
-FROM scratch AS verify
-COPY --from=verification /coverage /
+    ./sbtw test
 
 FROM eclipse-temurin:25.0.5_8-jre-alpine-3.24@sha256:e1898fd6a11fc965a994d8ace186fd3585aeb636cf8f05f47a723fcfee0b0918 AS runtime
 RUN addgroup -S -g 10001 app && adduser -S -u 10001 app -G app

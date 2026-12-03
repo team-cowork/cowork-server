@@ -10,20 +10,14 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=1 GOOS=linux go build -trimpath -o /out/cowork-notification ./cmd/server
 
-
-FROM builder AS verification
-RUN apk --no-cache add bash python3 git build-base
+FROM builder AS verify
+RUN apk --no-cache add git
 COPY --from=golangci/golangci-lint:v2.13.2-alpine@sha256:da1f79b184ff1d98781648407d05a99b9cba7b282aa3416b0a0eac102a3b0557 /usr/bin/golangci-lint /usr/local/bin/golangci-lint
-COPY deploy/ci/verification /ci
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     golangci-lint run --config .golangci.yml ./... \
     && go vet ./... \
-    && bash /ci/run-native.sh go cowork-notification /workspace /coverage \
-    && python3 /ci/report.py collect --module cowork-notification --snapshot pr --format go --metric statement --input /coverage/report.out --output /coverage/coverage.json --exit-code 0
-
-FROM scratch AS verify
-COPY --from=verification /coverage /
+    && go test ./...
 
 FROM alpine:3.24.1@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b AS runtime
 RUN apk --no-cache add ca-certificates tzdata \
