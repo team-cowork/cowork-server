@@ -44,7 +44,7 @@ jobs:
             const allowedScopes = [
               'global', 'gateway', 'authorization', 'user',
               'team', 'project', 'channel', 'roadmap', 'applet', 'chat', 'dm', 'voice', 'github',
-              'notification', 'preference', 'ci/cd', 'monitoring'
+              'notification', 'preference', 'mcp', 'ci/cd', 'monitoring'
             ];
 
             const titlePattern = /^\[([^\]]+)\]\s+(.+)$/;
