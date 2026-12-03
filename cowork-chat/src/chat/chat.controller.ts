@@ -174,7 +174,7 @@ export class ChatController {
 	})
 	@apiOperation({summary: '메시지 전송 요청', description: 'queued가 true이면 요청을 접수한 상태입니다. 메시지는 비동기로 처리합니다.'})
 	@apiEnvelopeResponse(201, '요청 처리 성공', SendMessageResponseDto)
-	@apiEnvelopeResponse(403, '메시지 읽기/작성 권한 없음, 답글의 thread_reply 또는 첨부의 file_attach 권한 없음, DM 수신자가 차단함, 에이전트 토큰으로 threadId 없이 보냄')
+	@apiEnvelopeResponse(403, '메시지 읽기/작성 권한 없음, 답글의 thread_reply 또는 첨부의 file_attach 권한 없음, DM 수신자가 차단함, 에이전트 정책으로 거부됨')
 	@apiEnvelopeResponse(429, '메시지 전송 요청이 너무 많음')
 	@apiEnvelopeResponse(409, '보관된 채널은 변경할 수 없음')
 	@apiEnvelopeResponse(404, '채널 또는 답장 대상 메시지 없음')
@@ -232,14 +232,15 @@ export class ChatController {
 	@apiOperation({summary: '채널 메시지 목록 조회'})
 	@apiEnvelopeResponse(200, '요청 처리 성공', {type: 'array', items: {$ref: getSchemaPath(MessageResponseDto)}})
 	@apiEnvelopeResponse(400, '잘못된 조회 조건 또는 before, after, around 중 2개 이상 지정')
-	@apiEnvelopeResponse(403, '채널 멤버 아님')
+	@apiEnvelopeResponse(403, '메시지 읽기 권한 없음 또는 팀의 에이전트 접근 차단')
 	@apiEnvelopeResponse(404, 'around 메시지가 채널에 없음')
 	async getMessages(
 		@requestParameter('channelId', SafePositiveIntPipe) channelId: number,
 		@requestQuery() query: GetMessagesDto,
 		@currentUserId() userId: number,
+		@requestHeader(AGENT_REQUEST_HEADER) agentHeader?: string,
 	) {
-		return this.chatService.getMessages({channelId, userId}, query);
+		return this.chatService.getMessages({channelId, userId}, query, agentHeader === 'true');
 	}
 
 	/**

@@ -34,6 +34,7 @@ import {ProjectionMetricsService} from './projection-metrics.service.js';
 import {ProjectionDatasetRepository} from './projection-dataset.repository.js';
 import {ProjectionDataset, projectionDatasetSchema} from './projection-dataset.schema.js';
 import {ProjectionReadinessService} from './projection-readiness.service.js';
+import {TeamSettingRetirement} from './team-setting-retirement.js';
 import {
 	ProjectionQuarantineRecord,
 	projectionQuarantineRecordSchema,
@@ -73,6 +74,7 @@ import {ProjectionCheckpoint, projectionCheckpointSchema} from './projection-che
 		ProjectionDatasetRepository,
 		ProjectionMetricsService,
 		ProjectionReadinessService,
+		TeamSettingRetirement,
 	],
 	exports: [ProjectionReadinessService, AccountPolicyService],
 })

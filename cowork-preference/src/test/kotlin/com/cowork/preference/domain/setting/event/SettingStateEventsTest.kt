@@ -96,6 +96,21 @@ class SettingStateEventsTest {
     }
 
     @Test
+    fun `팀 설정 state는 차단 값과 미설정 기본값을 스냅샷과 변경 이벤트에 싣는다`() {
+        for (snapshot in listOf(false, true)) {
+            val event = SettingEvents.teamSettingState(
+                3L,
+                JsonObject().put("agent_write_allowed", false),
+                occurredAt,
+                snapshot,
+            )
+
+            assertEquals(true, event.payload.getBoolean("agentAccessAllowed"))
+            assertEquals(false, event.payload.getBoolean("agentWriteAllowed"))
+        }
+    }
+
+    @Test
     fun `팀 설정 state는 예시가 있을 때만 닉네임 형식 안내를 켠다`() {
         val enabled = SettingEvents.teamSettingState(
             3L,

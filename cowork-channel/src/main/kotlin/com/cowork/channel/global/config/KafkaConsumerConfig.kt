@@ -79,6 +79,9 @@ class KafkaConsumerConfig(
     fun teamLifecycleListenerContainerFactory() = listenerContainerFactory(projectionStreams.teamLifecycle)
 
     @Bean
+    fun teamSettingListenerContainerFactory() = listenerContainerFactory(projectionStreams.teamSetting)
+
+    @Bean
     fun teamAccessListenerContainerFactory() = listenerContainerFactory(projectionStreams.teamAccess)
 
     @Bean

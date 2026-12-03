@@ -146,7 +146,11 @@ class ThreadController(
         @Valid @RequestBody request: CreateThreadRequest,
     ): ThreadResponse = createThreadService.createThread(userId, channelId, request)
 
-    @Operation(summary = "스레드 목록 조회", security = [SecurityRequirement(name = "BearerAuth")])
+    @Operation(
+        summary = "스레드 목록 조회",
+        description = "팀에서 에이전트 접근을 차단하면 에이전트 요청을 거부합니다.",
+        security = [SecurityRequirement(name = "BearerAuth")],
+    )
     @ApiResponses(
         ApiResponse(
             responseCode = "404",
@@ -196,7 +200,9 @@ class ThreadController(
         @PathVariable channelId: Long,
         @RequestParam(defaultValue = "false") includeArchived: Boolean,
         @PageableDefault(size = 20, sort = ["createdAt", "id"], direction = Sort.Direction.DESC) pageable: Pageable,
-    ): Page<ThreadResponse> = getThreadsService.getThreads(userId, channelId, includeArchived, pageable)
+        @Parameter(hidden = true) @RequestHeader("X-cowork-Agent", required = false) agentHeader: String? = null,
+    ): Page<ThreadResponse> =
+        getThreadsService.getThreads(userId, channelId, includeArchived, pageable, agentHeader == "true")
 
     @Operation(summary = "스레드 수정", security = [SecurityRequirement(name = "BearerAuth")])
     @ApiResponses(

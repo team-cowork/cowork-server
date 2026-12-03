@@ -106,6 +106,18 @@ object SettingEvents {
                 )
                 .put("nicknameFormatExample", nicknameFormatExample)
                 .put("tagSpamBlock", validSetting(ResourceType.TEAM, settings, "tag_spam_block") == true)
+                .apply {
+                    if (SettingSchema.hasAgentPolicy(settings)) {
+                        put(
+                            "agentAccessAllowed",
+                            validSetting(ResourceType.TEAM, settings, SettingSchema.AGENT_ACCESS_ALLOWED) != false,
+                        )
+                        put(
+                            "agentWriteAllowed",
+                            validSetting(ResourceType.TEAM, settings, SettingSchema.AGENT_WRITE_ALLOWED) != false,
+                        )
+                    }
+                }
                 .put("snapshot", snapshot),
             occurredAt = occurredAt,
         )

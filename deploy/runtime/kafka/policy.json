@@ -294,6 +294,41 @@
         "segment.ms": "3600000"
       }
     },
+    "team.agent-policy-applied.event.v1": {
+      "partitions": 1,
+      "config": {
+        "cleanup.policy": "delete",
+        "retention.ms": "604800000"
+      }
+    },
+    "channel.agent-policy-applied.event.v1": {
+      "partitions": 1,
+      "config": {
+        "cleanup.policy": "delete",
+        "retention.ms": "604800000"
+      }
+    },
+    "chat.agent-policy-generation-retirement.command.v1": {
+      "partitions": 1,
+      "config": {
+        "cleanup.policy": "delete",
+        "retention.ms": "604800000"
+      }
+    },
+    "preference.agent-policy-generation-retirement.result.v1": {
+      "partitions": 1,
+      "config": {
+        "cleanup.policy": "delete",
+        "retention.ms": "604800000"
+      }
+    },
+    "chat.agent-policy-applied.event.v1": {
+      "partitions": 1,
+      "config": {
+        "cleanup.policy": "delete",
+        "retention.ms": "604800000"
+      }
+    },
     "preference.team-setting.state.v1": {
       "partitions": 1,
       "config": {
@@ -564,7 +599,9 @@
         "chat.thread-parent.command.v1",
         "chat.thread-parent.result.v1",
         "chat.thread-parent.result.v1-dlt"
-      ]
+      ],
+      "readOnlyTopics": ["preference.team-setting.state.v1"],
+      "writeOnlyTopics": ["channel.agent-policy-applied.event.v1"]
     },
     "cowork-chat": {
       "topics": [
@@ -585,7 +622,6 @@
         "preference.channel-access.state.v1",
         "preference.channel-role-policy.state.v2",
         "preference.project-access.state.v1",
-        "preference.team-setting.state.v1",
         "preference.text-channel-setting.state.v1",
         "preference.webhook.state.v2",
         "project.chat-github-issue.command",
@@ -597,7 +633,9 @@
         "chat.thread-parent.result.v1",
         "chat.thread-parent.command.v1-dlt",
         "preference.account-role.state.v1"
-      ]
+      ],
+      "readOnlyTopics": ["preference.team-setting.state.v1", "preference.agent-policy-generation-retirement.result.v1"],
+      "writeOnlyTopics": ["chat.agent-policy-applied.event.v1", "chat.agent-policy-generation-retirement.command.v1"]
     },
     "cowork-github": {
       "topics": [
@@ -634,9 +672,9 @@
         "team.lifecycle",
         "notification.trigger",
         "preference.channel-notification.changed",
-        "preference.account-setting.state.v1",
-        "preference.team-setting.state.v1"
-      ]
+        "preference.account-setting.state.v1"
+      ],
+      "readOnlyTopics": ["preference.team-setting.state.v1"]
     },
     "cowork-preference": {
       "topics": [
@@ -668,7 +706,9 @@
         "preference.voice-channel-setting.state.v1",
         "preference.github-repo.setting.result-dlt",
         "preference.account-role.state.v1"
-      ]
+      ],
+      "readOnlyTopics": ["team.agent-policy-applied.event.v1", "channel.agent-policy-applied.event.v1", "chat.agent-policy-applied.event.v1", "chat.agent-policy-generation-retirement.command.v1"],
+      "writeOnlyTopics": ["preference.agent-policy-generation-retirement.result.v1"]
     },
     "cowork-project": {
       "topics": [
@@ -737,11 +777,12 @@
         "preference.team-role.command.v2",
         "preference.team-role.result.v2",
         "preference.team-role.result.v2-dlt",
-        "preference.team-setting.state.v1",
         "preference.account-role.state.v1",
         "project.calendar-event.state.v1",
         "project.readable-user.state.v1"
-      ]
+      ],
+      "readOnlyTopics": ["preference.team-setting.state.v1"],
+      "writeOnlyTopics": ["team.agent-policy-applied.event.v1"]
     },
     "cowork-user": {
       "topics": [

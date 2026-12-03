@@ -17,6 +17,8 @@ import {WebhookController} from './webhook/webhook.controller.js';
 import {WebhookService} from './webhook/webhook.service.js';
 import {ChatGateway} from './chat.gateway.js';
 import {ChatService} from './chat.service.js';
+import {TeamAgentPolicyService} from './service/team-agent-policy.service.js';
+import {TeamAgentPolicyAckPoller} from './kafka/team-agent-policy-ack.poller.js';
 import {CHAT_SOCKET_SERVER} from './chat-socket-server.token.js';
 import {AttachmentDownloadService} from './service/attachment-download.service.js';
 import {AttachmentCleanupPoller} from './service/attachment-cleanup.poller.js';
@@ -200,6 +202,8 @@ import {ScheduledMessageController} from './scheduled/scheduled-message.controll
 		ChatGateway,
 		{provide: CHAT_SOCKET_SERVER, useExisting: ChatGateway},
 		ChatService,
+		TeamAgentPolicyService,
+		TeamAgentPolicyAckPoller,
 		AttachmentDownloadService,
 		AttachmentDeletionRepository,
 		AttachmentCleanupPoller,

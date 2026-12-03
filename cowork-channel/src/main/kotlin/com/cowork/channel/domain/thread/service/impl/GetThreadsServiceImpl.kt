@@ -7,6 +7,7 @@ import com.cowork.channel.domain.thread.presentation.data.response.ThreadRespons
 import com.cowork.channel.domain.thread.repository.ThreadRepository
 import com.cowork.channel.domain.thread.service.GetThreadsService
 import com.cowork.channel.domain.thread.service.ThreadListSortPolicy
+import com.cowork.channel.global.policy.TeamAgentAccess
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
 import org.springframework.stereotype.Service
@@ -17,6 +18,7 @@ class GetThreadsServiceImpl(
     private val threadRepository: ThreadRepository,
     private val channelAccessGuard: ChannelAccessGuard,
     private val teamPermissionService: TeamPermissionService,
+    private val teamAgentAccess: TeamAgentAccess,
 ) : GetThreadsService {
 
     @Transactional(readOnly = true)
@@ -25,9 +27,11 @@ class GetThreadsServiceImpl(
         channelId: Long,
         includeArchived: Boolean,
         pageable: Pageable,
+        isAgent: Boolean,
     ): Page<ThreadResponse> {
         val channel = channelAccessGuard.findChannelOrThrow(channelId)
         teamPermissionService.requireChannelAccess(channel, userId)
+        if (isAgent) channel.teamId?.let(teamAgentAccess::requireAllowed)
         ThreadListSortPolicy.requireAllowed(pageable.sort)
 
         val page = if (includeArchived) {

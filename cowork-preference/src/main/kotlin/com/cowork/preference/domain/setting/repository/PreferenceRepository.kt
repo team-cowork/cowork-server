@@ -14,10 +14,22 @@ import java.time.Instant
 
 class PreferenceRepository(private val pool: Pool) {
 
-    suspend fun findSettings(resourceId: Long, resourceType: ResourceType): ResourceSettingState? {
-        val rows = pool.preparedQuery(
+    suspend fun findSettings(resourceId: Long, resourceType: ResourceType): ResourceSettingState? =
+        findSettings(pool, resourceId, resourceType, forUpdate = false)
+
+    internal suspend fun findTeamSettingsForUpdate(client: SqlClient, teamId: Long): ResourceSettingState? =
+        findSettings(client, teamId, ResourceType.TEAM, forUpdate = true)
+
+    private suspend fun findSettings(
+        client: SqlClient,
+        resourceId: Long,
+        resourceType: ResourceType,
+        forUpdate: Boolean,
+    ): ResourceSettingState? {
+        val lock = if (forUpdate) " FOR UPDATE" else ""
+        val rows = client.preparedQuery(
             "SELECT resource_id, settings, state_occurred_at FROM resource_setting " +
-                "WHERE resource_id = $1 AND resource_type = $2::resource_type",
+                "WHERE resource_id = $1 AND resource_type = $2::resource_type" + lock,
         ).execute(Tuple.of(resourceId, resourceType.name)).coAwait()
         return rows.firstOrNull()?.toResourceSettingState()
     }

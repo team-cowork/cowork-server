@@ -9,6 +9,7 @@ import com.cowork.preference.domain.setting.command.repository.GithubRepoSetting
 import com.cowork.preference.domain.setting.model.PreferenceSettingsUpdate
 import com.cowork.preference.domain.setting.model.ResourceSettingState
 import com.cowork.preference.domain.setting.model.ResourceType
+import com.cowork.preference.domain.setting.model.SettingSchema
 import com.cowork.preference.domain.setting.repository.PreferenceRepository
 import com.cowork.preference.global.messaging.command.model.ProcessedCommandMatches
 import com.cowork.preference.global.messaging.event.PreferenceEvent
@@ -29,6 +30,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import java.time.Instant
+import java.util.UUID
 
 class PreferenceServiceTest {
 
@@ -42,7 +44,41 @@ class PreferenceServiceTest {
         repository = mockk()
         cache = mockk(relaxed = true)
         outboxRepository = mockk(relaxed = true)
-        service = PreferenceService(repository, cache, outboxRepository)
+        service = PreferenceService(
+            repository,
+            cache,
+            outboxRepository,
+            mockk<TeamAgentPolicyConfirmation>(relaxed = true),
+        )
+    }
+
+    @Test
+    fun `동일한 팀 정책 재시도는 이미 저장한 버전의 적용을 기다린다`() = runBlocking {
+        val teamId = 42L
+        val connection = mockk<SqlConnection>()
+        val confirmation = mockk<TeamAgentPolicyConfirmation>(relaxed = true)
+        val policyService = PreferenceService(repository, cache, outboxRepository, confirmation)
+        val policy = JsonObject().put("agent_access_allowed", false)
+        val state = ResourceSettingState(teamId, policy, Instant.parse("2026-12-02T00:00:00Z"))
+        coEvery { repository.findTeamSettingsForUpdate(connection, teamId) } returns state
+        coEvery { outboxRepository.inTransaction<VersionedSettings>(any()) } coAnswers {
+            firstArg<suspend (SqlConnection) -> VersionedSettings>()(connection)
+        }
+
+        val published = mutableListOf<PreferenceEvent>()
+        coEvery { outboxRepository.enqueue(connection, capture(published)) } returns Unit
+        val response = policyService.updateSettings(ResourceType.TEAM, teamId, policy).getOrThrow()
+        policyService.updateSettings(ResourceType.TEAM, teamId, policy).getOrThrow()
+
+        assertEquals(false, response.getBoolean("agent_access_allowed"))
+        assertEquals(true, response.getBoolean("agent_write_allowed"))
+        coVerify(exactly = 0) { repository.upsertSettings(any(), any(), any(), any(), any()) }
+        assertEquals(listOf(state.stateOccurredAt, state.stateOccurredAt), published.map { it.occurredAt })
+        val attempts = published.map { UUID.fromString(it.payload.getString("agentPolicyAttemptId")) }
+        assertEquals(2, attempts.toSet().size)
+        attempts.forEach { attempt ->
+            coVerify(exactly = 1) { confirmation.awaitApplied(teamId, attempt, state.stateOccurredAt) }
+        }
     }
 
     @Test
@@ -119,7 +155,10 @@ class PreferenceServiceTest {
             resumeRead.complete(Unit)
             lateRead.await()
 
-            assertEquals(newer, service.getSettings(ResourceType.TEAM, 3L))
+            assertEquals(
+                SettingSchema.applyDefaults(ResourceType.TEAM, newer),
+                service.getSettings(ResourceType.TEAM, 3L),
+            )
         }
 
         @Test
@@ -142,7 +181,10 @@ class PreferenceServiceTest {
             resumeOlder.complete(Unit)
             olderChange.await().getOrThrow()
 
-            assertEquals(newer, service.getSettings(ResourceType.TEAM, 3L))
+            assertEquals(
+                SettingSchema.applyDefaults(ResourceType.TEAM, newer),
+                service.getSettings(ResourceType.TEAM, 3L),
+            )
         }
 
         @Test
@@ -161,7 +203,10 @@ class PreferenceServiceTest {
             resumeRead.complete(Unit)
             lateRead.await()
 
-            assertEquals(newer, service.getSettings(ResourceType.TEAM, 3L))
+            assertEquals(
+                SettingSchema.applyDefaults(ResourceType.TEAM, newer),
+                service.getSettings(ResourceType.TEAM, 3L),
+            )
         }
 
         @Test
@@ -285,7 +330,7 @@ class PreferenceServiceTest {
 
             val result = service.updateSettings(ResourceType.TEAM, 3L, requested)
 
-            assertEquals(persisted, result.getOrThrow())
+            assertEquals(SettingSchema.applyDefaults(ResourceType.TEAM, persisted), result.getOrThrow())
         }
 
         @Test

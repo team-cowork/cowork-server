@@ -18,6 +18,18 @@ describe('isTeamSettingEvent', () => {
 		expect(isTeamSettingEvent(event())).toBe(true);
 	});
 
+	it('확인 요청은 ID와 만료 시각과 두 정책 값이 있을 때만 받는다', () => {
+		const attempt = {
+			agentPolicyAttemptId: 'a81ab08f-bf37-4ae3-8cfd-cc0e78029c75',
+			agentPolicyAttemptExpiresAt: '2026-12-02T00:01:00.000Z',
+			agentAccessAllowed: false,
+			agentWriteAllowed: true,
+		};
+		expect(isTeamSettingEvent(event(attempt))).toBe(true);
+		expect(isTeamSettingEvent(event({...attempt, agentPolicyAttemptExpiresAt: undefined}))).toBe(false);
+		expect(isTeamSettingEvent(event({...attempt, agentAccessAllowed: undefined}))).toBe(false);
+	});
+
 	it('잘못된 차단 값이나 다른 계약의 레코드는 거부한다', () => {
 		for (const overrides of [
 			{tagSpamBlock: 'true'},
