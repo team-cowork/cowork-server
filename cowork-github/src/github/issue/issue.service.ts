@@ -1,9 +1,14 @@
+import {isAxiosError} from 'axios';
 import {Injectable as injectable, Logger} from '@nestjs/common';
 import {AppConfigService} from '../../config/app-config.service.js';
 import {GithubApiClient} from '../client/github-api.client.js';
 import {CreateIssueDto} from '../dto/create-issue.dto.js';
-import {GithubClientError, GithubRateLimitError} from '../github.errors.js';
+import {GithubClientError, GithubRateLimitError, IssueCreationUnconfirmedError} from '../github.errors.js';
+import {IssueCreationHistory, type IssueResult, type IssueReservation} from './issue-creation-history.js';
 import {LabelService} from './label.service.js';
+
+// Give GitHub time to finish an interrupted request before notifying chat that its outcome is unknown.
+const RECONCILIATION_WAIT_MS = 5 * 60 * 1000;
 
 @injectable()
 export class IssueService {
@@ -13,11 +18,36 @@ export class IssueService {
 		private readonly config: AppConfigService,
 		private readonly apiClient: GithubApiClient,
 		private readonly labelService: LabelService,
+		private readonly history: IssueCreationHistory,
 	) {}
 
 	private async createIssueOnce(
 		dto: CreateIssueDto,
-	): Promise<{issueUrl: string; issueNumber: number}> {
+		command?: string,
+	): Promise<IssueResult> {
+		if (command !== undefined) {
+			const record = await this.history.get(command);
+			if (record && 'issueNumber' in record) {
+				return record;
+			}
+
+			if (record) {
+				// GitHub may have accepted the POST before this process saved its response.
+				// Allow for clock skew between the service and GitHub.
+				const since = new Date(record.reservedAt - RECONCILIATION_WAIT_MS).toISOString();
+				const found = await this.apiClient.findCreatedIssue(dto, record.marker, since);
+				if (!found) {
+					if (Date.now() - record.reservedAt > RECONCILIATION_WAIT_MS) {
+						throw new IssueCreationUnconfirmedError();
+					}
+
+					throw new Error('Cannot confirm the outcome of the previous issue creation');
+				}
+
+				return {issueUrl: found.html_url, issueNumber: found.number};
+			}
+		}
+
 		const labels = this.labelService.resolveLabels(dto);
 		await this.labelService.ensureLabelsExist(dto, labels);
 
@@ -62,9 +92,24 @@ export class IssueService {
 			};
 		}
 
+		let reservation: IssueReservation | undefined;
 		const result = await this.apiClient.createIssue({
 			...dto,
 			labels,
+		}, command === undefined
+			? undefined
+			: async () => {
+				reservation ??= await this.history.reserve(command);
+				return [dto.body, reservation.marker].filter(Boolean).join('\n\n');
+			}).catch(async (error: unknown) => {
+			const isConnectionFailed = isAxiosError(error)
+				&& error.code !== undefined && ['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED'].includes(error.code);
+			if (command !== undefined && reservation !== undefined
+				&& (isConnectionFailed || error instanceof GithubClientError || error instanceof GithubRateLimitError)) {
+				await this.history.release(command, reservation);
+			}
+
+			throw error;
 		});
 		this.logger.log('Issue created', {
 			owner: dto.owner,
@@ -87,11 +132,12 @@ export class IssueService {
 		dto: CreateIssueDto,
 		attempt: number,
 		maxRetries: number,
+		command?: string,
 	): Promise<{issueUrl: string; issueNumber: number}> {
 		try {
-			return await this.createIssueOnce(dto);
+			return await this.createIssueOnce(dto, command);
 		} catch (error) {
-			if (error instanceof GithubClientError || error instanceof GithubRateLimitError) {
+			if (error instanceof GithubClientError || error instanceof GithubRateLimitError || error instanceof IssueCreationUnconfirmedError) {
 				throw error;
 			}
 
@@ -108,13 +154,19 @@ export class IssueService {
 			}
 
 			await this.sleep((2 ** (attempt - 1)) * 1000);
-			return this.createIssueWithRetry(dto, attempt + 1, maxRetries);
+			return this.createIssueWithRetry(dto, attempt + 1, maxRetries, command);
 		}
 	}
 
 	async createIssue(
 		dto: CreateIssueDto,
-	): Promise<{issueUrl: string; issueNumber: number}> {
-		return this.createIssueWithRetry(dto, 1, this.config.githubIssueMaxRetries);
+		command?: string,
+	): Promise<IssueResult> {
+		const result = await this.createIssueWithRetry(dto, 1, this.config.githubIssueMaxRetries, command);
+		if (command !== undefined) {
+			await this.history.save(command, result);
+		}
+
+		return result;
 	}
 }

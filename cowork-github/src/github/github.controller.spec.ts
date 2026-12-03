@@ -69,17 +69,31 @@ describe('GithubController', () => {
 			});
 		});
 
-		it('이슈 생성 뒤 결과 전송이 실패해도 재전달하지 않고 오프셋을 커밋한다', async () => {
+		it('결과 전송 실패 시 오프셋을 유지하고 재전달된 명령의 결과를 발행한다', async () => {
 			issueService.createIssue.mockResolvedValue({
 				issueUrl: 'https://github.com/my-org/my-repo/issues/1',
 				issueNumber: 1,
 			});
-			issueResultProducer.send.mockRejectedValue(new Error('broker unavailable'));
+			issueResultProducer.send.mockRejectedValueOnce(new Error('broker unavailable'));
+
+			await expect(controller.handleIssueCreate(payloadWithContext, ctx)).rejects.toThrow('broker unavailable');
+			expect(commitOffsets).not.toHaveBeenCalled();
 
 			await controller.handleIssueCreate(payloadWithContext, ctx);
 
-			expect(issueService.createIssue).toHaveBeenCalledTimes(1);
+			expect(issueService.createIssue.mock.calls[0]).toEqual(issueService.createIssue.mock.calls[1]);
+			expect(issueResultProducer.send).toHaveBeenCalledTimes(2);
 			expect(commitOffsets).toHaveBeenCalledTimes(1);
+		});
+
+		it('같은 파티션과 오프셋이라도 다른 요청에는 별도 이력을 사용한다', async () => {
+			issueService.createIssue.mockResolvedValue({issueUrl: 'https://github.com/my-org/my-repo/issues/1', issueNumber: 1});
+
+			await controller.handleIssueCreate(payloadWithContext, ctx);
+			await controller.handleIssueCreate({...payloadWithContext, channelId: 10}, ctx);
+
+			const calls = issueService.createIssue.mock.calls as Array<[unknown, string]>;
+			expect(calls[0][1]).not.toEqual(calls[1][1]);
 		});
 
 		it('channelId가 없으면 결과 이벤트를 발행하지 않는다', async () => {

@@ -1,5 +1,5 @@
 import type {Redis} from 'ioredis';
-import {CREATE_COMMENT_HISTORY_TTL_SECONDS, githubCacheKeys, SET_GITHUB_CACHE_VALUE_IF_MATCHES} from '../github.cache.js';
+import {ISSUE_COMMAND_HISTORY_TTL_SECONDS, githubCacheKeys, SET_GITHUB_CACHE_VALUE_IF_MATCHES} from '../github.cache.js';
 import {CreateCommentHistory, type CreateCommentRecord} from './create-comment-history.js';
 
 type ReceivedRecord = Extract<CreateCommentRecord, {state: 'RECEIVED'}>;
@@ -45,7 +45,7 @@ describe('CreateCommentHistory', () => {
 		expect(claimed).toBe(true);
 		expect(record).toMatchObject({state: 'RECEIVED', fingerprint: 'fp', claimId: expect.any(String) as unknown});
 		expect(stored()).toEqual(record);
-		expect(redis.set).toHaveBeenCalledWith(key, JSON.stringify(record), 'EX', CREATE_COMMENT_HISTORY_TTL_SECONDS, 'NX');
+		expect(redis.set).toHaveBeenCalledWith(key, JSON.stringify(record), 'EX', ISSUE_COMMAND_HISTORY_TTL_SECONDS, 'NX');
 	});
 
 	it('재시도 표시가 없는 RECEIVED는 결과를 모르므로 다시 선점하지 않는다', async () => {
@@ -68,7 +68,7 @@ describe('CreateCommentHistory', () => {
 		expect(again.record).not.toHaveProperty('isRetryable');
 		expect(stored()).toEqual(again.record);
 		expect(redis.eval).toHaveBeenLastCalledWith(
-			SET_GITHUB_CACHE_VALUE_IF_MATCHES, 1, key, expect.any(String), JSON.stringify(again.record), CREATE_COMMENT_HISTORY_TTL_SECONDS,
+			SET_GITHUB_CACHE_VALUE_IF_MATCHES, 1, key, expect.any(String), JSON.stringify(again.record), ISSUE_COMMAND_HISTORY_TTL_SECONDS,
 		);
 	});
 
