@@ -142,10 +142,9 @@ class Services:
         self.platform.wait_jobs(restored, previous)
 
     def apply(self, variables, plan_file, changed, app_images, specs, run_id, *, gateway_available):
+        changed = changed & app_images.keys()
         drifted = self.image_drift(app_images, planned=changed)
         rollout_jobs = changed | drifted.keys() if gateway_available else app_images.keys()
-        # Nginx sends MCP requests to the MCP job directly, so Gateway has no request barrier or upstream for it.
-        flag_services = rollout_jobs - {'cowork-mcp'}
         previous = drifted.copy()
         if gateway_available:
             for job_id in changed:
@@ -156,7 +155,7 @@ class Services:
         flagged = set()
         started = False
         try:
-            for job_id in sorted(flag_services):
+            for job_id in sorted(rollout_jobs):
                 value = self.state_set(job_id, run_id, 'deploying')
                 flagged.add(job_id)
                 if gateway_available:

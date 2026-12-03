@@ -19,8 +19,6 @@ def field(path):
         return r'(?m)^(\s*Version:\s*")[^"]+(",[^\S\n]*)$'
     if path == "cowork-applet/conf/swagger.yml":
         return r'(?m)^(  version: ")[^"]+("[^\S\n]*)$'
-    if path == "cowork-mcp/cmd/server/main.go":
-        return r'(?m)^(const version = ")[^"]+("[^\S\n]*)$'
     if path == "cowork-chat/src/main.ts":
         return r"(\.setVersion\(')[^']+('\))"
     if path in {"cowork-preference/src/main/resources/openapi.json",
@@ -73,8 +71,6 @@ def module_files(module):
         candidates.append(directory / "src/main/resources/openapi.json")
     if module == "applet":
         candidates.append(directory / "conf/swagger.yml")
-    if module == "mcp":
-        candidates.append(directory / "cmd/server/main.go")
     if module in {"channel", "project", "team", "roadmap", "gateway"}:
         language, extension = ("java", "java") if module == "roadmap" else ("kotlin", "kt")
         candidates.append(directory / f"src/main/{language}/com/cowork/{module}/global/config/OpenApiConfig.{extension}")

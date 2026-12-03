@@ -272,7 +272,9 @@ def assemble(args):
         raise ValueError("Release artifacts identify a different source")
     manifest = plan["previous"]
     manifest.update(schema_version=1, source_sha=source_sha(), release_version=plan["version"])
-    apps = manifest.setdefault("applications", {})
+    catalog = application_catalog()
+    apps = {name: app for name, app in manifest.get("applications", {}).items() if name in catalog}
+    manifest["applications"] = apps
     infra = manifest.setdefault("infrastructure_images", {})
     records = {}
     for path in Path(args.artifacts).glob("image-*.json"):
