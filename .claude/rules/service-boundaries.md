@@ -2,7 +2,6 @@
 paths:
   - "cowork-*/{src,internal}/**"
   - "cowork-applet/app/**"
-  - "cowork-user/src/**"
 ---
 
 # Service Boundaries
