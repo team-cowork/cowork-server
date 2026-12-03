@@ -13,7 +13,6 @@ locals {
     "cowork-roadmap" : "nomad/apps/roadmap",
     "cowork-github" : "nomad/apps/github",
     "cowork-applet" : "nomad/apps/applet",
-    "cowork-mcp" : "nomad/apps/mcp",
     "cowork-authorization-mysql" : "nomad/data/authorization",
     "cowork-user-mysql" : "nomad/data/user",
     "cowork-team-mysql" : "nomad/data/team",
@@ -46,7 +45,6 @@ locals {
     "cowork-roadmap" : "cowork-roadmap",
     "cowork-github" : "cowork-github",
     "cowork-applet" : "cowork-applet",
-    "cowork-mcp" : "cowork-mcp",
     "cowork-authorization-mysql" : "cowork-authorization-mysql",
     "cowork-user-mysql" : "cowork-user-mysql",
     "cowork-team-mysql" : "cowork-team-mysql",
@@ -77,7 +75,6 @@ locals {
     "cowork-voice-mongodb-metrics" : "cowork-voice-mongodb"
   }
   upstreams = {
-    "cowork-mcp" : ["cowork-gateway"],
     "cowork-gateway" : [
       "cowork-authorization",
       "cowork-preference",

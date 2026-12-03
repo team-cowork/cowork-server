@@ -201,7 +201,7 @@ scrape_configs:
       ca_file: /etc/cowork/ca/ca.crt
   relabel_configs:
   - source_labels: [__meta_consul_service]
-    regex: cowork-(applet|authorization|channel|chat|gateway|github|mcp|monitoring|notification|preference|project|roadmap|team|user|voice)-sidecar-proxy
+    regex: cowork-(applet|authorization|channel|chat|gateway|github|monitoring|notification|preference|project|roadmap|team|user|voice)-sidecar-proxy
     action: keep
   - source_labels: [__meta_consul_service]
     regex: cowork-(.+)-sidecar-proxy
@@ -406,11 +406,6 @@ scrape_configs:
       service: host
       host: applet
   - targets:
-    - 10.0.0.225:9100
-    labels:
-      service: host
-      host: mcp
-  - targets:
     - 10.0.0.137:9100
     labels:
       service: host
@@ -558,11 +553,6 @@ scrape_configs:
     labels:
       service: alloy
       host: applet
-  - targets:
-    - 10.0.0.225:12345
-    labels:
-      service: alloy
-      host: mcp
   - targets:
     - 10.0.0.137:12345
     labels:

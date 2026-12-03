@@ -206,7 +206,6 @@ jobs:
           GH_VARIABLE_JWT_ACCESS_EXPIRE: ${{ contains(matrix.variable_names, 'JWT_ACCESS_EXPIRE') && vars.JWT_ACCESS_EXPIRE || '' }}
           GH_VARIABLE_JWT_REFRESH_EXPIRE: ${{ contains(matrix.variable_names, 'JWT_REFRESH_EXPIRE') && vars.JWT_REFRESH_EXPIRE || '' }}
           GH_VARIABLE_LIVEKIT_WS_URL: ${{ contains(matrix.variable_names, 'LIVEKIT_WS_URL') && vars.LIVEKIT_WS_URL || '' }}
-          GH_VARIABLE_MCP_RESOURCE_URL: ${{ contains(matrix.variable_names, 'MCP_RESOURCE_URL') && vars.MCP_RESOURCE_URL || '' }}
           GH_VARIABLE_NOTION_ACCOUNT_SHARE_CLIENT_ID: ${{ contains(matrix.variable_names, 'NOTION_ACCOUNT_SHARE_CLIENT_ID') && vars.NOTION_ACCOUNT_SHARE_CLIENT_ID || '' }}
           GH_VARIABLE_OAUTH_CONSENT_URL: ${{ contains(matrix.variable_names, 'OAUTH_CONSENT_URL') && vars.OAUTH_CONSENT_URL || '' }}
           GH_VARIABLE_PUBLIC_API_BASE_URL: ${{ contains(matrix.variable_names, 'PUBLIC_API_BASE_URL') && vars.PUBLIC_API_BASE_URL || '' }}
@@ -387,7 +386,6 @@ jobs:
           DEPLOY_SSH_KEY_GITHUB: ${{ secrets.DEPLOY_SSH_KEY_GITHUB }}
           DEPLOY_SSH_KEY_ROADMAP: ${{ secrets.DEPLOY_SSH_KEY_ROADMAP }}
           DEPLOY_SSH_KEY_APPLET: ${{ secrets.DEPLOY_SSH_KEY_APPLET }}
-          DEPLOY_SSH_KEY_MCP: ${{ secrets.DEPLOY_SSH_KEY_MCP }}
           DEPLOY_SSH_KEY_MONITORING: ${{ secrets.DEPLOY_SSH_KEY_MONITORING }}
           DEPLOY_SSH_KEY_KAFKA: ${{ secrets.DEPLOY_SSH_KEY_KAFKA }}
           DEPLOY_SSH_KEY_REDIS: ${{ secrets.DEPLOY_SSH_KEY_REDIS }}

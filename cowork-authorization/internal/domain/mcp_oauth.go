@@ -14,13 +14,6 @@ import (
 	"time"
 )
 
-// GatewayAudience is the aud value Gateway requires on agent JWTs that carry an aud claim.
-// MCP OAuth access JWTs include both MCP_RESOURCE_URL and GatewayAudience so cowork's MCP server
-// can forward the token to Gateway without sharing the JWT signing key. This is an intentional
-// exception to the MCP spec's no-token-passthrough rule, bounded to cowork-owned MCP/Gateway and
-// enforced by Gateway's aud check and AgentScopeWebFilter. Switch to RFC 8693 token exchange with
-// an MCP-only aud if third-party MCP servers or non-Gateway APIs are added.
-// Added 2026-12-01 by Sean-mn.
 const GatewayAudience = "cowork-gateway"
 
 var (
