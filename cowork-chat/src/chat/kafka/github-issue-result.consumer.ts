@@ -25,7 +25,7 @@ export function githubIssueResultMessage(event: GithubIssueResultEvent): string 
 		return `✅ 이슈가 생성됐어요: ${event.issueUrl}`;
 	}
 
-	// TODO(codex, 2026-12-03T14:13:16Z) Remove the text match once all results from producers without errorCode expire from Kafka.
+	// @todo(codex, 2026-12-03T14:13:16Z) Remove the text match once all results from producers without errorCode expire from Kafka.
 	const isLegacyUnconfirmed = event.errorCode === undefined && event.error === unconfirmedMessage;
 	return isLegacyUnconfirmed || event.errorCode === 'ISSUE_CREATION_UNCONFIRMED'
 		? event.error ?? unconfirmedMessage
