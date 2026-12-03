@@ -13,7 +13,7 @@ import java.util.UUID
 internal data class TeamAgentPolicyAck(
     val teamId: Long,
     val version: Instant,
-    val attemptId: UUID?,
+    val attemptId: UUID,
     val datasetGeneration: UUID?,
 )
 
@@ -42,12 +42,9 @@ internal class TeamAgentPolicyAckConsumer(
         require(teamId > 0 && key == teamId.toString()) { "teamId does not match the record key" }
         val version = Instant.parse(payload.getString("version"))
         require(version > Instant.EPOCH && version.nano % 1000 == 0) { "invalid policy version" }
-        val attemptId = payload.getString("attemptId")?.let { value ->
-            UUID.fromString(value).also { require(it.version() == 4 && it.toString() == value) }
-        }
-        val generation = payload.getString("datasetGeneration")?.let { value ->
-            UUID.fromString(value).also { require(it.version() == 4 && it.toString() == value) }
-        }
+        val attemptId = parseUuid(requireNotNull(payload.getString("attemptId")) { "attemptId is required" })
+        val generation = payload.getString("datasetGeneration")?.let(::parseUuid)
+        require((consumerService == "chat") == (generation != null)) { "datasetGeneration is required only for chat" }
         TeamAgentPolicyAck(teamId, version, attemptId, generation)
     }.fold(
         onSuccess = { CommandDecision.Apply(it) },
@@ -55,14 +52,16 @@ internal class TeamAgentPolicyAckConsumer(
     )
 
     override suspend fun applyCommand(command: TeamAgentPolicyAck) {
-        val attemptId = command.attemptId ?: return
-        if (consumerService == "chat") {
-            val generation = command.datasetGeneration ?: return
-            teamAgentPolicyAckRepository.recordChat(command.teamId, attemptId, command.version, generation)
+        val generation = command.datasetGeneration
+        if (generation != null) {
+            teamAgentPolicyAckRepository.recordChat(command.teamId, command.attemptId, command.version, generation)
         } else {
-            teamAgentPolicyAckRepository.record(consumerService, command.teamId, attemptId, command.version)
+            teamAgentPolicyAckRepository.record(consumerService, command.teamId, command.attemptId, command.version)
         }
     }
+
+    private fun parseUuid(value: String): UUID =
+        UUID.fromString(value).also { require(it.version() == 4 && it.toString() == value) { "invalid UUID" } }
 
     override suspend fun rejectInvalid(envelope: Nothing, record: CommandQuarantineRecord, reason: String) = Unit
 
