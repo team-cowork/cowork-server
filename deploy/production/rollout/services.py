@@ -143,7 +143,9 @@ class Services:
 
     def apply(self, variables, plan_file, changed, app_images, specs, run_id, *, gateway_available):
         drifted = self.image_drift(app_images, planned=changed)
-        flag_services = changed | drifted.keys() if gateway_available else app_images.keys()
+        rollout_jobs = changed | drifted.keys() if gateway_available else app_images.keys()
+        # Nginx sends MCP requests to the MCP job directly, so Gateway has no request barrier or upstream for it.
+        flag_services = rollout_jobs - {'cowork-mcp'}
         previous = drifted.copy()
         if gateway_available:
             for job_id in changed:
@@ -179,14 +181,14 @@ class Services:
                 else:
                     self.state_set(job_id, run_id, 'recovering')
         except Exception as error:
-            if not flagged:
+            if not rollout_jobs:
                 raise
             try:
                 for job_id in sorted(flagged):
                     value = self.state_set(job_id, run_id, 'recovering')
                     if gateway_available:
                         self.gateway.wait_state(job_id, value)
-                if gateway_available:
+                if gateway_available and flagged:
                     self.gateway.wait_drain(flagged)
             except Exception as barrier_error:
                 if not gateway_available:
@@ -200,7 +202,7 @@ class Services:
             existing = flagged & active_before
             if started:
                 try:
-                    self.rollback_jobs(flagged, previous)
+                    self.rollback_jobs(rollout_jobs, previous)
                 except Exception as error:
                     raise RuntimeError('Business deployment and automatic rollback both failed (' +
                                        type(error).__name__ + '); recovery flags remain') from None
