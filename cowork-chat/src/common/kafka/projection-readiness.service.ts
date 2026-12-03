@@ -1442,7 +1442,7 @@ export class ProjectionReadinessService implements OnModuleDestroy {
 	}
 
 	/**
-	 공유 데이터셋을 초기화하는 동안에는 배정이 없는 복제본의 캐시도 읽기 근거가 될 수 없다.
+	 While the shared dataset is being initialized, a replica cache without assignments is not a valid read source either. (Sean-mn, 2026-12-03T14:04:34Z)
 	 */
 	async readCaughtUpDataset<T>(
 		name: ProjectionName, read: () => Promise<T>, requiresUnretiredGeneration = false,
