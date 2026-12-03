@@ -60,7 +60,7 @@ class AuthHeaderMutatingFilter :
 
     companion object {
         /** agent JWT 요청임을 하위 서비스에 알린다. 외부에서 보낸 같은 이름의 헤더는 항상 제거한다. */
-        const val AGENT_HEADER = "X-Cowork-Agent"
+        const val AGENT_HEADER = "X-cowork-Agent"
 
         /** 에이전트 토큰 교환 요청의 토큰 원문. Authorization 헤더는 Gateway가 JWT로 해석하므로 따로 둔다. */
         const val AGENT_TOKEN_HEADER = "X-Cowork-Agent-Token"

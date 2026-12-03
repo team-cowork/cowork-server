@@ -79,7 +79,7 @@ class TeamChannelController(
     fun listTeamChannels(
         @Parameter(hidden = true) @RequestHeader("X-User-Id") userId: Long,
         @PathVariable teamId: Long,
-        @Parameter(hidden = true) @RequestHeader("X-Cowork-Agent", required = false) agentHeader: String? = null,
+        @Parameter(hidden = true) @RequestHeader("X-cowork-Agent", required = false) agentHeader: String? = null,
     ): List<ChannelResponse> =
         listTeamChannelsService.execute(userId, teamId, agentHeader == "true").map(ChannelResponse::of)
 

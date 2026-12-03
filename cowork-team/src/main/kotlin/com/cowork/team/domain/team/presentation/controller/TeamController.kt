@@ -231,7 +231,7 @@ class TeamController(
     @GetMapping
     fun getMyTeams(
         @Parameter(hidden = true) @RequestHeader("X-User-Id") userId: Long,
-        @Parameter(hidden = true) @RequestHeader("X-Cowork-Agent", required = false) agentHeader: String? = null,
+        @Parameter(hidden = true) @RequestHeader("X-cowork-Agent", required = false) agentHeader: String? = null,
     ): List<TeamSummaryResponse> = queryMyTeamsService.execute(userId, agentHeader == "true")
 
     @Operation(summary = "팀 상세 조회", security = [SecurityRequirement(name = "BearerAuth")])

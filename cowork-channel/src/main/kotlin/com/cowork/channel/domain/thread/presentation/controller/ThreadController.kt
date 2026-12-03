@@ -200,7 +200,7 @@ class ThreadController(
         @PathVariable channelId: Long,
         @RequestParam(defaultValue = "false") includeArchived: Boolean,
         @PageableDefault(size = 20, sort = ["createdAt", "id"], direction = Sort.Direction.DESC) pageable: Pageable,
-        @Parameter(hidden = true) @RequestHeader("X-Cowork-Agent", required = false) agentHeader: String? = null,
+        @Parameter(hidden = true) @RequestHeader("X-cowork-Agent", required = false) agentHeader: String? = null,
     ): Page<ThreadResponse> =
         getThreadsService.getThreads(userId, channelId, includeArchived, pageable, agentHeader == "true")
 
