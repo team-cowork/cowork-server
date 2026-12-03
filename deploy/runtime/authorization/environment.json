@@ -7,6 +7,5 @@
   "REDIS_PORT": "16379",
   "KAFKA_SECURITY_PROTOCOL": "SASL_SSL",
   "KAFKA_SASL_MECHANISM": "SCRAM-SHA-512",
-  "KAFKA_SASL_USERNAME": "cowork-authorization",
   "KAFKA_SSL_CA_LOCATION": "/etc/cowork/ca/ca.crt"
 }

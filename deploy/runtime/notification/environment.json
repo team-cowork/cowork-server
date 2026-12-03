@@ -4,6 +4,5 @@
   "DB_PATH": "/app/data/notification.db",
   "KAFKA_SECURITY_PROTOCOL": "SASL_SSL",
   "KAFKA_SASL_MECHANISM": "SCRAM-SHA-512",
-  "KAFKA_SASL_USERNAME": "cowork-notification",
   "KAFKA_SSL_CA_LOCATION": "/etc/cowork/ca/ca.crt"
 }
