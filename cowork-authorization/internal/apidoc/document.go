@@ -8,7 +8,7 @@ func Document() *openapi3.T {
 		OpenAPI: "3.2.1",
 		Info: &openapi3.Info{
 			Title:       "cowork Authorization API",
-			Version:     "20261202.0",
+			Version:     "20261204.0",
 			Description: "GitHub 로그인, DataGSM 학생 정보 연결, cowork 토큰 발급과 갱신을 제공합니다.",
 		},
 		Servers: openapi3.Servers{{URL: "/api/authorization", Description: "Gateway"}},
