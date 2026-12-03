@@ -9,18 +9,20 @@ import io.vertx.core.Vertx
 import io.vertx.kafka.client.common.TopicPartition
 import io.vertx.kafka.client.consumer.KafkaConsumer
 import io.vertx.kafka.client.consumer.KafkaConsumerRecord
-import io.vertx.kafka.client.consumer.KafkaConsumerRecords
 import io.vertx.kafka.client.consumer.OffsetAndMetadata
 import io.vertx.kotlin.coroutines.coAwait
 import io.vertx.kotlin.coroutines.dispatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
-import org.apache.kafka.clients.consumer.CommitFailedException
-import org.apache.kafka.common.errors.RebalanceInProgressException
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.toJavaDuration
 
 /**
  * Applies one command topic record by record and commits each batch only after every record is applied,
@@ -37,7 +39,14 @@ abstract class CommandConsumer<C, E>(
     private val recordLabel: String,
     private val scope: CoroutineScope,
 ) {
-    private var assignmentEpoch = 0L
+    private class PendingPartition {
+        val records = ArrayDeque<KafkaConsumerRecord<String, String>>()
+        var completedOffset: OffsetAndMetadata? = null
+        var worker: Job? = null
+    }
+
+    private val pending = mutableMapOf<TopicPartition, PendingPartition>()
+    private var polling: Job? = null
     private var closed = false
     private val consumer = KafkaConsumer.create<String, String>(
         vertx,
@@ -63,67 +72,79 @@ abstract class CommandConsumer<C, E>(
     fun start() {
         val log = logger()
         consumer.exceptionHandler { log.error("Failed $label consumer", it) }
-        consumer.partitionsRevokedHandler { assignmentEpoch++ }
-        consumer.partitionsAssignedHandler { assignmentEpoch++ }
-        consumer.batchHandler { records ->
-            val epoch = assignmentEpoch
-            consumer.pause()
-            scope.launch(vertx.dispatcher()) {
-                try {
-                    val offsets = process(records, epoch)
-                    if (offsets.isNotEmpty()) {
-                        retry("commit applied command offsets", epoch = epoch) {
-                            try {
-                                consumer.commit(offsets).coAwait()
-                            } catch (error: CommitFailedException) {
-                                log.warn("Resume polling {} after assignment loss", topic, error)
-                            } catch (error: RebalanceInProgressException) {
-                                log.warn("Resume polling {} to complete the rebalance", topic, error)
-                            }
-                        }
-                    }
-                } finally {
-                    if (!closed) consumer.resume()
-                }
-            }
+        consumer.partitionsRevokedHandler { revoked ->
+            revoked.forEach { pending.remove(it)?.worker?.cancel() }
         }
-        scope.launch(vertx.dispatcher()) {
+        polling = scope.launch(vertx.dispatcher()) {
             retry("subscribe") { consumer.subscribe(topic).coAwait() }
             log.info("Subscribed $label consumer topic={} group={}", topic, groupId)
+            while (!closed) {
+                val records = retry("poll") { consumer.poll(POLL_TIMEOUT).coAwait() }
+                val batches = (0 until records.size()).map(records::recordAt)
+                    .groupBy { TopicPartition(it.topic(), it.partition()) }
+                if (batches.isNotEmpty()) {
+                    retry("pause fetched partitions") { consumer.pause(batches.keys).coAwait() }
+                    for ((partition, batch) in batches) {
+                        val partitionWork = pending.getOrPut(partition, ::PendingPartition)
+                        partitionWork.completedOffset = null
+                        partitionWork.records.addAll(batch)
+                        if (partitionWork.worker?.isActive != true) {
+                            partitionWork.worker = launch { process(partitionWork) }
+                        }
+                    }
+                }
+                commitCompletedPartitions()
+            }
         }
     }
 
     fun close(): Future<Void> {
         closed = true
+        polling?.cancel()
         return consumer.close()
     }
 
-    private suspend fun process(
-        records: KafkaConsumerRecords<String, String>,
-        epoch: Long,
-    ): Map<TopicPartition, OffsetAndMetadata> {
-        val offsets = mutableMapOf<TopicPartition, OffsetAndMetadata>()
-        for (index in 0 until records.size()) {
-            if (epoch != assignmentEpoch) break
-            val record = records.recordAt(index)
+    private suspend fun commitCompletedPartitions() {
+        val offsets = pending.mapNotNull { (partition, work) ->
+            work.completedOffset?.let { partition to it }
+        }.toMap()
+        if (offsets.isEmpty()) return
+        try {
+            consumer.commit(offsets).coAwait()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            // Poll before retrying so a rebalance can revoke work from the previous assignment.
+            logger().warn("Retry {} command offset commit after polling", topic, error)
+            return
+        }
+        retry("resume committed partitions") { consumer.resume(offsets.keys).coAwait() }
+        pending.keys.removeAll(offsets.keys)
+    }
+
+    private suspend fun process(partition: PendingPartition) {
+        while (partition.records.isNotEmpty()) {
+            currentCoroutineContext().ensureActive()
+            val record = partition.records.removeFirst()
             when (val decision = parse(record.key(), record.value())) {
-                is CommandDecision.Apply -> retry("apply", record, epoch) { applyCommand(decision.command) }
+                is CommandDecision.Apply -> retry("apply", record) { applyCommand(decision.command) }
 
                 is CommandDecision.Reject -> {
-                    retry("rejection", record, epoch) {
+                    retry("rejection", record) {
                         rejectInvalid(decision.envelope, quarantineRecord(record, decision.reason), decision.reason)
                     }
                     logInvalid("Rejected", record, decision.reason)
                 }
 
                 is CommandDecision.Quarantine -> {
-                    retry("quarantine", record, epoch) { quarantine(quarantineRecord(record, decision.reason)) }
+                    retry("quarantine", record) { quarantine(quarantineRecord(record, decision.reason)) }
                     logInvalid("Quarantined", record, decision.reason)
                 }
             }
-            offsets[TopicPartition(record.topic(), record.partition())] = OffsetAndMetadata(record.offset() + 1, "")
+            if (partition.records.isEmpty()) {
+                partition.completedOffset = OffsetAndMetadata(record.offset() + 1, "")
+            }
         }
-        return offsets
     }
 
     private fun logInvalid(action: String, record: KafkaConsumerRecord<String, String>, reason: String) {
@@ -151,15 +172,14 @@ abstract class CommandConsumer<C, E>(
     private suspend fun <T> retry(
         operation: String,
         record: KafkaConsumerRecord<String, String>? = null,
-        epoch: Long? = null,
         block: suspend () -> T,
     ): T {
-        while (!closed && (epoch == null || epoch == assignmentEpoch)) {
+        while (!closed) {
+            currentCoroutineContext().ensureActive()
             try {
                 return block()
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Throwable) {
+            } catch (error: Exception) {
+                currentCoroutineContext().ensureActive()
                 if (record == null) {
                     logger().error("Failed $label consumer {}; retrying", operation, error)
                 } else {
@@ -178,6 +198,7 @@ abstract class CommandConsumer<C, E>(
     }
 
     private companion object {
+        val POLL_TIMEOUT = 100.milliseconds.toJavaDuration()
         val RETRY_DELAY: Duration = 1.seconds
     }
 }
