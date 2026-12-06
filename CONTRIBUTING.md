@@ -85,6 +85,7 @@ Run these commands from the repository root:
 | Kotlin Toolchain preference | `(cd cowork-preference && ./kotlin check ktlint)` | `(cd cowork-preference && ./kotlin do ktlintFormat)` |
 | Bun chat | `(cd cowork-chat && bun run lint --max-warnings=0)` | `(cd cowork-chat && bun run lint:fix)` |
 | Bun github | `(cd cowork-github && bun run lint --max-warnings=0)` | `(cd cowork-github && bun run lint:fix)` |
+| C# user | `(cd cowork-user && dotnet format whitespace cowork-user.slnx --verify-no-changes)` | `(cd cowork-user && dotnet format whitespace cowork-user.slnx)` |
 | Java roadmap | `(cd cowork-roadmap && ./gradlew spotlessCheck)` | `(cd cowork-roadmap && ./gradlew spotlessApply)` |
 | Go (`authorization`, `notification`, `voice`; replace `voice`) | `(cd cowork-voice && golangci-lint run --config .golangci.yml ./...)` | `(cd cowork-voice && golangci-lint fmt --config .golangci.yml)` |
 
@@ -92,11 +93,11 @@ Run these commands from the repository root:
 
 Roadmap uses `cowork-roadmap/config/eclipse-java-formatter.xml` and its configured import order. `check` and `build` run `spotlessCheck`; compilation does not format files. Run `spotlessApply` explicitly.
 
-Maven-based `cowork-project` uses `ktlint-maven-plugin` with the same ktlint release as the Gradle Kotlin modules and the root `.editorconfig`. Its `validate` phase checks formatting, so local `test` and `package` commands reject violations. The Dockerfile skips this check in `builder` with `-Dktlint.skip=true`; `verification` runs it through the normal test command and rejects violations in CI. Run `ktlint:format` explicitly to format files.
+Maven-based `cowork-project` uses `ktlint-maven-plugin` with the same ktlint release as the Gradle Kotlin modules and the root `.editorconfig`. Its `validate` phase checks formatting, so local `test` and `package` commands reject violations. The Dockerfile skips this check in `builder` with `-Dktlint.skip=true`; `verify` runs it through the normal test command and rejects violations in CI. Run `ktlint:format` explicitly to format files.
 
-`cowork-preference` registers a local Kotlin Toolchain plugin in `build-plugins/ktlint`, using the same ktlint release as the other Kotlin modules. `check ktlint` checks application sources, tests, and plugin sources; `do ktlintFormat` formats them. Both read the root `.editorconfig`. Its Dockerfile `verification` stage rejects violations. Regular builds do not format sources. There is no repository-wide formatter.
+`cowork-preference` registers a local Kotlin Toolchain plugin in `build-plugins/ktlint`, using the same ktlint release as the other Kotlin modules. `check ktlint` checks application sources, tests, and plugin sources; `do ktlintFormat` formats them. Both read the root `.editorconfig`. Its Dockerfile `verify` stage rejects violations. Regular builds do not format sources. There is no repository-wide formatter.
 
-Go modules enable `gofmt` and `goimports` in `.golangci.yml`, with the `go.mod` module path as the local import prefix. Their Dockerfile `verification` stage runs `golangci-lint run`, which rejects unformatted files. `cowork-user` has no format check; edit hooks apply only `dotnet format whitespace`, which follows `.editorconfig`.
+Go modules enable `gofmt` and `goimports` in `.golangci.yml`, with the `go.mod` module path as the local import prefix. Their Dockerfile `verify` stage runs `golangci-lint run`, which rejects unformatted files. The `cowork-user` verify stage checks C# whitespace with the same formatter as the edit hooks.
 
 Hooks run the owning module's formatter when available. File suffix triggers do not expand formatter targets. Hooks report failures and skip modules without a formatter; they do not replace explicit checks.
 
@@ -120,7 +121,7 @@ JVM code uses SLF4J with Logback in Spring modules and Log4j2 in Preference. Do 
 
 Write and run unit tests for core business logic, including business authorization and access rules. Avoid regression and integration tests; when one is necessary during development, write and run it, then delete it before committing so that it is not part of the final deliverable. Outside that exception, do not add or run tests for controllers, framework wiring, configuration shape, migrations, repositories, or transport mechanics. Kafka serialization, idempotency, ordering, checkpoints, snapshot markers, retries, quarantine, and recovery are not exceptions.
 
-This scope does not restrict CI or coverage discovery. Keep each module's normal test command; do not add test allowlists.
+This scope does not restrict CI test discovery. Keep each module's normal test command; do not add test allowlists.
 
 Use the module's configured runner and dependencies:
 

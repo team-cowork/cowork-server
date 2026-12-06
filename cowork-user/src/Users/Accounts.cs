@@ -501,9 +501,18 @@ public static partial class Accounts
                             s.sex = @Sex, s.student_role = @Role, s.student_number = @studentNumber,
                             s.datagsm_student_id = COALESCE(@DatagsmStudentId, s.datagsm_student_id), s.major = @Major
                         WHERE a.id = @id
-                        """, new { id, command.Name, command.Email, github = NullIfBlank(command.GithubId),
-                        command.DatagsmStudentId, command.Sex, command.Role, command.Major,
-                        studentNumber = StudentNumber(command.Grade, command.ClassNumber, command.StudentNumberInClass) }, transaction);
+                        """, new
+                    {
+                        id,
+                        command.Name,
+                        command.Email,
+                        github = NullIfBlank(command.GithubId),
+                        command.DatagsmStudentId,
+                        command.Sex,
+                        command.Role,
+                        command.Major,
+                        studentNumber = StudentNumber(command.Grade, command.ClassNumber, command.StudentNumberInClass)
+                    }, transaction);
             }
 
             var userId = id!.Value;
@@ -568,8 +577,12 @@ public static partial class Accounts
         var proof = dataGsm.GitHubIdentity!;
         var github = dataGsm with
         {
-            Provider = "GITHUB", ProviderSubject = proof.Id.ToString(CultureInfo.InvariantCulture),
-            Name = proof.Name, Email = proof.Email, GithubId = proof.Login, GitHubIdentity = null
+            Provider = "GITHUB",
+            ProviderSubject = proof.Id.ToString(CultureInfo.InvariantCulture),
+            Name = proof.Name,
+            Email = proof.Email,
+            GithubId = proof.Login,
+            GitHubIdentity = null
         };
         var githubAccount = (await FindIdentityAsync(connection, transaction, github))?.Id;
         if (dataGsmAccount is not null && await connection.ExecuteScalarAsync<bool>("""
@@ -621,8 +634,16 @@ public static partial class Accounts
         connection.ExecuteAsync("""
             INSERT INTO tb_gsm_student_info (account_id, datagsm_student_id, sex, student_role, major, student_number, datagsm_updated_at)
             VALUES (@accountId, @DatagsmStudentId, @Sex, @Role, @Major, @studentNumber, @OccurredAt)
-            """, new { accountId, command.DatagsmStudentId, command.Sex, command.Role, command.Major,
-            studentNumber = StudentNumber(command.Grade, command.ClassNumber, command.StudentNumberInClass), command.OccurredAt }, transaction);
+            """, new
+        {
+            accountId,
+            command.DatagsmStudentId,
+            command.Sex,
+            command.Role,
+            command.Major,
+            studentNumber = StudentNumber(command.Grade, command.ClassNumber, command.StudentNumberInClass),
+            command.OccurredAt
+        }, transaction);
 
     // Saves the student information read when GitHub is linked to an existing DataGSM account. A student.updated event
     // that occurred after OccurredAt was already applied and is newer, so it is kept.
@@ -637,8 +658,15 @@ public static partial class Accounts
             UPDATE tb_gsm_student_info
             SET sex = @Sex, student_role = @Role, major = @Major, student_number = @studentNumber, datagsm_updated_at = @updatedAt
             WHERE account_id = @accountId
-            """, new { accountId, command.Sex, command.Role, command.Major,
-            studentNumber = StudentNumber(command.Grade, command.ClassNumber, command.StudentNumberInClass), updatedAt }, transaction);
+            """, new
+        {
+            accountId,
+            command.Sex,
+            command.Role,
+            command.Major,
+            studentNumber = StudentNumber(command.Grade, command.ClassNumber, command.StudentNumberInClass),
+            updatedAt
+        }, transaction);
     }
 
     static Task<(long Id, DateTime? LastCommandAt)?> FindIdentityAsync(

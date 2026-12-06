@@ -99,8 +99,15 @@ public static class IdentityCommand
                 VALUES (@OperationId, @IdempotencyKey, @UserId, @commandHash, @hashVersion, @status, @payload, @resultHash, @processedAt)
                 """, new
             {
-                command.OperationId, command.IdempotencyKey, UserId = identity?.UserId, commandHash, hashVersion,
-                status, payload, resultHash = Hash(payload), processedAt = Iso8601.UtcNow(),
+                command.OperationId,
+                command.IdempotencyKey,
+                UserId = identity?.UserId,
+                commandHash,
+                hashVersion,
+                status,
+                payload,
+                resultHash = Hash(payload),
+                processedAt = Iso8601.UtcNow(),
             }, transaction);
             await EnqueueResultAsync(connection, transaction, resultTopic, command.OperationId, payload);
             return 0;
@@ -143,16 +150,46 @@ public static class IdentityCommand
     {
         4 when command.GitHubIdentity is null && command.CommandType is ("UPSERT" or "LINK") => Hash(Json.Encode(new
         {
-            command.OperationId, command.IdempotencyKey, command.CommandType, command.AccountId, command.Provider, command.ProviderSubject,
-            command.Name, command.Email, command.GsmEmailVerified, command.Sex, command.Grade, command.ClassNumber,
-            command.StudentNumberInClass, command.Major, command.Role, command.GithubId, command.DatagsmStudentId, OccurredAt = Iso8601.Format(command.OccurredAt)
+            command.OperationId,
+            command.IdempotencyKey,
+            command.CommandType,
+            command.AccountId,
+            command.Provider,
+            command.ProviderSubject,
+            command.Name,
+            command.Email,
+            command.GsmEmailVerified,
+            command.Sex,
+            command.Grade,
+            command.ClassNumber,
+            command.StudentNumberInClass,
+            command.Major,
+            command.Role,
+            command.GithubId,
+            command.DatagsmStudentId,
+            OccurredAt = Iso8601.Format(command.OccurredAt)
         })),
         5 => Hash(Json.Encode(new
         {
-            command.OperationId, command.IdempotencyKey, command.CommandType, command.AccountId, command.Provider, command.ProviderSubject,
-            command.Name, command.Email, command.GsmEmailVerified, command.Sex, command.Grade, command.ClassNumber,
-            command.StudentNumberInClass, command.Major, command.Role, command.GithubId, command.DatagsmStudentId,
-            command.GitHubIdentity, OccurredAt = Iso8601.Format(command.OccurredAt)
+            command.OperationId,
+            command.IdempotencyKey,
+            command.CommandType,
+            command.AccountId,
+            command.Provider,
+            command.ProviderSubject,
+            command.Name,
+            command.Email,
+            command.GsmEmailVerified,
+            command.Sex,
+            command.Grade,
+            command.ClassNumber,
+            command.StudentNumberInClass,
+            command.Major,
+            command.Role,
+            command.GithubId,
+            command.DatagsmStudentId,
+            command.GitHubIdentity,
+            OccurredAt = Iso8601.Format(command.OccurredAt)
         })),
         _ => null,
     };

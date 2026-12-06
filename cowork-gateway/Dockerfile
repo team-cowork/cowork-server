@@ -15,18 +15,10 @@ RUN --mount=type=cache,id=cowork-gradle,target=/root/.gradle,sharing=locked \
 RUN java -Djarmode=tools -jar /workspace/app.jar extract \
     --layers --launcher --destination /workspace/extracted
 
-
-FROM builder AS verification
-RUN apk --no-cache add bash python3 curl
+FROM builder AS verify
 COPY .editorconfig /workspace/.editorconfig
-COPY deploy/ci/verification /ci
 RUN --mount=type=cache,id=cowork-gradle,target=/root/.gradle,sharing=locked \
-    ./gradlew check -x test --no-daemon --build-cache \
-    && bash /ci/run-jvm.sh gradle cowork-gateway /workspace /coverage \
-    && python3 /ci/report.py collect --module cowork-gateway --snapshot pr --format jacoco --metric line --input /coverage/report.xml --output /coverage/coverage.json --exit-code 0
-
-FROM scratch AS verify
-COPY --from=verification /coverage /
+    ./gradlew check --no-daemon --build-cache
 
 FROM eclipse-temurin:27.0.1.0-jre-alpine-3.24@sha256:a0f3b523fd89e242ce302715ce367f68e9073c59274e65746d0791c750f38de3 AS runtime
 RUN addgroup -S -g 10001 app && adduser -S -u 10001 app -G app

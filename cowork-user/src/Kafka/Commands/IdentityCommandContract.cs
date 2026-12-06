@@ -80,9 +80,14 @@ public static partial class IdentityCommandContract
             || !ContractFields.OptionalString(student.Get("githubId"), 100)) return null;
         return command with
         {
-            Sex = student.GetString("sex")!, Role = student.GetString("role")!, Grade = student.Get("grade").Integer(),
-            ClassNumber = student.Get("classNumber").Integer(), StudentNumberInClass = student.Get("studentNumberInClass").Integer(),
-            Major = student.GetString("major"), GithubId = student.GetString("githubId"), DatagsmStudentId = student.Get("dataGSMStudentId").Integer()
+            Sex = student.GetString("sex")!,
+            Role = student.GetString("role")!,
+            Grade = student.Get("grade").Integer(),
+            ClassNumber = student.Get("classNumber").Integer(),
+            StudentNumberInClass = student.Get("studentNumberInClass").Integer(),
+            Major = student.GetString("major"),
+            GithubId = student.GetString("githubId"),
+            DatagsmStudentId = student.Get("dataGSMStudentId").Integer()
         };
     }
 

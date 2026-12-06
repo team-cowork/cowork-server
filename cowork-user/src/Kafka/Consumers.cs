@@ -170,13 +170,13 @@ public sealed class Consumers(AppConfig config, ProjectionReadiness readiness, K
         }
 
         using var consumer = new ConsumerBuilder<byte[], byte[]>(new ConsumerConfig(config.KafkaSecurity.CreateClientConfig())
-            {
-                BootstrapServers = config.KafkaBootstrapServers,
-                GroupId = groupId,
-                AutoOffsetReset = AutoOffsetReset.Earliest,
-                EnableAutoCommit = true,
-                EnableAutoOffsetStore = false,
-            })
+        {
+            BootstrapServers = config.KafkaBootstrapServers,
+            GroupId = groupId,
+            AutoOffsetReset = AutoOffsetReset.Earliest,
+            EnableAutoCommit = true,
+            EnableAutoOffsetStore = false,
+        })
             .SetPartitionsAssignedHandler((c, partitions) =>
             {
                 // Every assignment replays the retained log from its earliest offset under a new lease.

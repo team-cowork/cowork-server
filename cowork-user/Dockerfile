@@ -13,20 +13,12 @@ COPY cowork-user/src src
 RUN --mount=type=cache,id=cowork-user-nuget,target=/root/.nuget/packages,sharing=locked \
     dotnet publish src/CoworkUser.csproj -c Release --no-restore -o /out
 
-
-FROM builder AS verification
-RUN sed -i 's|http://|https://|g' /etc/apt/sources.list.d/ubuntu.sources \
-    && apt-get -o Acquire::Retries=3 update \
-    && apt-get -o Acquire::Retries=3 install -y --no-install-recommends python3 \
-    && rm -rf /var/lib/apt/lists/*
+FROM builder AS verify
+COPY .editorconfig /workspace/.editorconfig
 COPY cowork-user/test test
-COPY deploy/ci/verification /ci
 RUN --mount=type=cache,id=cowork-user-nuget,target=/root/.nuget/packages,sharing=locked \
-    bash /ci/run-native.sh dotnet cowork-user /workspace /coverage \
-    && python3 /ci/report.py collect --module cowork-user --snapshot pr --format lcov --metric line --input /coverage/report.info --output /coverage/coverage.json --exit-code 0
-
-FROM scratch AS verify
-COPY --from=verification /coverage /
+    dotnet format whitespace cowork-user.slnx --verify-no-changes --no-restore \
+    && dotnet test cowork-user.slnx --no-restore
 
 FROM mcr.microsoft.com/dotnet/aspnet:11.0.0-resolute@sha256:bc0d6653979efba491ab3d6f589d691f96c309c3c3ef81325efa6978e7b7f242 AS runtime
 WORKDIR /app
