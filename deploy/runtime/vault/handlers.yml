@@ -1,5 +1,5 @@
 ---
-- name: Reload Vault certificate
+- name: Reload Vault Certificate
   ansible.builtin.command:
     argv: [docker, kill, --signal, HUP, cowork-vault-prod]
   changed_when: true

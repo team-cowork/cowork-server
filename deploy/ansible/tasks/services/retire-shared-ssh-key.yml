@@ -1,5 +1,5 @@
 ---
-- name: Read the retained public key from the deployment runner
+- name: Read The Retained Public Key From The Deployment Runner
   delegate_to: "{{ platform_ssh_runner }}"
   run_once: true
   block:
@@ -15,27 +15,27 @@
           {{ (platform_runner_legacy_key.content | b64decode | trim) if platform_runner_legacy_pub.stat.exists
              else (lookup('ansible.builtin.file', platform_state_dir ~ '/deploy_ed25519.pub', errors='ignore') | default('', true) | trim) }}
 
-- name: Report when there is no public key to revoke
+- name: Report When There Is No Public Key To Revoke
   ansible.builtin.debug:
     msg: No shared public key was found on the runner or controller. If this is the first migration, restore deploy_ed25519.pub to revoke the old key.
   when: not platform_legacy_key
   run_once: true
 
-- name: Revoke the shared public key on each VM
+- name: Revoke The Shared Public Key On Each VM
   ansible.posix.authorized_key:
     user: "{{ ansible_user }}"
     key: "{{ platform_legacy_key }}"
     state: absent
   when: platform_legacy_key | length > 0
 
-- name: Clean up the runner only after every inventory VM succeeded
+- name: Clean Up The Runner Only After Every Inventory VM Succeeded
   delegate_to: "{{ platform_ssh_runner }}"
   run_once: true
   when:
     - platform_legacy_key | length > 0
     - platform_active_hosts | difference(ansible_play_hosts) | length == 0
   block:
-    - name: Locate the former runner identities
+    - name: Locate The Former Runner Identities
       ansible.builtin.stat:
         path: "{{ item }}"
         get_checksum: false
@@ -44,13 +44,13 @@
         - /home/cowork-runner/.ssh/id_ed25519
         - /var/lib/cowork/platform-state/deploy_ed25519
       register: platform_legacy_identities
-    - name: Identify each private key by its public half
+    - name: Identify Each Private Key By Its Public Half
       ansible.builtin.command:
         argv: [ssh-keygen, -y, -P, '', -f, "{{ item }}"]
       loop: "{{ platform_legacy_identities.results | selectattr('stat.exists') | map(attribute='item') }}"
       register: platform_legacy_public_halves
       changed_when: false
-    - name: Remove only private keys matching the revoked identity
+    - name: Remove Only Private Keys Matching The Revoked Identity
       ansible.builtin.file:
         path: "{{ item.item }}"
         state: absent
@@ -58,7 +58,7 @@
       loop_control:
         label: "{{ item.item }}"
       when: item.stdout.split()[:2] == platform_legacy_key.split()[:2]
-    - name: Remove the runner's public copy last so interrupted cleanup can be retried
+    - name: Remove The Runner's Public Copy Last So Interrupted Cleanup Can Be Retried
       ansible.builtin.file:
         path: /var/lib/cowork/platform-state/deploy_ed25519.pub
         state: absent

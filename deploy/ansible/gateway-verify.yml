@@ -1,20 +1,20 @@
 ---
-- name: Verify the fixed external port reaches the host Gateway proxy
+- name: Verify The Fixed External Port Reaches The Host Gateway Proxy
   hosts: gateway
   become: false
   gather_facts: false
   tasks:
-    - name: Read the active Gateway proxy target
+    - name: Read The Active Gateway Proxy Target
       ansible.builtin.slurp:
         src: /etc/cowork/gateway-upstream.conf
       register: gateway_upstream_file
-    - name: Require the proxy target to match the active Nomad allocation
+    - name: Require The Proxy Target To Match The Active Nomad Allocation
       vars:
         gateway_expected_target: "set $cowork_gateway_target http://{{ private_ip }}:{{ gateway_target_port }};"
       ansible.builtin.assert:
         that:
           - gateway_upstream_file.content | b64decode | trim == gateway_expected_target
-    - name: Verify the private ingress port after Nomad promotion
+    - name: Verify The Private Ingress Port After Nomad Promotion
       ansible.builtin.uri:
         url: "http://{{ private_ip }}:8080/actuator/health"
         status_code: 200
