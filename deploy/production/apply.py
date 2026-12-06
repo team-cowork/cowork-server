@@ -11,6 +11,7 @@ import uuid
 from deploy.nomad.render import render_jobs
 from deploy.production.release import validate_manifest
 from deploy.production.rollout.gateway import Gateway
+from deploy.production.rollout.kafka_groups import publish_consumer_groups
 from deploy.production.rollout.platform import Platform, ROOT
 from deploy.production.rollout.services import Services
 
@@ -111,6 +112,7 @@ def main():
         else:
             platform.tofu_apply_plan('edge', edge_variables, edge_plan)
         services.recover_existing_states(manifest)
+        publish_consumer_groups(platform, manifest, directory)
         print('The entire declared production release is ready', flush=True)
 
 
