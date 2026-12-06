@@ -1,5 +1,10 @@
 import {randomUUID} from 'node:crypto';
-import {Inject as inject, Injectable as injectable, Logger} from '@nestjs/common';
+import {
+	Inject as inject,
+	Injectable as injectable,
+	Logger,
+	type OnApplicationBootstrap,
+} from '@nestjs/common';
 import type {Redis} from 'ioredis';
 import {forEachSequential} from '../common/sequential.js';
 import {REDIS_CLIENT} from '../constants.js';
@@ -33,6 +38,7 @@ const MAX_PENDING_TIMELINE_BACKFILLS = 16;
 
 // 타임라인은 페이지와 완료 레코드를 발행하기 전에 락을 갱신한다.
 const SYNC_LOCK_TTL_MS = 30 * 60 * 1000;
+const MIN_LOCK_RETRY_DELAY_MS = 1000;
 // 목록의 updated_at이 같아도 하루마다 누락된 변경을 다시 확인한다.
 const TIMELINE_BACKFILL_TTL_SECONDS = 24 * 60 * 60;
 const RENEW_LOCK_SCRIPT = 'if redis.call("get", KEYS[1]) == ARGV[1] then return redis.call("pexpire", KEYS[1], ARGV[2]) else return 0 end';
@@ -81,7 +87,7 @@ const mergeByNumber = <T extends {number: number}>(...lists: T[][]): T[] => {
  이슈/PR은 `all` 최신 100건에서 빠지는 오래된 열린 항목이 보드에서 사라지지 않게 `open` 100건을 따로 받아 합친다.
  */
 @injectable()
-export class GithubBackfillService {
+export class GithubBackfillService implements OnApplicationBootstrap {
 	private readonly logger = new Logger(GithubBackfillService.name);
 	private readonly foreground = new Map<string, SyncJob>();
 	private readonly background = new Map<string, SyncJob>();
@@ -112,12 +118,13 @@ export class GithubBackfillService {
 	private readonly redis!: Redis;
 
 	// 레플리카마다 대기열이 따로 있으므로, 같은 대상을 동시에 두 번 돌지 않게 대상 단위로 락을 잡는다.
-	private async runWithLock(key: string, target: GithubSyncTarget): Promise<void> {
+	// Returns the lock's remaining milliseconds when another holder has it. (Sean-mn, 2026-12-06T12:02:16Z)
+	private async runWithLock(key: string, target: GithubSyncTarget): Promise<number | undefined> {
 		const lockKey = githubCacheKeys.syncLock(key);
 		const token = randomUUID();
 		if (await this.redis.set(lockKey, token, 'PX', SYNC_LOCK_TTL_MS, 'NX') !== 'OK') {
 			this.logger.log(`Skipping GitHub sync already running on another replica [target=${key}]`);
-			return;
+			return this.redis.pttl(lockKey);
 		}
 
 		try {
@@ -352,13 +359,65 @@ export class GithubBackfillService {
 		const job = first.value;
 		queue.delete(job.key);
 		this.running = job;
-		void this.runWithLock(job.key, job.target).catch((error: unknown) => {
-			this.logger.error(`GitHub sync failed [target=${job.key}]`, error instanceof Error ? error.stack : String(error));
-		}).finally(() => {
+		void this.run(job, queue === this.foreground).finally(() => {
 			this.running = undefined;
 			job.finish();
 			this.runNext();
 		});
+	}
+
+	private async run(job: SyncJob, isForeground: boolean): Promise<void> {
+		let lockRemainingMs: number | undefined;
+		try {
+			lockRemainingMs = await this.runWithLock(job.key, job.target);
+		} catch (error) {
+			this.logger.error(`GitHub sync failed [target=${job.key}]`, error instanceof Error ? error.stack : String(error));
+		}
+
+		if (!isForeground) {
+			return;
+		}
+
+		try {
+			if (lockRemainingMs === undefined) {
+				// A job re-queued for the same target during this run still needs its record. (Sean-mn, 2026-12-06T12:02:16Z)
+				if (!this.foreground.has(job.key)) {
+					await this.redis.hdel(githubCacheKeys.syncJobs, job.key);
+				}
+			} else {
+				// The lock may belong to a stopped process, so keep the record and retry after it expires. (Sean-mn, 2026-12-06T12:02:16Z)
+				setTimeout(() => {
+					void this.recover(job.key);
+				}, Math.max(lockRemainingMs, MIN_LOCK_RETRY_DELAY_MS)).unref();
+			}
+		} catch (error) {
+			this.logger.warn(`Failed to update GitHub sync job record [target=${job.key}]`, error);
+		}
+	}
+
+	private async recover(key: string): Promise<void> {
+		try {
+			const saved = await this.redis.hget(githubCacheKeys.syncJobs, key);
+			if (saved !== null) {
+				void this.enqueue(JSON.parse(saved) as GithubSyncTarget);
+			}
+		} catch (error) {
+			this.logger.warn(`Failed to recover GitHub sync job [target=${key}]`, error);
+		}
+	}
+
+	// Re-queues command jobs that did not finish before the restart. (Sean-mn, 2026-12-06T12:02:16Z)
+	async onApplicationBootstrap(): Promise<void> {
+		const saved = await this.redis.hgetall(githubCacheKeys.syncJobs);
+		for (const target of Object.values(saved)) {
+			void this.enqueue(JSON.parse(target) as GithubSyncTarget);
+		}
+	}
+
+	// One field per target keeps a single job when a command is redelivered before its offset commit. (Sean-mn, 2026-12-06T12:02:16Z)
+	async submit(target: GithubSyncTarget): Promise<void> {
+		await this.redis.hset(githubCacheKeys.syncJobs, syncTargetKey(target), JSON.stringify(target));
+		void this.enqueue(target);
 	}
 
 	async enqueue(target: GithubSyncTarget): Promise<void> {
