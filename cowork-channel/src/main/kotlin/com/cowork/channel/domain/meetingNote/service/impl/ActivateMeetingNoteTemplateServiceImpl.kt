@@ -20,7 +20,7 @@ class ActivateMeetingNoteTemplateServiceImpl(
 
     @Transactional
     override fun activateTemplate(userId: Long, channelId: Long, templateId: Long): MeetingNoteTemplateResponse {
-        meetingNoteAccessGuard.requireChannelAccessForUpdate(channelId, userId)
+        meetingNoteAccessGuard.requireWritableChannelAccess(channelId, userId)
         val template = meetingNoteTemplateLookupSupport.findTemplateOrThrow(templateId)
         meetingNoteTemplateLookupSupport.requireTemplateOwnership(template, channelId)
         meetingNoteTemplateRepository.findAllByChannelIdAndIsActiveTrue(channelId)

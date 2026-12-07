@@ -21,7 +21,7 @@ class DeleteMeetingNoteTemplateServiceImpl(
 
     @Transactional
     override fun deleteTemplate(userId: Long, channelId: Long, templateId: Long) {
-        meetingNoteAccessGuard.requireChannelAccessForUpdate(channelId, userId)
+        meetingNoteAccessGuard.requireWritableChannelAccess(channelId, userId)
         val template = meetingNoteTemplateLookupSupport.findTemplateOrThrow(templateId)
         meetingNoteTemplateLookupSupport.requireTemplateOwnership(template, channelId)
         if (template.isActive) {
