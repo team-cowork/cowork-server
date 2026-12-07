@@ -26,7 +26,7 @@ class UpdateTemplateSectionServiceImpl(
         sectionId: Long,
         request: UpdateTemplateSectionRequest,
     ): TemplateSectionResponse {
-        meetingNoteAccessGuard.requireChannelAccessForUpdate(channelId, userId)
+        meetingNoteAccessGuard.requireWritableChannelAccess(channelId, userId)
         val template = meetingNoteTemplateLookupSupport.findTemplateOrThrow(templateId)
         meetingNoteTemplateLookupSupport.requireTemplateOwnership(template, channelId)
         val section = meetingNoteTemplateLookupSupport.findSectionOrThrow(sectionId)
