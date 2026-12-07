@@ -37,7 +37,26 @@ def group_version(group):
     return (name, int(version)) if separator and version.isdecimal() else (group, 0)
 
 
-def release_inventory(revisions, previous, observed, offsets, policy):
+def member_assignments(platform, groups):
+    if not groups:
+        return {}
+    broker = platform.active_allocation('cowork-kafka')
+    args = ['/usr/bin/env', 'KAFKA_HEAP_OPTS=-Xms32m -Xmx128m', '/opt/kafka/bin/kafka-consumer-groups.sh',
+            '--bootstrap-server', '127.0.0.1:9092', '--describe', '--offsets', '--timeout', '10000']
+    for group in sorted(groups):
+        args.extend(['--group', group])
+    assignments = {}
+    for line in platform.alloc_exec(broker['ID'], 'broker', args).splitlines():
+        fields = line.split()
+        if len(fields) != 9:
+            continue
+        group, topic, partition, _, _, _, consumer_id, _, _ = fields
+        if group in groups and partition.isdecimal() and consumer_id != '-':
+            assignments.setdefault(group, set()).add((topic, partition))
+    return assignments
+
+
+def release_inventory(revisions, previous, observed, offsets, policy, assignments):
     inventory = {}
     for owner, revision in revisions.items():
         groups = {group: used for group, used in observed.items()
@@ -60,9 +79,11 @@ def release_inventory(revisions, previous, observed, offsets, policy):
             for candidate in active:
                 other_family, other_version = group_version(candidate)
                 if other_family == family and other_version > version:
-                    covered.update(offsets.get(candidate, {}))
-            assigned = set(offsets.get(group, {}))
-            if not assigned or (assigned & readable) - covered:
+                    covered.update(assignments.get(candidate, ()))
+            previous_offsets = offsets.get(group, {})
+            required = {(topic, partition) for topic, partitions in previous_offsets.items()
+                        if topic in readable for partition in partitions}
+            if not previous_offsets or not covered.issuperset(required):
                 del groups[group]
             else:
                 baselines[group] = offsets[group]
@@ -133,7 +154,11 @@ def collect_inventory(platform, revisions, previous, principals):
         metric = row['metric']
         partitions = offsets.setdefault(metric['consumergroup'], {}).setdefault(metric['topic'], {})
         partitions[metric['partition']] = row['value'][1]
-    inventory = release_inventory(revisions, previous, observed, offsets, principals)
+    idle_families = {group_version(group)[0] for group, used in observed.items() if not used}
+    successors = {group for group, used in observed.items() if used and group_version(group)[1] > 0
+                  and group_version(group)[0] in idle_families}
+    assignments = member_assignments(platform, successors)
+    inventory = release_inventory(revisions, previous, observed, offsets, principals, assignments)
     for entry in inventory.values():
         entry['sampled_at'] = since
     return inventory
