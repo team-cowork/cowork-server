@@ -1,8 +1,8 @@
 [versions]
 java = "27"
 spring-boot = "4.2.0"
-springdoc-webmvc = "3.2.0"
-the-sdk = "2.0.1"
+springdoc-webmvc = "3.2.1"
+the-sdk = "2.0.2"
 logstash-logback = "9.0"
 lombok = "1.18.48"
 

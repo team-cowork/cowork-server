@@ -47,7 +47,11 @@ dependencies {
     // Spring APIs require UnknownNullability from the pinned annotations version.
     compileOnly(libs.jetbrains.annotations)
 
-    implementation(libs.spring.ai.model)
+    implementation(libs.spring.ai.model) {
+        // TODO(Codex, 2026-12-07T03:51:30Z) Remove this exclusion when spring-ai-model no longer brings in
+        // swagger-annotations-jakarta. Its classes overlap with springdoc's swagger-annotations 3.x.
+        exclude(group = "io.swagger.core.v3", module = "swagger-annotations-jakarta")
+    }
     implementation(libs.spring.boot.starter.web)
     implementation(libs.spring.boot.starter.validation)
     implementation(libs.spring.boot.starter.restclient)
