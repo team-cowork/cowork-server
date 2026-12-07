@@ -1,6 +1,7 @@
 package com.cowork.gateway.webhook
 
 import io.lettuce.core.RedisClient
+import io.lettuce.core.api.reactive.RedisReactiveCommands
 import io.lettuce.core.codec.StringCodec
 import io.lettuce.core.output.IntegerListOutput
 import io.lettuce.core.protocol.CommandArgs
@@ -20,7 +21,7 @@ class DataGsmWebhookQueue(lettuceConnectionFactory: LettuceConnectionFactory) {
     fun accept(body: ByteArray, signature: String): Mono<Boolean> = Mono.usingWhen(
         Mono.fromCallable { client.connect(StringCodec.UTF8) }.subscribeOn(Schedulers.boundedElastic()),
         { connection ->
-            val commands = connection.reactive()
+            val commands = connection.commands(RedisReactiveCommands.factory())
             // Keep the original signature. Authorization using a new DATAGSM_WEBHOOK_SECRET
             // treats signatures from the previous key as invalid and discards those queued entries.
             commands.xadd(

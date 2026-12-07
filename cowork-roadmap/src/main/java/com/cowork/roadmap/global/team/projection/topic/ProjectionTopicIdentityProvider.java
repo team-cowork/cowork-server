@@ -12,6 +12,7 @@ import org.apache.kafka.clients.admin.OffsetSpec;
 import org.apache.kafka.clients.admin.TopicDescription;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.Uuid;
+import org.springframework.boot.kafka.autoconfigure.KafkaConfigBuilder;
 import org.springframework.boot.kafka.autoconfigure.KafkaProperties;
 import org.springframework.stereotype.Component;
 
@@ -28,7 +29,7 @@ public class ProjectionTopicIdentityProvider {
     private final Admin admin;
 
     public ProjectionTopicIdentityProvider(KafkaProperties kafkaProperties) {
-        this.admin = Admin.create(kafkaProperties.buildAdminProperties());
+        this.admin = Admin.create(KafkaConfigBuilder.of(kafkaProperties).admin().build());
     }
 
     public String topicId(String topic) {

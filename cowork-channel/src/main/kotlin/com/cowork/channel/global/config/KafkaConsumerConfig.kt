@@ -15,6 +15,7 @@ import org.apache.kafka.common.header.Headers
 import org.apache.kafka.common.serialization.StringDeserializer
 import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.beans.factory.annotation.Value
+import org.springframework.boot.kafka.autoconfigure.KafkaConfigBuilder
 import org.springframework.boot.kafka.autoconfigure.KafkaProperties
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -43,7 +44,7 @@ class KafkaConsumerConfig(
 ) {
 
     private fun consumerFactory(): ConsumerFactory<String, String> {
-        val props = kafkaProperties.buildConsumerProperties().toMutableMap()
+        val props = KafkaConfigBuilder.of(kafkaProperties).consumer().build().toMutableMap()
         props[ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG] = StringDeserializer::class.java
         props[ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG] = StringDeserializer::class.java
         return DefaultKafkaConsumerFactory(props)

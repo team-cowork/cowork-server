@@ -20,8 +20,8 @@
         <kotlin.version>2.5.0-RC</kotlin.version>
         <spring-cloud.version>2025.1.4</spring-cloud.version>
         <!-- Non-BOM-managed deps pinned to latest; flyway is left to the Spring Boot BOM. -->
-        <the-sdk.version>2.0.1</the-sdk.version>
-        <springdoc.version>3.2.0</springdoc.version>
+        <the-sdk.version>2.0.2</the-sdk.version>
+        <springdoc.version>3.2.1</springdoc.version>
         <mockk.version>1.14.12</mockk.version>
         <kotest.version>6.2.7</kotest.version>
         <logstash-logback-encoder.version>9.0</logstash-logback-encoder.version>
