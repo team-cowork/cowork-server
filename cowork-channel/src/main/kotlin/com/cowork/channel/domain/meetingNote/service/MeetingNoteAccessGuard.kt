@@ -25,7 +25,10 @@ class MeetingNoteAccessGuard(
         channelPermissionSupport.requireChannelAccess(channel, userId)
     }
 
-    /** 채널 보관 및 템플릿 활성화와 쓰기를 직렬화하려면 트랜잭션의 첫 조회에서 채널 행을 잠가야 한다. */
+    /**
+     * Lock the channel row in the transaction's first query to serialize writes with archiving and template activation.
+     * (Sean-mn, 2026-12-07T18:24:02Z)
+     */
     fun requireWritableChannelAccess(channelId: Long, userId: Long) {
         val channel = channelAccessGuard.findChannelForUpdateOrThrow(channelId)
         channelAccessGuard.requireTeamChannel(channel)
