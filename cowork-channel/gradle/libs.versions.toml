@@ -1,14 +1,14 @@
 [versions]
 java = "27"
-spring-boot = "4.1.2"
-spring-ai = "2.0.2"
-kotlin = "2.5.0-RC"
+spring-boot = "4.2.0"
+spring-ai = "2.1.0"
+kotlin = "2.5.0"
 ktlint-plugin = "14.2.0"
 ktlint = "1.8.0"
 springdoc-webmvc = "3.2.0"
 the-sdk = "2.0.1"
 logstash-logback = "9.0"
-mockk = "1.14.12"
+mockk = "1.14.13"
 kotest = "6.2.7"
 jetbrains-annotations = "26.1.0"
 
