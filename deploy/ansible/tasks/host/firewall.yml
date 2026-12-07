@@ -1,11 +1,11 @@
 ---
-- name: Install the native ingress policy
+- name: Install The Native Ingress Policy
   ansible.builtin.template:
     src: host/firewall.nft.j2
     dest: /etc/cowork/firewall.nft
     mode: '0644'
   register: platform_firewall_config
-- name: Install the firewall service
+- name: Install The Firewall Service
   ansible.builtin.copy:
     content: |
       [Unit]
@@ -28,7 +28,7 @@
     dest: /etc/systemd/system/cowork-firewall.service
     mode: '0644'
   register: platform_firewall_unit
-- name: Activate the ingress policy
+- name: Activate The Ingress Policy
   ansible.builtin.systemd_service:
     name: cowork-firewall
     daemon_reload: true

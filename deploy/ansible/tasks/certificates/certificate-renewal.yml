@@ -1,22 +1,22 @@
 ---
-- name: Select the independent certificate maintenance runtime
+- name: Select The Independent Certificate Maintenance Runtime
   ansible.builtin.set_fact:
     platform_certificate_root: /opt/cowork-platform-certificates
     platform_certificate_venv: "{{ platform_python_root }}/venvs/certificates-{{ ((lookup('ansible.builtin.file', platform_repository ~ '/deploy/production/requirements/deploy.txt') ~ lookup('ansible.builtin.file', platform_repository ~ '/deploy/production/requirements/vault.txt')) | hash('sha256'))[:12] }}"
     platform_certificate_collections: "/opt/cowork-platform-certificates/collections-{{ (lookup('ansible.builtin.file', platform_repository ~ '/deploy/ansible/requirements.yml') | hash('sha256'))[:12] }}"
     platform_certificate_install_complete: false
-- name: Discover an existing certificate timer
+- name: Discover An Existing Certificate Timer
   ansible.builtin.stat:
     path: /etc/systemd/system/cowork-platform-certificates.timer
   register: platform_certificate_timer
-- name: Install certificate renewal without changing a running maintenance job
+- name: Install Certificate Renewal Without Changing A Running Maintenance Job
   block:
-    - name: Pause existing renewal scheduling during installation
+    - name: Pause Existing Renewal Scheduling During Installation
       ansible.builtin.systemd_service:
         name: cowork-platform-certificates.timer
         state: stopped
       when: platform_certificate_timer.stat.exists
-    - name: Wait for any running renewal to finish before replacing its assets
+    - name: Wait For Any Running Renewal To Finish Before Replacing Its Assets
       ansible.builtin.command:
         argv: [systemctl, show, --property=ActiveState, --value, cowork-platform-certificates.service]
       register: platform_certificate_service_state
@@ -26,10 +26,10 @@
       retries: 180
       delay: 5
       when: platform_certificate_timer.stat.exists
-    - name: Ensure the shared managed Python runtime is installed
+    - name: Ensure The Shared Managed Python Runtime Is Installed
       ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/host/python.yml"
       when: not (platform_python_ready | default(false))
-    - name: Create root-owned certificate maintenance directories
+    - name: Create Root-Owned Certificate Maintenance Directories
       ansible.builtin.file:
         path: "{{ item }}"
         state: directory
@@ -43,11 +43,11 @@
         - "{{ platform_certificate_root }}/deploy/production/requirements"
         - "{{ platform_python_root }}/venvs"
         - "{{ platform_certificate_collections }}"
-    - name: Install the system prerequisite for managing the maintenance virtual environment
+    - name: Install The System Prerequisite For Managing The Maintenance Virtual Environment
       ansible.builtin.apt:
         name: python3-packaging
         state: present
-    - name: Install the shared runtime version and dependency pins
+    - name: Install The Shared Runtime Version And Dependency Pins
       ansible.builtin.copy:
         src: "{{ platform_repository }}/deploy/production/{{ item }}"
         dest: "{{ platform_certificate_root }}/deploy/production/{{ item }}"
@@ -55,23 +55,23 @@
         group: root
         mode: '0644'
       loop: [config/versions.json, requirements/deploy.txt, requirements/vault.txt]
-    - name: Stage the pinned collection requirements
+    - name: Stage The Pinned Collection Requirements
       ansible.builtin.copy:
         src: "{{ platform_repository }}/deploy/ansible/requirements.yml"
         dest: "{{ platform_certificate_root }}/requirements.yml"
         owner: root
         group: root
         mode: '0644'
-    - name: Install pinned dependencies in the maintenance virtual environment
+    - name: Install Pinned Dependencies In The Maintenance Virtual Environment
       ansible.builtin.pip:
         requirements: "{{ platform_certificate_root }}/deploy/production/requirements/deploy.txt"
         virtualenv: "{{ platform_certificate_venv }}"
         virtualenv_command: "{{ platform_python_binary }} -m venv"
-    - name: Inspect the completed collection installation marker
+    - name: Inspect The Completed Collection Installation Marker
       ansible.builtin.stat:
         path: "{{ platform_certificate_collections }}/.installed"
       register: platform_certificate_collections_installed
-    - name: Install pinned Ansible collections for certificate maintenance
+    - name: Install Pinned Ansible Collections For Certificate Maintenance
       ansible.builtin.command:
         argv:
           - "{{ platform_certificate_venv }}/bin/ansible-galaxy"
@@ -86,14 +86,14 @@
         ANSIBLE_COLLECTIONS_PATH: "{{ platform_certificate_collections }}"
       when: not platform_certificate_collections_installed.stat.exists
       changed_when: true
-    - name: Record a complete pinned collection installation
+    - name: Record A Complete Pinned Collection Installation
       ansible.builtin.copy:
         content: "{{ lookup('ansible.builtin.file', platform_repository ~ '/deploy/ansible/requirements.yml') }}\n"
         dest: "{{ platform_certificate_collections }}/.installed"
         owner: root
         group: root
         mode: '0644'
-    - name: Install the certificate playbooks after their dependencies are ready
+    - name: Install The Certificate Playbooks After Their Dependencies Are Ready
       ansible.builtin.copy:
         src: "{{ platform_repository }}/deploy/ansible/"
         dest: "{{ platform_certificate_root }}/deploy/ansible/"
@@ -101,7 +101,7 @@
         group: root
         mode: '0644'
         directory_mode: '0755'
-    - name: Install the VM-local certificate service and timer
+    - name: Install The VM-Local Certificate Service And Timer
       ansible.builtin.template:
         src: "{{ platform_repository }}/deploy/ansible/templates/certificates/cowork-platform-certificates.{{ item }}.j2"
         dest: "/etc/systemd/system/cowork-platform-certificates.{{ item }}"
@@ -109,11 +109,11 @@
         group: root
         mode: '0644'
       loop: [service, timer]
-    - name: Record a complete certificate scheduler installation
+    - name: Record A Complete Certificate Scheduler Installation
       ansible.builtin.set_fact:
         platform_certificate_install_complete: true
   always:
-    - name: Enable certificate renewal or restore its previous schedule after an install failure
+    - name: Enable Certificate Renewal Or Restore Its Previous Schedule After An Install Failure
       ansible.builtin.systemd_service:
         name: cowork-platform-certificates.timer
         daemon_reload: true

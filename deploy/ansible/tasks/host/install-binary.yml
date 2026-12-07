@@ -1,5 +1,5 @@
 ---
-- name: Download verified {{ platform_binary }}
+- name: Download Verified {{ platform_binary }}
   ansible.builtin.get_url:
     url: "{{ 'https://github.com/opentofu/opentofu/releases/download/v' ~ platform_versions.tofu.version ~ '/tofu_' ~ platform_versions.tofu.version ~ '_linux_amd64.zip' if platform_binary == 'tofu' else 'https://releases.hashicorp.com/' ~ platform_binary ~ '/' ~ platform_versions[platform_binary].version ~ '/' ~ platform_binary ~ '_' ~ platform_versions[platform_binary].version ~ '_linux_amd64.zip' }}"
     checksum: "sha256:{{ platform_versions[platform_binary].sha256.linux_amd64 }}"
@@ -15,6 +15,6 @@
     group: root
     mode: '0755'
   register: platform_binary_install
-- name: Record the changed binary for its owning service
+- name: Record The Changed Binary For Its Owning Service
   ansible.builtin.set_fact:
     platform_binary_changes: "{{ platform_binary_changes | default({}) | combine({platform_binary: platform_binary_install.changed}) }}"

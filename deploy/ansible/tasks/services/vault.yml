@@ -1,33 +1,33 @@
 ---
-- name: Inspect the dedicated platform Vault data volume
+- name: Inspect The Dedicated Platform Vault Data Volume
   ansible.builtin.command:
     argv: [docker, volume, inspect, cowork-vault-platform]
   register: vault_platform_volume
   changed_when: false
   failed_when: vault_platform_volume.rc not in [0, 1]
 
-- name: Require an explicit first-time Vault reset
+- name: Require An Explicit First-Time Vault Reset
   ansible.builtin.assert:
     that: cowork_initialize_vault | default(false) | bool
     fail_msg: The first platform Vault initialization requires cowork_initialize_vault=true; the old data volume is retained.
   when: vault_platform_volume.rc != 0
 
-- name: Create the separate platform Vault data volume
+- name: Create The Separate Platform Vault Data Volume
   community.docker.docker_volume:
     name: cowork-vault-platform
     state: present
 
-- name: Locate the dedicated Vault data directory
+- name: Locate The Dedicated Vault Data Directory
   ansible.builtin.command:
     argv: [docker, volume, inspect, --format, '{{ "{{" }}.Mountpoint{{ "}}" }}', cowork-vault-platform]
   register: vault_data_volume
   changed_when: false
 
-- name: Require the exact Docker data volume path
+- name: Require The Exact Docker Data Volume Path
   ansible.builtin.assert:
     that: vault_data_volume.stdout is match('^/[^\r\n]+/cowork-vault-platform/_data$')
 
-- name: Allow the unprivileged Vault process to write its dedicated volume
+- name: Allow The Unprivileged Vault Process To Write Its Dedicated Volume
   ansible.builtin.file:
     path: "{{ vault_data_volume.stdout }}"
     state: directory
@@ -35,27 +35,27 @@
     group: '1000'
     mode: '0700'
 
-- name: Find the existing Vault TLS volume
+- name: Find The Existing Vault TLS Volume
   ansible.builtin.command:
     argv: [docker, volume, inspect, --format, '{{ "{{" }}.Mountpoint{{ "}}" }}', cowork-vault-tls]
   register: vault_tls_volume
   changed_when: false
 
-- name: Require an absolute TLS volume path
+- name: Require An Absolute TLS Volume Path
   ansible.builtin.assert:
     that:
       - vault_tls_volume.stdout is match('^/[^\r\n]+$')
 
-- name: Install the platform certificate into the retained TLS volume
+- name: Install The Platform Certificate Into The Retained TLS Volume
   ansible.builtin.copy:
     content: "{{ lookup('ansible.builtin.file', platform_state_dir ~ '/pki/vault.crt') }}\n{{ lookup('ansible.builtin.file', platform_state_dir ~ '/pki/ca.crt') }}\n"
     dest: "{{ vault_tls_volume.stdout }}/server.crt"
     owner: '100'
     group: '1000'
     mode: '0644'
-  notify: Reload Vault certificate
+  notify: Reload Vault Certificate
 
-- name: Install the platform key into the retained TLS volume
+- name: Install The Platform Key Into The Retained TLS Volume
   ansible.builtin.copy:
     src: "{{ platform_state_dir }}/pki/vault.key"
     dest: "{{ vault_tls_volume.stdout }}/server.key"
@@ -63,9 +63,9 @@
     group: '1000'
     mode: '0600'
   no_log: true
-  notify: Reload Vault certificate
+  notify: Reload Vault Certificate
 
-- name: Create the managed Vault configuration directory
+- name: Create The Managed Vault Configuration Directory
   ansible.builtin.file:
     path: /etc/cowork/vault
     state: directory
@@ -73,7 +73,7 @@
     group: root
     mode: '0755'
 
-- name: Install the native Vault configuration
+- name: Install The Native Vault Configuration
   ansible.builtin.copy:
     src: "{{ platform_repository }}/deploy/runtime/vault/server.hcl"
     dest: /etc/cowork/vault/server.hcl
@@ -82,7 +82,7 @@
     mode: '0644'
   register: vault_server_configuration
 
-- name: Install the independent Vault Compose definition
+- name: Install The Independent Vault Compose Definition
   ansible.builtin.copy:
     src: "{{ platform_repository }}/deploy/runtime/vault/compose.yaml"
     dest: /etc/cowork/vault/compose.yaml
@@ -91,12 +91,12 @@
     mode: '0644'
   register: vault_compose_configuration
 
-- name: Validate the retained-volume Compose definition
+- name: Validate The Retained-Volume Compose Definition
   ansible.builtin.command:
     argv: [docker, compose, --env-file, /dev/null, -f, /etc/cowork/vault/compose.yaml, config, --quiet]
   changed_when: false
 
-- name: Inspect the current Vault container state
+- name: Inspect The Current Vault Container State
   ansible.builtin.command:
     argv: [docker, inspect, --format, '{{ "{{" }}.State.Running{{ "}}" }}', cowork-vault-prod]
   register: vault_container_running
@@ -104,18 +104,18 @@
   failed_when: vault_container_running.rc not in [0, 1]
 
 # A restarted Vault stays sealed unless the unsealer holds the key shares.
-- name: Check for the Vault unsealer key shares on the management VM
+- name: Check For The Vault Unsealer Key Shares On The Management VM
   ansible.builtin.stat:
     path: /etc/cowork/vault-unsealer/keys.json
   register: vault_unsealer_keys
   delegate_to: "{{ groups['control_plane'][0] }}"
 
-- name: Require the unsealer key shares before Vault can restart
+- name: Require The Unsealer Key Shares Before Vault Can Restart
   ansible.builtin.assert:
     that: vault_unsealer_keys.stat.exists or vault_platform_volume.rc != 0
     fail_msg: The Vault unsealer on the management VM has no keys.json. Set COWORK_VAULT_BOOTSTRAP_FILE to the operator recovery file and run site.yml before Vault restarts.
 
-- name: Reconcile Vault only when configuration or process state changed
+- name: Reconcile Vault Only When Configuration Or Process State Changed
   ansible.builtin.command:
     argv: >-
       {{ ['docker', 'compose', '--env-file', '/dev/null', '-f', '/etc/cowork/vault/compose.yaml',
@@ -125,10 +125,10 @@
   register: vault_container_reconciled
   changed_when: true
 
-- name: Load the newly installed certificate before checking private TLS
+- name: Load The Newly Installed Certificate Before Checking Private TLS
   ansible.builtin.meta: flush_handlers
 
-- name: Check whether a previous interrupted run left the old certificate loaded
+- name: Check Whether A Previous Interrupted Run Left The Old Certificate Loaded
   ansible.builtin.uri:
     url: "https://{{ private_ip }}:8210/v1/sys/seal-status"
     ca_path: /etc/cowork/ca/ca.crt
@@ -136,17 +136,17 @@
   register: vault_tls_probe
   failed_when: false
 
-- name: Reload an installed certificate after an interrupted update
+- name: Reload An Installed Certificate After An Interrupted Update
   ansible.builtin.debug:
     msg: Reloading the installed platform certificate before verifying Vault.
   when: vault_tls_probe.status | default(-1) != 200
   changed_when: true
-  notify: Reload Vault certificate
+  notify: Reload Vault Certificate
 
-- name: Finish any deferred certificate reload
+- name: Finish Any Deferred Certificate Reload
   ansible.builtin.meta: flush_handlers
 
-- name: Wait for the existing Vault seal status over verified private TLS
+- name: Wait For The Existing Vault Seal Status Over Verified Private TLS
   ansible.builtin.uri:
     url: "https://{{ private_ip }}:8210/v1/sys/seal-status"
     ca_path: /etc/cowork/ca/ca.crt
@@ -156,13 +156,13 @@
   retries: 30
   delay: 2
 
-- name: Initialize only an explicitly authorized empty platform Vault
+- name: Initialize Only An Explicitly Authorized Empty Platform Vault
   when: not vault_seal_status.json.initialized
   block:
-    - name: Require first-time initialization authorization
+    - name: Require First-Time Initialization Authorization
       ansible.builtin.assert:
         that: cowork_initialize_vault | default(false) | bool
-    - name: Initialize the new Vault key shares
+    - name: Initialize The New Vault Key Shares
       ansible.builtin.uri:
         url: "https://{{ private_ip }}:8210/v1/sys/init"
         method: PUT
@@ -171,7 +171,7 @@
         body: {secret_shares: 3, secret_threshold: 2}
       register: vault_initialization
       no_log: true
-    - name: Save recovery material outside Git before proceeding
+    - name: Save Recovery Material Outside Git Before Proceeding
       ansible.builtin.copy:
         content: "{{ vault_initialization.json | to_json }}"
         dest: "{{ vault_recovery_file }}"
@@ -179,7 +179,7 @@
       delegate_to: localhost
       become: false
       no_log: true
-    - name: Give the new key shares to the Vault unsealer
+    - name: Give The New Key Shares To The Vault Unsealer
       ansible.builtin.copy:
         content: "{{ {'keys_base64': vault_initialization.json.keys_base64} | to_json }}\n"
         dest: /etc/cowork/vault-unsealer/keys.json
@@ -190,7 +190,7 @@
       no_log: true
 
 # The unsealer on the management VM opens a sealed Vault. sys/health answers 503 while sealed.
-- name: Wait for the Vault unsealer to open Vault
+- name: Wait For The Vault Unsealer To Open Vault
   ansible.builtin.uri:
     url: "https://{{ private_ip }}:8210/v1/sys/health"
     ca_path: /etc/cowork/ca/ca.crt
@@ -199,13 +199,13 @@
   retries: 30
   delay: 2
 
-- name: Discover the previous certificate renewal units
+- name: Discover The Previous Certificate Renewal Units
   ansible.builtin.stat:
     path: "/etc/systemd/system/{{ item }}"
   loop: [cowork-vault-tls.timer, cowork-vault-tls.service]
   register: vault_previous_tls_units
 
-- name: Retire the old certificate issuer after verified platform TLS is active
+- name: Retire The Old Certificate Issuer After Verified Platform TLS Is Active
   ansible.builtin.systemd_service:
     name: "{{ item.item }}"
     enabled: false

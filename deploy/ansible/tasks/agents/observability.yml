@@ -1,9 +1,9 @@
 ---
-- name: Create the Alloy certificate group
+- name: Create The Alloy Certificate Group
   ansible.builtin.group:
     name: alloy
     system: true
-- name: Create observability configuration and state directories
+- name: Create Observability Configuration And State Directories
   ansible.builtin.file:
     path: "{{ item.path }}"
     state: directory
@@ -15,13 +15,13 @@
     - {path: /etc/alloy/tls, group: alloy, mode: '0750'}
     - {path: /var/lib/cowork/alloy, group: root, mode: '0700'}
     - {path: /var/lib/cowork/node-exporter, group: root, mode: '0755'}
-- name: Stage the Docker stdout log pipeline
+- name: Stage The Docker stdout Log Pipeline
   ansible.builtin.copy:
     src: "{{ playbook_dir }}/../runtime/agents/config.alloy"
     dest: /etc/alloy/config.alloy
     mode: '0644'
   register: platform_alloy_config
-- name: Stage the Alloy client certificate and CA
+- name: Stage The Alloy Client Certificate And CA
   ansible.builtin.copy:
     src: "{{ platform_state_dir }}/pki/{{ item.source }}"
     dest: "/etc/alloy/tls/{{ item.destination }}"
@@ -34,9 +34,9 @@
     - {source: "{{ inventory_hostname }}.key", destination: client.key, mode: '0640'}
   register: platform_alloy_tls
   no_log: true
-- name: Reconcile host observability containers
+- name: Reconcile Host Observability Containers
   block:
-    - name: Reconcile the host metric exporter
+    - name: Reconcile The Host Metric Exporter
       community.docker.docker_container:
         name: cowork-platform-node-exporter
         image: "{{ platform_versions.node_exporter.image }}"
@@ -59,7 +59,7 @@
         labels: {cowork.service: node-exporter}
         log_driver: json-file
         log_options: {max-size: 10m, max-file: '3'}
-    - name: Reconcile the Docker log collector
+    - name: Reconcile The Docker Log Collector
       community.docker.docker_container:
         name: cowork-platform-alloy
         image: "{{ platform_versions.alloy.image }}"

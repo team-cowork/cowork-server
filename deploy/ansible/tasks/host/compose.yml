@@ -1,12 +1,12 @@
 ---
-- name: Create the system Docker CLI plugin directory
+- name: Create The System Docker CLI Plugin Directory
   ansible.builtin.file:
     path: /usr/local/lib/docker/cli-plugins
     state: directory
     owner: root
     group: root
     mode: '0755'
-- name: Install the pinned Docker Compose plugin for deployment validation
+- name: Install The Pinned Docker Compose Plugin For Deployment Validation
   ansible.builtin.get_url:
     url: "https://github.com/docker/compose/releases/download/v{{ platform_versions.docker_compose.version }}/docker-compose-linux-x86_64"
     checksum: "sha256:{{ platform_versions.docker_compose.sha256.linux_amd64 }}"
@@ -14,7 +14,7 @@
     owner: root
     group: root
     mode: '0755'
-- name: Verify the Docker Compose plugin version without accessing the daemon
+- name: Verify The Docker Compose Plugin Version Without Accessing The Daemon
   ansible.builtin.command: docker compose version --short
   register: platform_compose_version
   changed_when: false

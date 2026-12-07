@@ -1,31 +1,31 @@
 ---
-- name: Renew VM certificates using the existing private platform CA
+- name: Renew VM Certificates Using The Existing Private Platform CA
   hosts: localhost
   connection: local
   gather_facts: false
   tasks:
-    - name: Require persistent private state outside the installed sources
+    - name: Require Persistent Private State Outside The Installed Sources
       ansible.builtin.assert:
         that:
           - platform_state_dir is match('^/')
           - not (platform_state_dir | realpath).startswith(platform_repository | realpath)
-    - name: Inspect the existing platform CA
+    - name: Inspect The Existing Platform CA
       ansible.builtin.stat:
         path: "{{ platform_state_dir }}/pki/{{ item }}"
       loop: [ca.crt, ca.key]
       register: platform_renewal_ca
       no_log: true
-    - name: Require operator recovery instead of generating a new trust root
+    - name: Require Operator Recovery Instead Of Generating A New Trust Root
       ansible.builtin.assert:
         that: platform_renewal_ca.results | map(attribute='stat.exists') | list == [true, true]
         fail_msg: Restore the existing private platform CA before renewing certificates.
-    - name: Renew certificates approaching expiry
+    - name: Renew Certificates Approaching Expiry
       ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/certificates/certificate-host.yml"
       loop: "{{ platform_active_hosts }}"
       loop_control:
         loop_var: certificate_host
 
-- name: Distribute VM certificates and reload their running consumers
+- name: Distribute VM Certificates And Reload Their Running Consumers
   hosts: control_plane:nomad_clients:vault_hosts
   become: true
   gather_facts: false

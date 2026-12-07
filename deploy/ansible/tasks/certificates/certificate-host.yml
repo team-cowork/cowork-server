@@ -1,12 +1,12 @@
 ---
-- name: Create a private key for {{ certificate_host }}
+- name: Create A Private Key For {{ certificate_host }}
   community.crypto.openssl_privatekey:
     path: "{{ platform_state_dir }}/pki/{{ certificate_host }}.key"
     type: ECC
     curve: secp256r1
     mode: '0600'
   no_log: true
-- name: Create a signing request for {{ certificate_host }}
+- name: Create A Signing Request For {{ certificate_host }}
   community.crypto.openssl_csr:
     path: "{{ platform_state_dir }}/pki/{{ certificate_host }}.csr"
     privatekey_path: "{{ platform_state_dir }}/pki/{{ certificate_host }}.key"
@@ -19,18 +19,18 @@
     extended_key_usage: [serverAuth, clientAuth]
     key_usage: [digitalSignature]
     mode: '0600'
-- name: Check the existing certificate for {{ certificate_host }}
+- name: Check The Existing Certificate For {{ certificate_host }}
   ansible.builtin.stat:
     path: "{{ platform_state_dir }}/pki/{{ certificate_host }}.crt"
   register: platform_existing_certificate
-- name: Check certificate renewal date for {{ certificate_host }}
+- name: Check Certificate Renewal Date For {{ certificate_host }}
   community.crypto.x509_certificate_info:
     path: "{{ platform_state_dir }}/pki/{{ certificate_host }}.crt"
     valid_at:
       renewal: '+30d'
   register: platform_certificate_info
   when: platform_existing_certificate.stat.exists
-- name: Issue or renew the certificate for {{ certificate_host }}
+- name: Issue Or Renew The Certificate For {{ certificate_host }}
   community.crypto.x509_certificate:
     path: "{{ platform_state_dir }}/pki/{{ certificate_host }}.crt"
     csr_path: "{{ platform_state_dir }}/pki/{{ certificate_host }}.csr"
