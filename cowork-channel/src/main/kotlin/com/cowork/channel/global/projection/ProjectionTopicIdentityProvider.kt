@@ -26,9 +26,9 @@ class ProjectionTopicIdentityProvider(kafkaProperties: KafkaProperties) {
     fun topicStates(topics: Set<String>): Map<String, ProjectionTopicState> {
         if (topics.isEmpty()) return emptyMap()
         val descriptions = admin.describeTopics(topics).allTopicNames().get(10, TimeUnit.SECONDS)
-        val partitions = descriptions.flatMap { entry ->
-            check(entry.value.topicId() != Uuid.ZERO_UUID) { "Kafka topic ID를 확인할 수 없습니다: ${entry.key}" }
-            entry.value.partitions().map { TopicPartition(entry.key, it.partition()) }
+        val partitions = descriptions.flatMap { (topic, description) ->
+            check(description.topicId() != Uuid.ZERO_UUID) { "Kafka topic ID를 확인할 수 없습니다: $topic" }
+            description.partitions().map { TopicPartition(topic, it.partition()) }
         }
         val beginningOffsets = admin.listOffsets(partitions.associateWith { OffsetSpec.earliest() })
             .all().get(10, TimeUnit.SECONDS)
