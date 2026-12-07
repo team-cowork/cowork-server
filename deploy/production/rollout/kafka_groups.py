@@ -98,6 +98,8 @@ def label_value(value):
 def metrics(inventory):
     lines = ['# HELP cowork_kafka_release_consumer_group Group used by the verified release (1) or retired (0).',
              '# TYPE cowork_kafka_release_consumer_group gauge']
+    snapshots = ['# HELP cowork_kafka_release_idle_snapshot_timestamp_seconds Start of the verified idle group observation.',
+                 '# TYPE cowork_kafka_release_idle_snapshot_timestamp_seconds gauge']
     idle_offsets = ['# HELP cowork_kafka_release_idle_offset Last committed partition offset of a retired group.',
                     '# TYPE cowork_kafka_release_idle_offset gauge']
     for _, entry in sorted(inventory.items()):
@@ -105,12 +107,14 @@ def metrics(inventory):
             lines.append(f'cowork_kafka_release_consumer_group{{consumergroup="{label_value(group)}"}} {int(used)}')
             if used:
                 continue
+            snapshots.append(f'cowork_kafka_release_idle_snapshot_timestamp_seconds{{consumergroup="{label_value(group)}"}} '
+                             f'{entry["sampled_at"]}')
             for topic, partitions in sorted(entry['idle_offsets'][group].items()):
                 for partition, value in sorted(partitions.items()):
                     labels = (f'consumergroup="{label_value(group)}",topic="{label_value(topic)}",'
                               f'partition="{label_value(partition)}"')
                     idle_offsets.append(f'cowork_kafka_release_idle_offset{{{labels}}} {value}')
-    return '\n'.join(lines + idle_offsets) + '\n'
+    return '\n'.join(lines + snapshots + idle_offsets) + '\n'
 
 
 def collect_inventory(platform, revisions, previous, principals):

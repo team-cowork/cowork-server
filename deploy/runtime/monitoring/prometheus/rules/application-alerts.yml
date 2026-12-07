@@ -385,10 +385,17 @@ groups:
 
   - name: cowork-kafka
     rules:
+      # A fresh snapshot can start suppression. To continue it, the same snapshot must have passed
+      # within the window checked for returning members. (Codex, 2026-12-07T05:50:10Z)
       - record: cowork:kafka_inactive_release_group
         expr: |
-          (cowork_kafka_release_consumer_group{job="hosts",host="monitoring"} == 0)
+          (
+            (cowork_kafka_release_idle_snapshot_timestamp_seconds{job="hosts",host="monitoring"} > time() - 300)
+            or (cowork_kafka_release_idle_snapshot_timestamp_seconds{job="hosts",host="monitoring"}
+                == last_over_time(cowork:kafka_inactive_release_group[5m]))
+          )
           and on (consumergroup) (kafka_consumergroup_members{service="kafka"} == 0)
+          and on (consumergroup) (max_over_time(kafka_consumergroup_members{service="kafka"}[5m]) == 0)
           and on (consumergroup) (
             count by (consumergroup) (
               kafka_consumergroup_current_offset{service="kafka"} == on (consumergroup, topic, partition)
