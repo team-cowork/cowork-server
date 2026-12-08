@@ -85,7 +85,7 @@ async function bootstrap() {
 	app.useGlobalFilters(new GlobalExceptionFilter());
 	app.useStaticAssets(join(import.meta.dirname, '..', 'public'));
 
-	const document = createChatApiDocument(app, new DocumentBuilder().setVersion('20261204.0'));
+	const document = createChatApiDocument(app, new DocumentBuilder().setVersion('20261209.0'));
 
 	SwaggerModule.setup('api', app, document, {jsonDocumentUrl: 'v3/api-docs'});
 
