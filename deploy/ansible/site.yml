@@ -1,12 +1,12 @@
 ---
-- name: Prepare persistent bootstrap identities and certificates
+- name: Prepare Persistent Bootstrap Identities And Certificates
   hosts: localhost
   connection: local
   gather_facts: false
   tasks:
     - ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/certificates/bootstrap-state.yml"
 
-- name: Reconcile pinned runtimes and active VM hosts
+- name: Reconcile Pinned Runtimes And Active VM Hosts
   hosts: control_plane:nomad_clients:vault_hosts
   become: true
   gather_facts: true
@@ -20,18 +20,18 @@
   tasks:
     - ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/host/base.yml"
 
-- name: Bootstrap the single management VM
+- name: Bootstrap The Single Management VM
   hosts: control_plane
   become: true
   gather_facts: true
   tasks:
     - ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/agents/agents.yml"
     - ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/agents/platform-acl.yml"
-    - name: Reload server agents with their scoped integration identities
+    - name: Reload Server Agents With Their Scoped Integration Identities
       ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/agents/agents.yml"
     - ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/services/vault-unsealer.yml"
 
-- name: Reconcile the existing Vault host with platform TLS
+- name: Reconcile The Existing Vault Host With Platform TLS
   hosts: vault_hosts
   become: true
   gather_facts: true
@@ -40,7 +40,7 @@
   tasks:
     - ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/services/vault.yml"
 
-- name: Join the existing workload VMs
+- name: Join The Existing Workload VMs
   hosts: nomad_clients
   become: true
   gather_facts: true
@@ -48,14 +48,14 @@
   tasks:
     - ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/agents/agents.yml"
 
-- name: Prepare the Gateway host proxy
+- name: Prepare The Gateway Host Proxy
   hosts: gateway
   become: true
   gather_facts: true
   tasks:
     - ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/services/gateway-proxy.yml"
 
-- name: Prepare the main-branch deployment runner
+- name: Prepare The Main-Branch Deployment Runner
   hosts: deployment_runner
   become: true
   gather_facts: true
@@ -64,7 +64,7 @@
     - ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/services/runner.yml"
     - ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/certificates/certificate-renewal.yml"
 
-- name: Retire the shared deployment key after certificate renewal has switched identities
+- name: Retire The Shared Deployment Key After Certificate Renewal Has Switched Identities
   hosts: control_plane:nomad_clients:vault_hosts
   become: true
   gather_facts: false

@@ -1,16 +1,16 @@
 ---
-- name: Install the host Gateway proxy
+- name: Install The Host Gateway Proxy
   ansible.builtin.apt:
     name: nginx
     state: present
     update_cache: true
     cache_valid_time: 3600
-- name: Remove the distribution default website
+- name: Remove The Distribution Default Website
   ansible.builtin.file:
     path: /etc/nginx/sites-enabled/default
     state: absent
   register: gateway_proxy_default_site
-- name: Keep the active Gateway target across releases
+- name: Keep The Active Gateway Target Across Releases
   ansible.builtin.copy:
     content: "set $cowork_gateway_target http://{{ private_ip }}:9;\n"
     dest: /etc/cowork/gateway-upstream.conf
@@ -18,7 +18,7 @@
     group: root
     mode: '0644'
     force: false
-- name: Install the static Gateway proxy configuration
+- name: Install The Static Gateway Proxy Configuration
   ansible.builtin.template:
     src: gateway/gateway-proxy.conf.j2
     dest: /etc/nginx/conf.d/cowork-gateway.conf
@@ -26,22 +26,22 @@
     group: root
     mode: '0644'
   register: gateway_proxy_config
-- name: Bound graceful worker drain for WebSocket and SSE connections
+- name: Bound Graceful Worker Drain For WebSocket And SSE Connections
   ansible.builtin.lineinfile:
     path: /etc/nginx/nginx.conf
     regexp: '^worker_shutdown_timeout '
     line: 'worker_shutdown_timeout 300s;'
     insertbefore: '^events\s*\{'
   register: gateway_proxy_drain
-- name: Check Gateway proxy syntax
+- name: Check Gateway Proxy Syntax
   ansible.builtin.command: nginx -t
   changed_when: false
-- name: Keep the Gateway proxy running
+- name: Keep The Gateway Proxy Running
   ansible.builtin.systemd_service:
     name: nginx
     enabled: true
     state: started
-- name: Reload the proxy after static configuration changes
+- name: Reload The Proxy After Static Configuration Changes
   ansible.builtin.systemd_service:
     name: nginx
     state: reloaded

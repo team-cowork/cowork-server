@@ -1,30 +1,30 @@
 ---
-- name: Require private bootstrap state outside the repository
+- name: Require Private Bootstrap State Outside The Repository
   ansible.builtin.assert:
     that:
       - platform_state_dir is match('^/')
       - not (platform_state_dir | realpath).startswith(platform_repository | realpath)
     fail_msg: Set COWORK_PLATFORM_STATE_DIR to a persistent directory outside this checkout.
-- name: Require operator-driven runner upgrades before a deployment workflow
+- name: Require Operator-Driven Runner Upgrades Before A Deployment Workflow
   ansible.builtin.assert:
     that:
       - lookup('ansible.builtin.file', '/opt/cowork-runner/.cowork-runner-version', errors='ignore') | default('', true) | trim == platform_versions.github_runner.version
     fail_msg: The pinned GitHub runner version changed. Run site.yml from the operator bootstrap environment before starting another deployment.
   when: lookup('ansible.builtin.env', 'GITHUB_ACTIONS') == 'true'
-- name: Create private controller state directories
+- name: Create Private Controller State Directories
   ansible.builtin.file:
     path: "{{ platform_state_dir }}/{{ item }}"
     state: directory
     mode: '0700'
   loop: ['', pki, tokens]
-- name: Persist independent gossip encryption keys
+- name: Persist Independent Gossip Encryption Keys
   ansible.builtin.command:
     argv: [openssl, rand, -base64, '32']
   register: platform_gossip_keys
   loop: [consul, nomad]
   no_log: true
   changed_when: false
-- name: Save gossip keys once
+- name: Save Gossip Keys Once
   ansible.builtin.copy:
     content: "{{ item.stdout }}\n"
     dest: "{{ platform_state_dir }}/{{ item.item }}-gossip.key"
@@ -32,27 +32,27 @@
     force: false
   loop: "{{ platform_gossip_keys.results }}"
   no_log: true
-- name: Generate the initial Consul management token
+- name: Generate The Initial Consul Management Token
   ansible.builtin.command:
     argv: ["{{ ansible_playbook_python }}", -c, 'import uuid; print(uuid.uuid4())']
   register: platform_consul_bootstrap
   no_log: true
   changed_when: false
-- name: Persist the initial Consul management token once
+- name: Persist The Initial Consul Management Token Once
   ansible.builtin.copy:
     content: "{{ platform_consul_bootstrap.stdout }}\n"
     dest: "{{ platform_state_dir }}/consul-bootstrap.token"
     mode: '0600'
     force: false
   no_log: true
-- name: Create the private platform CA key
+- name: Create The Private Platform CA Key
   community.crypto.openssl_privatekey:
     path: "{{ platform_state_dir }}/pki/ca.key"
     type: ECC
     curve: secp384r1
     mode: '0600'
   no_log: true
-- name: Create the platform CA signing request
+- name: Create The Platform CA Signing Request
   community.crypto.openssl_csr:
     path: "{{ platform_state_dir }}/pki/ca.csr"
     privatekey_path: "{{ platform_state_dir }}/pki/ca.key"
@@ -62,7 +62,7 @@
     key_usage: [keyCertSign, cRLSign]
     key_usage_critical: true
     mode: '0600'
-- name: Issue the platform CA certificate
+- name: Issue The Platform CA Certificate
   community.crypto.x509_certificate:
     path: "{{ platform_state_dir }}/pki/ca.crt"
     csr_path: "{{ platform_state_dir }}/pki/ca.csr"
@@ -70,7 +70,7 @@
     provider: selfsigned
     selfsigned_not_after: '+3650d'
     mode: '0644'
-- name: Issue certificates for the active VMs
+- name: Issue Certificates For The Active VMs
   ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/certificates/certificate-host.yml"
   loop: "{{ platform_active_hosts }}"
   loop_control:

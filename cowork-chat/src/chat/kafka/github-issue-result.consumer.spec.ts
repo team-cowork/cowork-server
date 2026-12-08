@@ -74,6 +74,7 @@ describe('GithubIssueResultConsumer', () => {
 			content,
 			type: 'SYSTEM',
 			attachments: [],
+			embeds: [],
 			parentMessageId: null,
 			threadId: null,
 			isEdited: false,

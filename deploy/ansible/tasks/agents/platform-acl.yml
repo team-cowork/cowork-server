@@ -1,5 +1,5 @@
 ---
-- name: Wait for the Consul leader
+- name: Wait For The Consul Leader
   ansible.builtin.uri:
     url: https://127.0.0.1:8501/v1/status/leader
     ca_path: /etc/cowork/ca/ca.crt
@@ -12,7 +12,7 @@
   delay: 2
   no_log: true
 
-- name: Configure each Consul agent identity
+- name: Configure Each Consul Agent Identity
   ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/agents/platform-token.yml"
   loop: "{{ groups['control_plane'] + groups['nomad_clients'] }}"
   loop_control:
@@ -25,7 +25,7 @@
       node "cowork-{{ token_host }}" { policy = "write" }
       agent "cowork-{{ token_host }}" { policy = "write" }
 
-- name: Configure each Nomad integration identity
+- name: Configure Each Nomad Integration Identity
   ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/agents/platform-token.yml"
   loop: "{{ groups['control_plane'] + groups['nomad_clients'] }}"
   loop_control:
@@ -46,7 +46,7 @@
       service_prefix "cowork-{{ token_host }}" { policy = "write" }
       {% endif %}
 
-- name: Configure the read only monitoring catalog identity
+- name: Configure The Read Only Monitoring Catalog Identity
   ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/agents/platform-token.yml"
   vars:
     token_name: monitoring-read.consul
@@ -55,12 +55,12 @@
       service_prefix "" { policy = "read" }
       agent_prefix "" { policy = "read" }
 
-- name: Check the saved Nomad bootstrap receipt
+- name: Check The Saved Nomad Bootstrap Receipt
   ansible.builtin.stat:
     path: /var/lib/cowork/nomad-bootstrap.json
   register: nomad_bootstrap_receipt
 
-- name: Bootstrap Nomad ACL exactly once
+- name: Bootstrap Nomad ACL Exactly Once
   ansible.builtin.command:
     argv: [/usr/local/bin/nomad, acl, bootstrap, -json]
   environment:
@@ -71,7 +71,7 @@
   changed_when: true
   no_log: true
 
-- name: Persist the Nomad bootstrap receipt
+- name: Persist The Nomad Bootstrap Receipt
   ansible.builtin.copy:
     content: "{{ nomad_initial_acl.stdout }}"
     dest: /var/lib/cowork/nomad-bootstrap.json
@@ -79,13 +79,13 @@
   when: not nomad_bootstrap_receipt.stat.exists
   no_log: true
 
-- name: Read the saved Nomad bootstrap receipt
+- name: Read The Saved Nomad Bootstrap Receipt
   ansible.builtin.slurp:
     src: /var/lib/cowork/nomad-bootstrap.json
   register: nomad_saved_acl
   no_log: true
 
-- name: Preserve the management token in controller recovery state
+- name: Preserve The Management Token In Controller Recovery State
   ansible.builtin.copy:
     content: "{{ (nomad_saved_acl.content | b64decode | from_json).SecretID }}"
     dest: "{{ platform_state_dir }}/nomad-bootstrap.token"
@@ -94,7 +94,7 @@
   become: false
   no_log: true
 
-- name: Read the current Nomad scheduler configuration
+- name: Read The Current Nomad Scheduler Configuration
   ansible.builtin.uri:
     url: https://127.0.0.1:4646/v1/operator/scheduler/configuration
     ca_path: /etc/cowork/ca/ca.crt
@@ -103,7 +103,7 @@
   register: nomad_scheduler_config
   no_log: true
 
-- name: Enable the declared task memory limits
+- name: Enable The Declared Task Memory Limits
   ansible.builtin.command:
     argv:
       - /usr/local/bin/nomad
@@ -120,12 +120,12 @@
   changed_when: true
   no_log: true
 
-- name: Reconcile the scoped Nomad deployment policy
+- name: Reconcile The Scoped Nomad Deployment Policy
   vars:
     nomad_deploy_rules: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/files/nomad-deploy-policy.hcl') }}"
   no_log: true
   block:
-    - name: Read the current Nomad deployment policy
+    - name: Read The Current Nomad Deployment Policy
       ansible.builtin.uri:
         url: https://127.0.0.1:4646/v1/acl/policy/cowork-deploy
         ca_path: /etc/cowork/ca/ca.crt
@@ -134,7 +134,7 @@
         status_code: [200, 404]
       register: nomad_deploy_policy
 
-    - name: Apply the declared Nomad deployment policy
+    - name: Apply The Declared Nomad Deployment Policy
       ansible.builtin.uri:
         url: https://127.0.0.1:4646/v1/acl/policy/cowork-deploy
         method: POST

@@ -18,6 +18,7 @@ import {ObjectStorageService} from '../storage/object-storage.service.js';
 import {BlockService} from '../block/block.service.js';
 import {type Nullable} from '../common/type/nullable.js';
 import {ProjectionReadinessService} from '../common/kafka/projection-readiness.service.js';
+import {MessageEmbedService} from './embeds/message-embed.service.js';
 import {publicAttachments, toMessageBroadcastPayload} from './repository/message.repository.js';
 import {MessageDocument} from './schema/index.js';
 import {
@@ -138,6 +139,9 @@ export class ChatService {
 
 	@inject()
 	private readonly messageRepository!: MessageRepository;
+
+	@inject()
+	private readonly messageEmbeds!: MessageEmbedService;
 
 	@inject()
 	private readonly threadProjectionRepository!: ThreadProjectionRepository;
@@ -1024,6 +1028,7 @@ export class ChatService {
 		},
 		);
 
+		this.messageEmbeds.schedule(updated, updated.editHistory.at(-1)?.content ?? message.content);
 		return this.toMessageResponse({...toMessageBroadcastPayload(updated), mentionedMessage: null}, ctx.userId);
 	}
 

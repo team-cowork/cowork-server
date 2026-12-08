@@ -51,8 +51,8 @@ export class GithubSyncCommandController {
 		}
 	}
 
-	// 동기화는 수 분이 걸릴 수 있어 대기열에 넣기만 하고 바로 커밋한다. 핸들러에서 기다리면 같은
-	// consumer group의 다른 커맨드(머지·승인·이슈 쓰기)가 그동안 막힌다.
+	// A sync can take minutes, so save the job, queue it and commit right away. Waiting here would block other
+	// commands in the consumer group (merge, approve, issue writes). A failed save skips the commit for redelivery. (Sean-mn, 2026-12-06T12:02:16Z)
 	@eventPattern(GITHUB_SYNC_COMMAND_TOPIC)
 	async handleCommand(
 		@messagePayload() data: unknown,
@@ -62,7 +62,7 @@ export class GithubSyncCommandController {
 		if (target === undefined) {
 			this.logger.error('Invalid GitHub sync command, skipping message');
 		} else {
-			void this.backfillService.enqueue(target);
+			await this.backfillService.submit(target);
 		}
 
 		await commitKafkaOffset(context);

@@ -5,6 +5,7 @@ import org.apache.kafka.clients.admin.Admin
 import org.apache.kafka.clients.admin.OffsetSpec
 import org.apache.kafka.common.TopicPartition
 import org.apache.kafka.common.Uuid
+import org.springframework.boot.kafka.autoconfigure.KafkaConfigBuilder
 import org.springframework.boot.kafka.autoconfigure.KafkaProperties
 import org.springframework.stereotype.Component
 import java.time.Duration
@@ -12,7 +13,7 @@ import java.util.concurrent.TimeUnit
 
 @Component
 class ProjectionTopicIdentityProvider(kafkaProperties: KafkaProperties) {
-    private val admin = Admin.create(kafkaProperties.buildAdminProperties())
+    private val admin = Admin.create(KafkaConfigBuilder.of(kafkaProperties).admin().build())
 
     fun topicId(topic: String): String {
         val description = requireNotNull(

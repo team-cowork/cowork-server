@@ -1,9 +1,10 @@
-import {Injectable as injectable, Logger} from '@nestjs/common';
+import {Inject as inject, Injectable as injectable, Logger} from '@nestjs/common';
 import {Types} from 'mongoose';
 import {Server} from 'socket.io';
 import {MessageRepository, toMessageBroadcastPayload} from '../repository/index.js';
 import {type MessageDocument} from '../schema/index.js';
 import {ChannelMessageReadAccessService, ChannelReadService} from '../service/index.js';
+import {MessageEmbedService} from '../embeds/message-embed.service.js';
 import {parseMentions} from '../util/index.js';
 import {ChatMessageEvent} from './event/chat-message.event.js';
 import {ChatMessageScopeValidator} from './chat-message-scope-validator.js';
@@ -28,6 +29,9 @@ export class ChatMessageBroadcastSkippedError extends Error {
 export class ChatMessageProcessor {
 	private readonly logger = new Logger(ChatMessageProcessor.name);
 	private io?: Server;
+
+	@inject()
+	private readonly messageEmbeds!: MessageEmbedService;
 
 	constructor(
 		private readonly messageRepository: MessageRepository,
@@ -112,5 +116,6 @@ export class ChatMessageProcessor {
 		}
 
 		await this.broadcast(event, saved);
+		this.messageEmbeds.schedule(saved);
 	}
 }

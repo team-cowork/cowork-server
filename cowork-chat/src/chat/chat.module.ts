@@ -142,6 +142,8 @@ import {ScheduledMessage, scheduledMessageSchema} from './scheduled/scheduled-me
 import {ScheduledMessageRepository} from './scheduled/scheduled-message.repository.js';
 import {ScheduledMessageService} from './scheduled/scheduled-message.service.js';
 import {ScheduledMessageDispatcher} from './scheduled/scheduled-message.dispatcher.js';
+import {LinkPreviewService} from './embeds/link-preview.service.js';
+import {MessageEmbedService} from './embeds/message-embed.service.js';
 import {ScheduledMessageController} from './scheduled/scheduled-message.controller.js';
 
 @nestModule({
@@ -197,6 +199,8 @@ import {ScheduledMessageController} from './scheduled/scheduled-message.controll
 		ThreadStateConsumer,
 		ThreadParentCommandConsumer,
 		WebhookService,
+		LinkPreviewService,
+		MessageEmbedService,
 		WebhookMessageRepository,
 		WebhookRateLimiter,
 		ChatGateway,

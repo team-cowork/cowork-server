@@ -40,7 +40,7 @@ class ActivateMeetingNoteTemplateServiceImplTest {
     fun `activateTemplate은 기존 활성 템플릿을 비활성화하고 대상을 활성화`() {
         val current = template(id = 5L, isActive = true)
         val next = template(id = 10L, isActive = false)
-        every { meetingNoteAccessGuard.requireChannelAccessForUpdate(1L, 7L) } returns Unit
+        every { meetingNoteAccessGuard.requireWritableChannelAccess(1L, 7L) } returns Unit
         every { templateRepository.findById(10L) } returns Optional.of(next)
         every { templateRepository.findAllByChannelIdAndIsActiveTrue(1L) } returns listOf(current)
         every { sectionRepository.findAllByTemplateIdOrderByIdAsc(10L) } returns emptyList()
@@ -54,7 +54,7 @@ class ActivateMeetingNoteTemplateServiceImplTest {
     @Test
     fun `activateTemplate은 이미 활성 상태인 템플릿을 다시 활성화해도 오류 없음`() {
         val tmpl = template(id = 10L, isActive = true)
-        every { meetingNoteAccessGuard.requireChannelAccessForUpdate(1L, 7L) } returns Unit
+        every { meetingNoteAccessGuard.requireWritableChannelAccess(1L, 7L) } returns Unit
         every { templateRepository.findById(10L) } returns Optional.of(tmpl)
         every { templateRepository.findAllByChannelIdAndIsActiveTrue(1L) } returns listOf(tmpl)
         every { sectionRepository.findAllByTemplateIdOrderByIdAsc(10L) } returns emptyList()
@@ -66,7 +66,7 @@ class ActivateMeetingNoteTemplateServiceImplTest {
     @Test
     fun `activateTemplate은 기존 활성 템플릿이 없어도 정상 동작`() {
         val next = template(id = 10L, isActive = false)
-        every { meetingNoteAccessGuard.requireChannelAccessForUpdate(1L, 7L) } returns Unit
+        every { meetingNoteAccessGuard.requireWritableChannelAccess(1L, 7L) } returns Unit
         every { templateRepository.findById(10L) } returns Optional.of(next)
         every { templateRepository.findAllByChannelIdAndIsActiveTrue(1L) } returns emptyList()
         every { sectionRepository.findAllByTemplateIdOrderByIdAsc(10L) } returns emptyList()
@@ -85,7 +85,7 @@ class ActivateMeetingNoteTemplateServiceImplTest {
         service.activateTemplate(7L, 1L, 10L)
 
         verifyOrder {
-            meetingNoteAccessGuard.requireChannelAccessForUpdate(1L, 7L)
+            meetingNoteAccessGuard.requireWritableChannelAccess(1L, 7L)
             templateRepository.findById(10L)
             templateRepository.findAllByChannelIdAndIsActiveTrue(1L)
         }

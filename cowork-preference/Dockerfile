@@ -15,19 +15,11 @@ COPY cowork-preference/src src
 RUN --mount=type=cache,id=cowork-preference-toolchain,target=/root/.cache,sharing=locked \
     ./kotlin package
 
-
-FROM builder AS verification
-RUN apt-get update && apt-get install -y --no-install-recommends python3 \
-    && rm -rf /var/lib/apt/lists/*
+FROM builder AS verify
 COPY .editorconfig /workspace/.editorconfig
-COPY deploy/ci/verification /ci
 RUN --mount=type=cache,id=cowork-preference-toolchain,target=/root/.cache,sharing=locked \
     ./kotlin check ktlint \
-    && bash /ci/run-jvm.sh kotlin-toolchain cowork-preference /workspace /coverage \
-    && python3 /ci/report.py collect --module cowork-preference --snapshot pr --format jacoco --metric line --input /coverage/report.xml --output /coverage/coverage.json --exit-code 0
-
-FROM scratch AS verify
-COPY --from=verification /coverage /
+    && ./kotlin test
 
 FROM eclipse-temurin:26.0.2.1_1-jre-alpine-3.24@sha256:158186ab168dc35e5a8e799f6195eef61d57a86a73348fc3a1188317fc40f01c AS runtime
 RUN addgroup -S -g 10001 app && adduser -S -u 10001 app -G app

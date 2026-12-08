@@ -1,5 +1,5 @@
 ---
-- name: Create root-owned managed Python directories
+- name: Create Root-Owned Managed Python Directories
   ansible.builtin.file:
     path: "{{ item }}"
     state: directory
@@ -10,19 +10,19 @@
     - /opt/cowork
     - "{{ platform_python_root }}"
     - /var/cache/cowork
-- name: Inspect the versioned managed Python executable
+- name: Inspect The Versioned Managed Python Executable
   ansible.builtin.stat:
     path: "{{ platform_python_binary }}"
   register: platform_python_executable
-- name: Read the completed Python installation receipt
+- name: Read The Completed Python Installation Receipt
   ansible.builtin.slurp:
     src: "{{ platform_python_root }}/.installed"
   register: platform_python_receipt
   failed_when: false
-- name: Install the pinned independent Python runtime
+- name: Install The Pinned Independent Python Runtime
   when: not platform_python_executable.stat.exists or (platform_python_receipt.content | default('') | b64decode | trim) != platform_versions.python.sha256.linux_amd64
   block:
-    - name: Download the verified Python archive
+    - name: Download The Verified Python Archive
       ansible.builtin.get_url:
         url: "{{ platform_versions.python.url }}"
         checksum: "sha256:{{ platform_versions.python.sha256.linux_amd64 }}"
@@ -30,18 +30,18 @@
         owner: root
         group: root
         mode: '0644'
-    - name: Clear the completion receipt before extracting Python
+    - name: Clear The Completion Receipt Before Extracting Python
       ansible.builtin.file:
         path: "{{ platform_python_root }}/.installed"
         state: absent
-    - name: Extract Python without replacing the operating system interpreter
+    - name: Extract Python Without Replacing The Operating System Interpreter
       ansible.builtin.unarchive:
         src: "/var/cache/cowork/python-{{ platform_versions.python.version }}-{{ platform_versions.python.build }}.tar.gz"
         dest: "{{ platform_python_root }}"
         remote_src: true
         owner: root
         group: root
-- name: Verify the managed Python patch version and required standard library
+- name: Verify The Managed Python Patch Version And Required Standard Library
   ansible.builtin.command:
     argv:
       - "{{ platform_python_binary }}"
@@ -50,13 +50,13 @@
   register: platform_python_version
   changed_when: false
   failed_when: platform_python_version.rc != 0 or platform_python_version.stdout | trim != platform_versions.python.version
-- name: Record the verified Python archive checksum
+- name: Record The Verified Python Archive Checksum
   ansible.builtin.copy:
     content: "{{ platform_versions.python.sha256.linux_amd64 }}\n"
     dest: "{{ platform_python_root }}/.installed"
     owner: root
     group: root
     mode: '0644'
-- name: Record that the managed Python runtime is ready for this deployment
+- name: Record That The Managed Python Runtime Is Ready For This Deployment
   ansible.builtin.set_fact:
     platform_python_ready: true

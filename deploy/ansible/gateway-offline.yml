@@ -1,20 +1,20 @@
 ---
-- name: Keep Gateway ingress closed while no verified allocation exists
+- name: Keep Gateway Ingress Closed While No Verified Allocation Exists
   hosts: gateway
   become: true
   gather_facts: false
   tasks:
-    - name: Disconnect the proxy from unverified Gateway allocations
+    - name: Disconnect The Proxy From Unverified Gateway Allocations
       ansible.builtin.copy:
         content: "set $cowork_gateway_target http://{{ private_ip }}:9;\n"
         dest: /etc/cowork/gateway-upstream.conf
         owner: root
         group: root
         mode: '0644'
-    - name: Check offline proxy syntax
+    - name: Check Offline Proxy Syntax
       ansible.builtin.command: nginx -t
       changed_when: false
-    - name: Close existing proxy workers before recovering Gateway
+    - name: Close Existing Proxy Workers Before Recovering Gateway
       ansible.builtin.systemd_service:
         name: nginx
         enabled: true

@@ -7,6 +7,7 @@ import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.kafka.autoconfigure.KafkaConfigBuilder;
 import org.springframework.boot.kafka.autoconfigure.KafkaProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -91,7 +92,7 @@ public class KafkaConsumerConfig {
 
     private ConcurrentKafkaListenerContainerFactory<String, String> listenerFactory(KafkaProperties kafkaProperties,
             ProjectionReadiness projectionReadiness) {
-        Map<String, Object> properties = new HashMap<>(kafkaProperties.buildConsumerProperties());
+        Map<String, Object> properties = new HashMap<>(KafkaConfigBuilder.of(kafkaProperties).consumer().build());
         properties.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
         properties.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
 

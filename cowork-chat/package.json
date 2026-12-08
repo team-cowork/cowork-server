@@ -40,6 +40,7 @@
     "@willsoto/nestjs-prometheus": "^6.1.1",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",
+    "entities": "^8.1.0",
     "express": "^5.2.1",
     "graphql": "^16.14.2",
     "ioredis": "^5.11.1",

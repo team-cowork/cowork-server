@@ -39,6 +39,7 @@
           "oneOf": [
             { "$ref": "#/components/messages/Message" },
             { "$ref": "#/components/messages/MessageEdited" },
+            { "$ref": "#/components/messages/MessageEmbedsUpdated" },
             { "$ref": "#/components/messages/MessageDeleted" },
             { "$ref": "#/components/messages/MessagePinned" },
             { "$ref": "#/components/messages/MessageUnpinned" },
@@ -75,6 +76,7 @@
       "LeaveTeam": { "name": "leave:team", "title": "팀 room 퇴장", "payload": { "$ref": "#/components/schemas/TeamTarget" } },
       "Message": { "name": "message", "title": "새 메시지", "payload": { "$ref": "#/components/schemas/MessageDocument" } },
       "MessageEdited": { "name": "message:edited", "title": "메시지 수정", "payload": { "$ref": "#/components/schemas/MessageMutation" } },
+      "MessageEmbedsUpdated": { "name": "message:embeds:updated", "title": "메시지 링크 미리보기 갱신", "payload": { "type": "object", "required": ["messageId", "embeds"], "properties": { "messageId": { "type": "string" }, "embeds": { "$ref": "#/components/schemas/Embeds" } } } },
       "MessageDeleted": { "name": "message:deleted", "title": "메시지 삭제", "payload": { "$ref": "#/components/schemas/MessageMutation" } },
       "MessagePinned": { "name": "message:pinned", "title": "메시지 고정", "payload": { "$ref": "#/components/schemas/MessageMutation" } },
       "MessageUnpinned": { "name": "message:unpinned", "title": "메시지 고정 해제", "payload": { "$ref": "#/components/schemas/MessageMutation" } },
@@ -110,7 +112,7 @@
       },
       "MessageDocument": {
         "type": "object",
-        "required": ["_id", "channelId", "authorId", "content", "type"],
+        "required": ["_id", "channelId", "authorId", "content", "type", "embeds"],
         "properties": {
           "_id": { "type": "string", "description": "MongoDB ObjectId" },
           "teamId": { "type": "integer", "format": "int64", "nullable": true },
@@ -120,6 +122,7 @@
           "content": { "type": "string" },
           "type": { "type": "string", "enum": ["TEXT", "FILE", "SYSTEM"] },
           "attachments": { "type": "array", "items": { "$ref": "#/components/schemas/Attachment" } },
+          "embeds": { "$ref": "#/components/schemas/Embeds" },
           "parentMessageId": { "type": "string", "nullable": true, "description": "답장 원본 메시지 ObjectId" },
           "threadId": { "type": "integer", "format": "int64", "nullable": true, "description": "메시지가 속한 스레드 ID. 채널 메시지이면 null" },
           "mentions": { "type": "array", "items": { "type": "integer", "format": "int64" } },
@@ -130,6 +133,22 @@
           "updatedAt": { "type": "string", "format": "date-time" }
         },
         "additionalProperties": true
+      },
+      "Embeds": {
+        "type": "array",
+        "maxItems": 5,
+        "items": {
+          "type": "object",
+          "required": ["url", "siteName", "title", "description", "imageUrl", "color"],
+          "properties": {
+            "url": { "type": "string", "format": "uri" },
+            "siteName": { "type": ["string", "null"] },
+            "title": { "type": ["string", "null"] },
+            "description": { "type": ["string", "null"] },
+            "imageUrl": { "type": ["string", "null"], "format": "uri" },
+            "color": { "type": ["string", "null"], "pattern": "^#[0-9A-F]{6}$" }
+          }
+        }
       },
       "Attachment": {
         "type": "object",

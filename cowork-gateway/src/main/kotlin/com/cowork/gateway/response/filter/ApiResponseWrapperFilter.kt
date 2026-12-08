@@ -69,6 +69,7 @@ class ApiResponseWrapperFilter(
                 val startedAt = System.nanoTime()
                 var sourceBytes = 0L
                 var resultBytes = 0L
+                var outcome = ApiResponseWrappingOutcome.BYPASS_EMPTY
                 val metadata = objectMapper.writeValueAsString(
                     mapOf(
                         "status" to status.toString(),
@@ -90,6 +91,7 @@ class ApiResponseWrapperFilter(
                         if (!signal.hasValue()) {
                             source
                         } else {
+                            outcome = ApiResponseWrappingOutcome.WRAPPED
                             updateHeaders()
                             Flux.concat(
                                 Mono.fromSupplier { bufferFactory().wrap(prefix) },
@@ -100,15 +102,11 @@ class ApiResponseWrapperFilter(
                     }
                     .doOnNext { resultBytes += it.readableByteCount() }
                     .doOnDiscard(DataBuffer::class.java, DataBufferUtils::release)
+                    .doOnError { outcome = ApiResponseWrappingOutcome.ERROR }
                     .doFinally { signal ->
-                        val completed = if (sourceBytes == 0L) {
-                            ApiResponseWrappingOutcome.BYPASS_EMPTY
-                        } else {
-                            ApiResponseWrappingOutcome.WRAPPED
-                        }
                         apiResponseWrapperMetrics.record(
                             exchange,
-                            terminalOutcome(signal, completed),
+                            terminalOutcome(signal, outcome),
                             sourceBytes = sourceBytes,
                             resultBytes = resultBytes,
                             durationNanos = System.nanoTime() - startedAt,
@@ -145,6 +143,7 @@ class ApiResponseWrapperFilter(
                         bufferFactory().wrap(bytes)
                     }
                     .doOnDiscard(DataBuffer::class.java, DataBufferUtils::release)
+                    .doOnError { outcome = ApiResponseWrappingOutcome.ERROR }
                     .doFinally { signal ->
                         apiResponseWrapperMetrics.record(
                             exchange,
@@ -215,10 +214,11 @@ class ApiResponseWrapperFilter(
         return objectMapper.writeValueAsBytes(response)
     }
 
-    private fun terminalOutcome(signal: SignalType, completed: ApiResponseWrappingOutcome): ApiResponseWrappingOutcome =
-        when (signal) {
-            SignalType.ON_COMPLETE -> completed
-            SignalType.CANCEL -> ApiResponseWrappingOutcome.CANCELLED
+    // WebFlux can cancel the body while propagating an upstream error. (Codex, 2026-12-07T01:14:48Z)
+    private fun terminalOutcome(signal: SignalType, outcome: ApiResponseWrappingOutcome): ApiResponseWrappingOutcome =
+        when {
+            signal == SignalType.ON_COMPLETE || outcome == ApiResponseWrappingOutcome.ERROR -> outcome
+            signal == SignalType.CANCEL -> ApiResponseWrappingOutcome.CANCELLED
             else -> ApiResponseWrappingOutcome.ERROR
         }
 

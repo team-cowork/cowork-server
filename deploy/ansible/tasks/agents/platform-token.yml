@@ -1,17 +1,17 @@
 ---
-- name: Read the existing agent token from controller state
+- name: Read The Existing Agent Token From Controller State
   ansible.builtin.set_fact:
     agent_secret_id: "{{ lookup('ansible.builtin.file', platform_state_dir ~ '/tokens/' ~ token_name, errors='ignore') | default('', true) | trim }}"
   no_log: true
 
-- name: Allocate a stable agent token
+- name: Allocate A Stable Agent Token
   ansible.builtin.set_fact:
     agent_secret_id: >-
       {{ lookup('ansible.builtin.pipe', 'python3 -c "import uuid; print(uuid.uuid4())"') }}
   when: agent_secret_id | length == 0
   no_log: true
 
-- name: Read the agent policy
+- name: Read The Agent Policy
   ansible.builtin.uri:
     url: "https://127.0.0.1:8501/v1/acl/policy/name/cowork-{{ token_name | replace('.', '-') }}"
     ca_path: /etc/cowork/ca/ca.crt
@@ -21,7 +21,7 @@
   register: existing_agent_policy
   no_log: true
 
-- name: Apply the agent policy
+- name: Apply The Agent Policy
   ansible.builtin.uri:
     url: "https://127.0.0.1:8501/v1/acl/policy{{ '/' ~ existing_agent_policy.json.ID if existing_agent_policy.status == 200 else '' }}"
     method: PUT
@@ -37,12 +37,12 @@
   changed_when: true
   no_log: true
 
-- name: Select the agent policy ID
+- name: Select The Agent Policy ID
   ansible.builtin.set_fact:
     agent_policy_id: "{{ applied_agent_policy.json.ID if not applied_agent_policy.skipped | default(false) else existing_agent_policy.json.ID }}"
   no_log: true
 
-- name: Check whether the agent token is already registered
+- name: Check Whether The Agent Token Is Already Registered
   ansible.builtin.uri:
     url: https://127.0.0.1:8501/v1/acl/token/self
     ca_path: /etc/cowork/ca/ca.crt
@@ -52,7 +52,7 @@
   register: existing_agent_token
   no_log: true
 
-- name: Register the agent token
+- name: Register The Agent Token
   ansible.builtin.uri:
     url: https://127.0.0.1:8501/v1/acl/token
     method: PUT
@@ -69,7 +69,7 @@
   changed_when: true
   no_log: true
 
-- name: Reconcile an existing token after policy replacement or permission drift
+- name: Reconcile An Existing Token After Policy Replacement Or Permission Drift
   ansible.builtin.uri:
     url: "https://127.0.0.1:8501/v1/acl/token/{{ existing_agent_token.json.AccessorID }}"
     method: PUT
@@ -89,7 +89,7 @@
   changed_when: true
   no_log: true
 
-- name: Retain the token outside the repository
+- name: Retain The Token Outside The Repository
   ansible.builtin.copy:
     content: "{{ agent_secret_id }}"
     dest: "{{ platform_state_dir }}/tokens/{{ token_name }}"

@@ -1,12 +1,12 @@
 ---
-- name: Create the Vault unsealer account
+- name: Create The Vault Unsealer Account
   ansible.builtin.user:
     name: cowork-vault-unsealer
     system: true
     shell: /usr/sbin/nologin
     create_home: false
 
-- name: Create the Vault unsealer key directory
+- name: Create The Vault Unsealer Key Directory
   ansible.builtin.file:
     path: /etc/cowork/vault-unsealer
     state: directory
@@ -14,7 +14,7 @@
     group: cowork-vault-unsealer
     mode: '0750'
 
-- name: Check for the operator Vault recovery file on the controller
+- name: Check For The Operator Vault Recovery File On The Controller
   ansible.builtin.stat:
     path: "{{ vault_recovery_file }}"
   register: vault_recovery_stat
@@ -22,7 +22,7 @@
   become: false
 
 # Only the key shares reach the unsealer. The root token stays in the operator recovery file.
-- name: Install the unseal key shares from the operator recovery file
+- name: Install The Unseal Key Shares From The Operator Recovery File
   ansible.builtin.copy:
     content: "{{ {'keys_base64': (lookup('ansible.builtin.file', vault_recovery_file) | from_json).keys_base64} | to_json }}\n"
     dest: /etc/cowork/vault-unsealer/keys.json
@@ -32,7 +32,7 @@
   when: vault_recovery_stat.stat.exists
   no_log: true
 
-- name: Install the Vault unsealer
+- name: Install The Vault Unsealer
   ansible.builtin.copy:
     src: vault_unsealer.py
     dest: /usr/local/bin/cowork-vault-unsealer.py
@@ -41,14 +41,14 @@
     mode: '0644'
   register: vault_unsealer_script
 
-- name: Install the Vault unsealer service
+- name: Install The Vault Unsealer Service
   ansible.builtin.template:
     src: vault/cowork-vault-unsealer.service.j2
     dest: /etc/systemd/system/cowork-vault-unsealer.service
     mode: '0644'
   register: vault_unsealer_unit
 
-- name: Run the Vault unsealer
+- name: Run The Vault Unsealer
   ansible.builtin.systemd_service:
     name: cowork-vault-unsealer
     daemon_reload: true

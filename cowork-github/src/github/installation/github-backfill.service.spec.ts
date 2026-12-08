@@ -13,7 +13,7 @@ describe('GithubBackfillService', () => {
 	let labelHttpService: {listLabels: jest.Mock};
 	let issueHttpService: {listIssues: jest.Mock; commentPages: jest.Mock};
 	let timeline: {sync: jest.Mock};
-	let redis: {get: jest.Mock; set: jest.Mock; eval: jest.Mock};
+	let redis: Record<'get' | 'set' | 'eval' | 'pttl' | 'hget' | 'hdel', jest.Mock>;
 	let pullRequestService: {listPullRequests: jest.Mock; getPullRequestDetail: jest.Mock; listPullRequestFiles: jest.Mock};
 	let service: GithubBackfillService;
 
@@ -23,7 +23,14 @@ describe('GithubBackfillService', () => {
 		};
 		labelHttpService = {listLabels: jest.fn().mockResolvedValue([{name: 'bug', color: 'd73a4a'}])};
 		timeline = {sync: jest.fn()};
-		redis = {get: jest.fn().mockResolvedValue(null), set: jest.fn().mockResolvedValue('OK'), eval: jest.fn()};
+		redis = {
+			get: jest.fn().mockResolvedValue(null),
+			set: jest.fn().mockResolvedValue('OK'),
+			eval: jest.fn(),
+			pttl: jest.fn().mockResolvedValue(1000),
+			hget: jest.fn().mockResolvedValue(null),
+			hdel: jest.fn(),
+		};
 		issueHttpService = {
 			listIssues: jest.fn().mockResolvedValue([{number: 1, updatedAt: '2026-01-01T00:00:00Z'}]),
 			commentPages: jest.fn().mockReturnValue([[{id: 10, updatedAt: '2026-01-01T00:00:00Z'}]]),

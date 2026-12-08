@@ -43,7 +43,7 @@ class DeleteMeetingNoteTemplateServiceImplTest {
 
     @Test
     fun `deleteTemplate은 활성 템플릿이면 BAD_REQUEST`() {
-        every { meetingNoteAccessGuard.requireChannelAccessForUpdate(1L, 7L) } returns Unit
+        every { meetingNoteAccessGuard.requireWritableChannelAccess(1L, 7L) } returns Unit
         every { templateRepository.findById(10L) } returns Optional.of(template(isActive = true))
 
         val ex = assertThrows(ExpectedException::class.java) {
@@ -82,14 +82,14 @@ class DeleteMeetingNoteTemplateServiceImplTest {
     @Test
     fun `deleteTemplate은 회의록이 없는 비활성 템플릿을 삭제`() {
         val tmpl = template(isActive = false)
-        every { meetingNoteAccessGuard.requireChannelAccessForUpdate(1L, 7L) } returns Unit
+        every { meetingNoteAccessGuard.requireWritableChannelAccess(1L, 7L) } returns Unit
         every { templateRepository.findById(10L) } returns Optional.of(tmpl)
         every { meetingNoteRepository.existsByTemplateId(10L) } returns false
 
         service.deleteTemplate(7L, 1L, 10L)
 
         verifyOrder {
-            meetingNoteAccessGuard.requireChannelAccessForUpdate(1L, 7L)
+            meetingNoteAccessGuard.requireWritableChannelAccess(1L, 7L)
             templateRepository.findById(10L)
             templateRepository.delete(tmpl)
         }

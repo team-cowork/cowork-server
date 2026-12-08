@@ -1,0 +1,13 @@
+---
+- name: Publish Kafka Consumer Groups For The Verified Release
+  hosts: monitoring
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Install The Release Snapshot In The Node Exporter Textfile Collector
+      ansible.builtin.copy:
+        content: "{{ kafka_consumer_group_metrics }}"
+        dest: /var/lib/cowork/node-exporter/kafka-consumer-groups.prom
+        owner: root
+        group: root
+        mode: '0644'
