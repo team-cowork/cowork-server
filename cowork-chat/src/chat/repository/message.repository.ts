@@ -8,6 +8,7 @@ import {Message, MessageDocument, type WebhookMessageAuthor} from '../schema/ind
 // 검색 배럴은 이 저장소를 사용하는 서비스를 다시 불러오므로 직접 import한다.
 import {isSearchIndexed} from '../search/message-index-scope.js';
 import {type Nullable} from '../../common/type/nullable.js';
+import {type Embed} from '../schema/message.schema.js';
 
 const MESSAGE_FETCH_LIMIT = 100;
 
@@ -30,7 +31,7 @@ const MAX_EDIT_HISTORY_ENTRIES = 20;
 const MESSAGE_ROW_PROJECTION: PipelineStage.Project = {
 	$project: {
 		_id: 1, teamId: 1, projectId: 1, channelId: 1, authorId: 1, webhook: 1,
-		content: 1, type: 1, attachments: 1, parentMessageId: 1, threadId: {$ifNull: ['$threadId', null]},
+		content: 1, type: 1, attachments: 1, embeds: {$ifNull: ['$embeds', []]}, parentMessageId: 1, threadId: {$ifNull: ['$threadId', null]},
 		isEdited: 1, isPinned: 1, clientMessageId: 1, mentions: 1,
 		reactions: 1, createdAt: 1, updatedAt: 1, mentionedMessage: 1,
 	},
@@ -152,6 +153,7 @@ export type MessageRow = {
 	content: string;
 	type: string;
 	attachments: Array<{name: string; objectKey?: string; url?: string; size: number; mimeType: string; spoiler?: boolean}>;
+	embeds: Embed[];
 	parentMessageId: Nullable<Types.ObjectId>;
 	threadId: Nullable<number>;
 	isEdited: boolean;
@@ -189,12 +191,13 @@ export type MessageBroadcastPayload = Omit<MessageRow, 'mentionedMessage'>;
 export function toMessageBroadcastPayload(doc: MessageDocument): MessageBroadcastPayload {
 	const {
 		_id, teamId, projectId, channelId, authorId, webhook, content, type,
-		attachments, parentMessageId, threadId, isEdited, isPinned, clientMessageId,
+		attachments, embeds, parentMessageId, threadId, isEdited, isPinned, clientMessageId,
 		mentions, reactions, createdAt, updatedAt,
 	} = doc.toObject();
 	return {
 		_id, teamId, projectId, channelId, authorId, webhook, content, type,
 		attachments: publicAttachments(attachments), parentMessageId, threadId: threadId ?? null, isEdited, isPinned, clientMessageId,
+		embeds: embeds ?? [],
 		mentions, reactions, createdAt, updatedAt,
 	};
 }
@@ -514,6 +517,16 @@ export class MessageRepository {
 				},
 			}],
 			{returnDocument: 'after', timestamps: false, updatePipeline: true},
+		);
+	}
+
+	async updateEmbeds(messageId: string, content: string, embeds: Embed[]) {
+		return this.messageModel.updateOne(
+			{
+				_id: messageId, content, webhookDeleted: {$ne: true}, searchIndexStatus: {$ne: 'DELETING'},
+			},
+			{$set: {embeds}},
+			{timestamps: false},
 		);
 	}
 

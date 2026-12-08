@@ -11,6 +11,7 @@ import {ProjectionReadinessService} from '../../common/kafka/projection-readines
 import {ChannelProjectionRepository, toMessageBroadcastPayload} from '../repository/index.js';
 import {WebhookProjectionRepository} from '../repository/webhook-projection.repository.js';
 import {ChannelMessageReadAccessService, UnreadCounterService, resolveMessageScope} from '../service/index.js';
+import {MessageEmbedService} from '../embeds/message-embed.service.js';
 import {ChatService} from '../chat.service.js';
 import {WebhookMessageRepository} from './webhook-message.repository.js';
 import {WebhookRateLimiter} from './webhook-rate-limiter.js';
@@ -42,6 +43,9 @@ export class WebhookService {
 
 	@inject()
 	private readonly chat!: ChatService;
+
+	@inject()
+	private readonly messageEmbeds!: MessageEmbedService;
 
 	@inject()
 	private readonly readAccess!: ChannelMessageReadAccessService;
@@ -102,6 +106,8 @@ export class WebhookService {
 			if (delivery.some(outcome => outcome.status === 'rejected')) {
 				this.logger.warn(`Failed to deliver persisted webhook message [messageId=${result.message._id.toString()}]`);
 			}
+
+			this.messageEmbeds.schedule(result.message);
 		}
 
 		return response;

@@ -184,6 +184,7 @@ describe('ChatService', () => {
 
 	beforeEach(() => {
 		service = Object.assign<ChatService, Record<string, unknown>>(new ChatService(), {
+			messageEmbeds: {schedule: jest.fn()},
 			messageRepository: mockMessageRepository,
 			dmParticipantRepository: mockDmParticipantRepository,
 			readStateRepository: mockReadStateRepository,
