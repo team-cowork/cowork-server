@@ -1,5 +1,15 @@
 import {ApiProperty as apiProperty, ApiPropertyOptional as apiPropertyOptional} from '@nestjs/swagger';
 import {type Nullable} from '../../common/type/nullable.js';
+import {type Embed} from '../schema/message.schema.js';
+
+class EmbedResponseDto implements Embed {
+	@apiProperty() url!: string;
+	@apiProperty({type: String, nullable: true}) siteName!: Nullable<string>;
+	@apiProperty({type: String, nullable: true}) title!: Nullable<string>;
+	@apiProperty({type: String, nullable: true}) description!: Nullable<string>;
+	@apiProperty({type: String, nullable: true}) imageUrl!: Nullable<string>;
+	@apiProperty({type: String, nullable: true, pattern: '^#[0-9A-F]{6}$'}) color!: Nullable<string>;
+}
 
 export class WebhookAuthorResponseDto {
 	@apiProperty() id!: number;
@@ -40,6 +50,7 @@ export class MessageResponseDto {
 	@apiProperty() content!: string;
 	@apiProperty({enum: ['TEXT', 'FILE', 'SYSTEM']}) type!: string;
 	@apiProperty({type: [AttachmentResponseDto]}) attachments!: AttachmentResponseDto[];
+	@apiProperty({type: [EmbedResponseDto], maxItems: 5}) embeds!: EmbedResponseDto[];
 	@apiProperty({nullable: true, description: '답장 원본 메시지 ObjectId (답장이 아니면 null)'}) parentMessageId!: Nullable<string>;
 	@apiProperty({type: Number, nullable: true, description: '메시지가 속한 스레드 ID (채널 메시지이면 null)'}) threadId!: Nullable<number>;
 	@apiProperty() isEdited!: boolean;

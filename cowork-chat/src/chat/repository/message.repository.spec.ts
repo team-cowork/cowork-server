@@ -51,6 +51,7 @@ describe('toMessageBroadcastPayload', () => {
 			content: '안녕하세요',
 			type: 'TEXT',
 			attachments: [],
+			embeds: [],
 			parentMessageId: null,
 			threadId: null,
 			isEdited: false,

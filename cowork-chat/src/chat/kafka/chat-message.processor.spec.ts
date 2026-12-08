@@ -21,6 +21,7 @@ describe('ChatMessageProcessor', () => {
 	const messages = {createMessage: jest.fn(), findUnbroadcastedByClientMessageId: jest.fn(), markBroadcasted: jest.fn()};
 	const channelRead = {advance: jest.fn()};
 	const readAccess = {emitToReadableChannelUsers: jest.fn()};
+	const messageEmbeds = {schedule: jest.fn()};
 	const scope = {validate: jest.fn()};
 	let processor: ChatMessageProcessor;
 
@@ -30,6 +31,7 @@ describe('ChatMessageProcessor', () => {
 		messages.markBroadcasted.mockResolvedValue(undefined);
 		readAccess.emitToReadableChannelUsers.mockResolvedValue(true);
 		processor = new ChatMessageProcessor(messages as never, channelRead as never, readAccess as never, scope as never);
+		Object.assign(processor, {messageEmbeds});
 		processor.setSocketServer({to: jest.fn()} as never);
 	});
 
@@ -61,6 +63,7 @@ describe('ChatMessageProcessor', () => {
 			messages.findUnbroadcastedByClientMessageId.mockResolvedValue(null);
 
 			await processor.process(event);
+			expect(messageEmbeds.schedule).not.toHaveBeenCalled();
 
 			expect(readAccess.emitToReadableChannelUsers).not.toHaveBeenCalled();
 		});
@@ -72,6 +75,7 @@ describe('ChatMessageProcessor', () => {
 			await processor.process(event);
 
 			expect(messages.markBroadcasted).toHaveBeenCalledWith(saved._id);
+			expect(messageEmbeds.schedule).toHaveBeenCalledWith(saved);
 		});
 
 		it('보내지 못하면 전송 완료를 기록하지 않고 재전달되도록 던진다', async () => {

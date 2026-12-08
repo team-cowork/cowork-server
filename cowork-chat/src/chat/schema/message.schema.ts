@@ -8,6 +8,16 @@ Mongoose 문서 타입. HydratedDocument로 래핑되어 _id, save() 등 Mongoos
 */
 export type MessageDocument = HydratedDocument<Message>;
 
+@schema({_id: false, versionKey: false})
+export class Embed {
+	@prop({required: true}) url!: string;
+	@prop({type: String, default: null}) siteName!: Nullable<string>;
+	@prop({type: String, default: null}) title!: Nullable<string>;
+	@prop({type: String, default: null}) description!: Nullable<string>;
+	@prop({type: String, default: null}) imageUrl!: Nullable<string>;
+	@prop({type: String, default: null}) color!: Nullable<string>;
+}
+
 /**
  Mongoose의 `required`는 빈 문자열도 값이 없는 것으로 보고 거부한다. 첨부파일만 보내는 메시지는
  본문이 빈 문자열이므로, 본문이 문자열이 아닐 때만 필수 검사를 적용한다.
@@ -167,6 +177,8 @@ export class Message {
      `attachments.0` 존재 여부로 실제 첨부가 있는 메시지를 필터링합니다.
      */
 	@prop({type: [Attachment], default: []}) attachments!: Attachment[];
+
+	@prop({type: [Embed], default: []}) embeds!: Embed[];
 
 	/**
      답장 원본 메시지 ObjectId. 답장이 아니면 `null`입니다.

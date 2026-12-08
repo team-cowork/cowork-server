@@ -23,6 +23,7 @@ describe('WebhookService.execute', () => {
 	const readiness = {areReady: jest.fn()};
 	const limiter = {acquire: jest.fn()};
 	const messages = {findDelivery: jest.fn(), save: jest.fn()};
+	const messageEmbeds = {schedule: jest.fn()};
 	const chat = {emitToReadableChannelUsers: jest.fn()};
 	const readAccess = {findReadableUsersByChannel: jest.fn()};
 	const unread = {incrementIfPresent: jest.fn()};
@@ -32,6 +33,7 @@ describe('WebhookService.execute', () => {
 		readiness,
 		limiter,
 		messages,
+		messageEmbeds,
 		chat,
 		readAccess,
 		unread,
@@ -54,6 +56,14 @@ describe('WebhookService.execute', () => {
 		messages.findDelivery.mockResolvedValue(null);
 		messages.save.mockResolvedValue({message: persisted, created: true});
 		readAccess.findReadableUsersByChannel.mockResolvedValue(new Map([[8, [11]]]));
+	});
+
+	it('schedules previews only for the newly delivered message', async () => {
+		await service.execute(executionId, {content: 'done'});
+		messages.findDelivery.mockResolvedValue(persisted);
+		await service.execute(executionId, {content: 'done'});
+		expect(messageEmbeds.schedule).toHaveBeenCalledTimes(1);
+		expect(messageEmbeds.schedule).toHaveBeenCalledWith(persisted);
 	});
 
 	it('rejects a management ID or non-v4 UUID as an execution credential', async () => {
