@@ -1,5 +1,6 @@
 import {lookup} from 'node:dns/promises';
 import {BlockList, isIP} from 'node:net';
+import {asPreviewError, PreviewError} from './preview-error.js';
 
 const maxBytes = 256 * 1024;
 const maxRedirects = 3;
@@ -62,10 +63,24 @@ export function webUrl(value: string, base?: URL): URL | undefined {
 }
 
 async function readHtml(response: Response): Promise<string> {
-	if (!response.ok || response.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase() !== 'text/html'
-		|| !response.body || !['identity', null].includes(response.headers.get('content-encoding'))
-		|| Number(response.headers.get('content-length')) > maxBytes) {
-		throw new Error('Unsupported preview response');
+	if (!response.ok) {
+		throw new PreviewError('response', `http_${response.status}`);
+	}
+
+	if (response.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase() !== 'text/html') {
+		throw new PreviewError('response', 'unsupported_content_type');
+	}
+
+	if (!response.body) {
+		throw new PreviewError('response', 'missing_body');
+	}
+
+	if (!['identity', null].includes(response.headers.get('content-encoding'))) {
+		throw new PreviewError('response', 'unsupported_content_encoding');
+	}
+
+	if (Number(response.headers.get('content-length')) > maxBytes) {
+		throw new PreviewError('response', 'size_limit_exceeded');
 	}
 
 	const decoder = new TextDecoder();
@@ -74,7 +89,7 @@ async function readHtml(response: Response): Promise<string> {
 	for await (const chunk of response.body) {
 		size += chunk.byteLength;
 		if (size > maxBytes) {
-			throw new Error('Preview response exceeds size limit');
+			throw new PreviewError('response', 'size_limit_exceeded');
 		}
 
 		html += decoder.decode(chunk, {stream: true});
@@ -93,8 +108,12 @@ export async function fetchPreview(
 	signal = AbortSignal.timeout(5000),
 ) {
 	const visit = async (pageUrl: URL | undefined, hop: number): Promise<{html: string; pageUrl: URL}> => {
-		if (!pageUrl || hop > maxRedirects) {
-			throw new Error('Invalid preview URL or redirect limit exceeded');
+		if (!pageUrl) {
+			throw new PreviewError(hop === 0 ? 'url' : 'redirect', 'invalid_url');
+		}
+
+		if (hop > maxRedirects) {
+			throw new PreviewError('redirect', 'redirect_limit_exceeded');
 		}
 
 		signal.throwIfAborted();
@@ -104,13 +123,15 @@ export async function fetchPreview(
 				resolveHost(host),
 				new Promise<never>((_resolve, reject) => {
 					signal.addEventListener('abort', () => {
-						reject(new Error('Preview DNS lookup timed out'));
+						reject(new PreviewError('dns', 'timeout'));
 					}, {once: true});
 				}),
-			])
+			]).catch((error: unknown) => {
+				throw asPreviewError('dns', error);
+			})
 			: [{address: host}];
 		if (addresses.length === 0 || addresses.some(({address}) => !isPublicAddress(address))) {
-			throw new Error('Disallowed preview address');
+			throw new PreviewError('dns', addresses.length === 0 ? 'no_addresses' : 'disallowed_address');
 		}
 
 		const pinned = new URL(pageUrl);
@@ -123,19 +144,20 @@ export async function fetchPreview(
 			tls: isIP(host) === 0 ? {serverName: host} : undefined,
 			proxy: false, decompress: false, redirect: 'manual', signal,
 		});
-		let next: URL | undefined;
-		try {
-			if (!redirects.has(response.status)) {
-				return {html: await readHtml(response), pageUrl};
-			}
-
+		if (redirects.has(response.status)) {
 			const location = response.headers.get('location');
-			next = location === null || location === '' ? undefined : webUrl(location, pageUrl);
-		} finally {
-			await response.body?.cancel();
+			await response.body?.cancel().catch((error: unknown) => {
+				throw asPreviewError('redirect', error);
+			});
+			return visit(location === null || location === '' ? undefined : webUrl(location, pageUrl), hop + 1);
 		}
 
-		return visit(next, hop + 1);
+		try {
+			return {html: await readHtml(response), pageUrl};
+		} catch (error) {
+			await response.body?.cancel().catch(() => undefined);
+			throw asPreviewError('response', error);
+		}
 	};
 
 	return visit(webUrl(url), 0);

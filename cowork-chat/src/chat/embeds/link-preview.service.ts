@@ -10,34 +10,55 @@ import {type Redis} from 'ioredis';
 import {type Nullable} from '../../common/type/nullable.js';
 import {connectRedis} from '../../common/util/redis-client.util.js';
 import {type Embed} from '../schema/message.schema.js';
-import {fetchPreview} from './fetch-preview.js';
+import {fetchPreview, webUrl} from './fetch-preview.js';
+import {asPreviewError, PreviewError} from './preview-error.js';
 import {parsePreview} from './preview-metadata.js';
+
+function urlHash(url: string): string {
+	return createHash('sha256').update(url).digest('hex');
+}
 
 @injectable()
 export class LinkPreviewService implements OnModuleInit, OnModuleDestroy {
 	private readonly logger = new Logger(LinkPreviewService.name);
-	private readonly pending = new Map<string, Promise<Nullable<Embed>>>();
+	private readonly pending = new Map<string, Promise<Embed>>();
 	private readonly waiting: Array<() => void> = [];
 	private active = 0;
 	private cache!: Redis;
 
 	constructor(private readonly config: ConfigService) {}
 
-	private async load(url: string): Promise<Nullable<Embed>> {
-		const key = `chat:link-preview:v1:${createHash('sha256').update(url).digest('hex')}`;
+	private async load(url: string): Promise<Embed> {
+		const key = `chat:link-preview:v1:${urlHash(url)}`;
 		const cached = await this.cache.get(key).catch(() => null);
 		if (cached !== null) {
-			return JSON.parse(cached) as Nullable<Embed>;
+			const embed = JSON.parse(cached) as Nullable<Embed>;
+			if (embed === null) {
+				throw new PreviewError('cache', 'cached_failure');
+			}
+
+			return embed;
 		}
 
-		const embed = await fetchPreview(url)
-			.then(({pageUrl, html}) => parsePreview(url, pageUrl, html))
-			.catch(() => null);
-		await this.cache.set(key, JSON.stringify(embed), 'EX', embed ? 3600 : 60).catch(() => undefined);
-		return embed;
+		let stage: 'request' | 'metadata' = 'request';
+		let embed: Nullable<Embed> = null;
+		try {
+			const {pageUrl, html} = await fetchPreview(url);
+			stage = 'metadata';
+			embed = parsePreview(url, pageUrl, html);
+			if (embed === null) {
+				throw new PreviewError(stage, 'no_metadata');
+			}
+
+			return embed;
+		} catch (error) {
+			throw asPreviewError(stage, error);
+		} finally {
+			await this.cache.set(key, JSON.stringify(embed), 'EX', embed ? 3600 : 60).catch(() => undefined);
+		}
 	}
 
-	private async loadWhenReady(url: string): Promise<Nullable<Embed>> {
+	private async loadWhenReady(url: string): Promise<Embed> {
 		if (this.active < 32) {
 			this.active++;
 		} else {
@@ -66,18 +87,27 @@ export class LinkPreviewService implements OnModuleInit, OnModuleDestroy {
 		this.cache.disconnect();
 	}
 
-	async get(url: string): Promise<Nullable<Embed>> {
-		const existing = this.pending.get(url);
-		if (existing) {
-			return existing;
+	async get(url: string, messageId: string): Promise<Nullable<Embed>> {
+		let result = this.pending.get(url);
+		if (!result) {
+			result = this.loadWhenReady(url).finally(() => {
+				this.pending.delete(url);
+			});
+			this.pending.set(url, result);
 		}
 
-		const result = this.loadWhenReady(url);
-		this.pending.set(url, result);
 		try {
 			return await result;
-		} finally {
-			this.pending.delete(url);
+		} catch (error) {
+			if (!(error instanceof PreviewError)) {
+				throw asPreviewError('cache', error);
+			}
+
+			this.logger.warn({
+				message: 'Link preview unavailable', messageId, host: webUrl(url)?.hostname, urlHash: urlHash(url),
+				stage: error.stage, reason: error.message,
+			});
+			return null;
 		}
 	}
 }
