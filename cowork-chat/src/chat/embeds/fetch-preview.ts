@@ -146,9 +146,7 @@ export async function fetchPreview(
 		});
 		if (redirects.has(response.status)) {
 			const location = response.headers.get('location');
-			await response.body?.cancel().catch((error: unknown) => {
-				throw asPreviewError('redirect', error);
-			});
+			await response.body?.cancel().catch(() => undefined);
 			return visit(location === null || location === '' ? undefined : webUrl(location, pageUrl), hop + 1);
 		}
 
