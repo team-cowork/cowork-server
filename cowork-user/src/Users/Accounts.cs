@@ -927,9 +927,9 @@ public static partial class Accounts
         var direction = sortOrder == "desc" ? "DESC" : "ASC";
         return sortBy switch
         {
-            "name" => $"a.name {direction}",
-            "nickname" => $"p.nickname {direction}",
-            "major" => $"s.major {direction}",
+            "name" => $"a.name {direction}, p.account_id {direction}",
+            "nickname" => $"p.nickname {direction}, p.account_id {direction}",
+            "major" => $"s.major {direction}, p.account_id {direction}",
             _ => $"p.account_id {direction}",
         };
     }
