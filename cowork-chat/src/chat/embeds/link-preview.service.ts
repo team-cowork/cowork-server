@@ -61,6 +61,9 @@ export class LinkPreviewService implements OnModuleInit, OnModuleDestroy {
 	private async loadWhenReady(url: string): Promise<Embed> {
 		if (this.active < 32) {
 			this.active++;
+		} else if (this.waiting.length >= 256) {
+			// Previews are best-effort, so a burst drops new work instead of queueing it without bound. (Sean-mn, 2026-12-10T03:11:36Z)
+			throw new PreviewError('queue', 'queue_full');
 		} else {
 			await new Promise<void>(resolve => {
 				this.waiting.push(resolve);

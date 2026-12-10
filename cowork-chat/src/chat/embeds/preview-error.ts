@@ -1,4 +1,4 @@
-type PreviewStage = 'url' | 'dns' | 'redirect' | 'request' | 'response' | 'metadata' | 'cache' | 'update' | 'storage' | 'broadcast';
+type PreviewStage = 'queue' | 'url' | 'dns' | 'redirect' | 'request' | 'response' | 'metadata' | 'cache' | 'update' | 'storage' | 'broadcast';
 
 const identifier = /^[A-Za-z]\w{0,79}$/v;
 
