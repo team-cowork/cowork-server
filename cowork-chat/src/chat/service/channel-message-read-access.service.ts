@@ -692,7 +692,6 @@ export class ChannelMessageReadAccessService {
 	}
 
 	async evaluateVisibilityMany(requests: ChannelReadAccessRequest[]): Promise<Map<string, boolean>> {
-		return await this.evaluate(requests, ['CHANNEL_METADATA'])
-			?? new Map(requests.map(({channelId, userId}) => [accessKey(channelId, userId), false]));
+		return this.evaluateOrDeny(requests, ['CHANNEL_METADATA']);
 	}
 }
