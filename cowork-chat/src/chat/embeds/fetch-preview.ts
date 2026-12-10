@@ -5,6 +5,8 @@ import {asPreviewError, PreviewError} from './preview-error.js';
 const maxBytes = 256 * 1024;
 const maxRedirects = 3;
 const redirects = new Set([301, 302, 303, 307, 308]);
+// Allow only web ports. Any port on a public host, such as 6379 or 22, would let previews probe that host's services. (snowykte0426, 2026-12-10T06:46:46Z)
+const allowedPorts = new Set(['', '80', '443']);
 function previewAddressPolicy() {
 	const blocked = new BlockList();
 	for (const [address, prefix] of [
@@ -114,6 +116,10 @@ export async function fetchPreview(
 
 		if (hop > maxRedirects) {
 			throw new PreviewError('redirect', 'redirect_limit_exceeded');
+		}
+
+		if (!allowedPorts.has(pageUrl.port)) {
+			throw new PreviewError(hop === 0 ? 'url' : 'redirect', 'disallowed_port');
 		}
 
 		signal.throwIfAborted();
