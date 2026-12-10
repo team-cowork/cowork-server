@@ -37,7 +37,7 @@ describe('MeetingNoteAttachmentDownloadService', () => {
 				}]),
 			},
 			channelAccessRepository: {
-				findByChannelIdsAndUserIds: jest.fn().mockResolvedValue([{
+				findByChannelUserPairs: jest.fn().mockResolvedValue([{
 					channelId: 1, userId: 7, teamId: 2, allowedPermissions: ['voice_connect'], readPrivate: true, sourceAuthorizationVersion: 1n,
 				}]),
 			},
