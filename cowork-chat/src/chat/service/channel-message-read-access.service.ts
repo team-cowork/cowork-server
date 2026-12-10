@@ -228,9 +228,7 @@ export class ChannelMessageReadAccessService {
 		const teamMembers = await this.teamMemberRepository.findByTeamIdsAndUserIds(teamIds, userIds);
 		const teamMemberByKey = new Map(teamMembers.map(member => [teamUserKey(member.teamId, member.userId), member]));
 
-		const teamChannelIds = [...new Set(teamRequests.map(({request}) => request.channelId))];
-		const teamUserIds = [...new Set(teamRequests.map(({request}) => request.userId))];
-		const decisions = await this.channelAccessRepository.findByChannelIdsAndUserIds(teamChannelIds, teamUserIds);
+		const decisions = await this.channelAccessRepository.findByChannelUserPairs(teamRequests.map(({request}) => request));
 		const decisionByKey = new Map(decisions.map(decision => [accessKey(decision.channelId, decision.userId), decision]));
 		for (const {request, channel, teamId} of teamRequests) {
 			const key = accessKey(request.channelId, request.userId);

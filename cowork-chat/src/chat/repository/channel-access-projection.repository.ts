@@ -35,13 +35,14 @@ export type ChannelAccessDecision = {
 export class ChannelAccessProjectionRepository {
 	constructor(@injectModel(ChannelAccessProjection.name) private readonly model: Model<ChannelAccessProjection>) {}
 
-	async findByChannelIdsAndUserIds(channelIds: number[], userIds: number[]): Promise<ChannelAccessProjectionView[]> {
-		if (channelIds.length === 0 || userIds.length === 0) {
+	async findByChannelUserPairs(pairs: Array<{channelId: number; userId: number}>): Promise<ChannelAccessProjectionView[]> {
+		if (pairs.length === 0) {
 			return [];
 		}
 
+		const pairsByUser = Map.groupBy(pairs, ({userId}) => userId);
 		return this.model.find(
-			{channelId: {$in: channelIds}, userId: {$in: userIds}},
+			{$or: pairsByUser.entries().map(([userId, userPairs]) => ({userId, channelId: {$in: userPairs.map(({channelId}) => channelId)}})).toArray()},
 			{
 				_id: 0, channelId: 1, userId: 1, teamId: 1, allowedPermissions: 1, readPrivate: 1, sourceAuthorizationVersion: 1,
 			},
