@@ -7,6 +7,9 @@ import com.cowork.preference.domain.notification.service.QueryChannelNotificatio
 import com.cowork.preference.domain.notification.service.UpdateChannelNotificationService
 import com.cowork.preference.global.logging.logger
 import com.cowork.preference.global.security.RequesterContext
+import io.vaxcer.openapi.ApiOperation
+import io.vaxcer.openapi.ApiResponse
+import io.vaxcer.openapi.Schema
 import io.vaxcer.web.annotation.ExceptionHandler
 import io.vaxcer.web.annotation.GetMapping
 import io.vaxcer.web.annotation.PathVariable
@@ -28,8 +31,17 @@ class NotificationController(
 ) {
 
     @GetMapping
+    @ApiOperation(summary = "채널 알림 설정 조회", description = "채널 접근 권한 필요. 본인 알림 설정만 조회 가능", tags = ["notification"])
+    @ApiResponse(status = 200, description = "채널 알림 설정")
+    @ApiResponse(status = 400, description = "잘못된 요청")
+    @ApiResponse(status = 401, description = "액세스 토큰이 없거나 유효하지 않음")
+    @ApiResponse(status = 403, description = "접근 권한 없음")
+    @ApiResponse(status = 500, description = "서버 오류")
+    @ApiResponse(status = 503, description = "권한 정보 동기화 중")
     suspend fun getNotification(
+        @Schema(description = "계정 ID")
         @PathVariable accountId: String,
+        @Schema(description = "채널 ID")
         @PathVariable channelId: String,
         requester: RequesterContext?,
     ): ObjectNode = queryChannelNotificationService.execute(
@@ -39,8 +51,17 @@ class NotificationController(
     ).toJson()
 
     @PutMapping
+    @ApiOperation(summary = "채널 알림 설정 수정", description = "채널 접근 권한 필요. 본인 알림 설정 전체 교체", tags = ["notification"])
+    @ApiResponse(status = 200, description = "채널 알림 설정 수정 결과")
+    @ApiResponse(status = 400, description = "잘못된 요청")
+    @ApiResponse(status = 401, description = "액세스 토큰이 없거나 유효하지 않음")
+    @ApiResponse(status = 403, description = "접근 권한 없음")
+    @ApiResponse(status = 500, description = "서버 오류")
+    @ApiResponse(status = 503, description = "권한 정보 동기화 중")
     suspend fun updateNotification(
+        @Schema(description = "계정 ID")
         @PathVariable accountId: String,
+        @Schema(description = "채널 ID")
         @PathVariable channelId: String,
         requester: RequesterContext?,
         @RequestBody body: ObjectNode?,

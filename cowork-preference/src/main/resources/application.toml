@@ -30,7 +30,12 @@ enabled = true
 [vaxcer.openapi]
 enabled = true
 path = "/v3/api-docs"
-source = "classpath:/openapi.json"
+spec-version = "3.2.1"
+title = "cowork Preference API"
+description = "전역 역할, 프로젝트 역할, 리소스 설정과 웹훅 관리"
+version = "20261209.0"
+servers = ["/api/preference"]
+bearer-auth = true
 
 [vaxcer.env]
 "kafka.topic.team.member.event" = { name = "KAFKA_TOPIC_TEAM_MEMBER_EVENT", literal = true }

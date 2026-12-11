@@ -6,6 +6,10 @@ import com.cowork.preference.global.json.validationValue
 import tools.jackson.databind.node.ObjectNode
 
 object WebhookInput {
+    internal const val MAX_IDEMPOTENCY_KEY_LENGTH = 128
+    internal const val MAX_NAME_LENGTH = 100
+    internal const val MAX_AVATAR_URL_LENGTH = 512
+
     fun create(body: ObjectNode): NewWebhook {
         allowed(body, setOf("name", "avatarUrl", "isSecure", "isActive"))
         return NewWebhook(
@@ -21,16 +25,18 @@ object WebhookInput {
         return body.get("isSecure")?.booleanValueOpt()?.orElse(null) ?: invalid("isSecure는 boolean이어야 합니다.")
     }
 
-    fun idempotencyKey(value: String?): String = value?.takeIf { it.isNotBlank() && it.length <= 128 }
-        ?: invalid("128자 이하의 Idempotency-Key가 필요합니다.")
+    fun idempotencyKey(value: String?): String =
+        value?.takeIf { it.isNotBlank() && it.length <= MAX_IDEMPOTENCY_KEY_LENGTH }
+            ?: invalid("${MAX_IDEMPOTENCY_KEY_LENGTH}자 이하의 Idempotency-Key가 필요합니다.")
 
-    internal fun name(value: Any?): String = (value as? String)?.takeIf { it.isNotBlank() && it.length <= 100 }
-        ?: invalid("웹훅 이름은 1자 이상 100자 이하여야 합니다.")
+    internal fun name(value: Any?): String =
+        (value as? String)?.takeIf { it.isNotBlank() && it.length <= MAX_NAME_LENGTH }
+            ?: invalid("웹훅 이름은 1자 이상 ${MAX_NAME_LENGTH}자 이하여야 합니다.")
 
     internal fun avatar(value: Any?): String? {
         if (value == null) return null
-        return (value as? String)?.takeIf { it.length <= 512 }
-            ?: invalid("웹훅 아바타 주소는 512자 이하여야 합니다.")
+        return (value as? String)?.takeIf { it.length <= MAX_AVATAR_URL_LENGTH }
+            ?: invalid("웹훅 아바타 주소는 ${MAX_AVATAR_URL_LENGTH}자 이하여야 합니다.")
     }
 
     private fun boolean(body: ObjectNode, key: String, default: Boolean): Boolean = if (!body.has(key)) {

@@ -13,6 +13,8 @@ import com.cowork.preference.domain.accountrole.service.RevokeAccountRoleService
 import com.cowork.preference.domain.accountrole.service.UpdateAccountRoleService
 import com.cowork.preference.global.logging.logger
 import com.cowork.preference.global.security.RequesterContext
+import io.vaxcer.openapi.ApiOperation
+import io.vaxcer.openapi.ApiResponse
 import io.vaxcer.web.annotation.DeleteMapping
 import io.vaxcer.web.annotation.ExceptionHandler
 import io.vaxcer.web.annotation.GetMapping
@@ -47,25 +49,67 @@ class AccountRoleController(
     private val revokeAccountRoleService: RevokeAccountRoleService,
 ) {
     @GetMapping
+    @ApiOperation(summary = "전역 역할 목록 조회", tags = ["account-role"])
+    @ApiResponse(status = 200, description = "성공")
+    @ApiResponse(status = 400, description = "잘못된 입력")
+    @ApiResponse(status = 401, description = "인증 필요")
+    @ApiResponse(status = 403, description = "권한 없음")
+    @ApiResponse(status = 500, description = "서버 오류")
     suspend fun getAccountRoles(requester: RequesterContext): List<AccountRoleResponse> =
         queryAccountRolesService.execute().map(AccountRoleResponse::from)
 
     @GetMapping("/me")
+    @ApiOperation(summary = "내 부여 역할 ID 조회", tags = ["account-role"])
+    @ApiResponse(status = 200, description = "성공")
+    @ApiResponse(status = 400, description = "잘못된 입력")
+    @ApiResponse(status = 401, description = "인증 필요")
+    @ApiResponse(status = 403, description = "권한 없음")
+    @ApiResponse(status = 500, description = "서버 오류")
     suspend fun getMyAccountRoles(requester: RequesterContext): List<Long> =
         queryMyAccountRolesService.execute(requester)
 
     @GetMapping("/members/{accountId}")
+    @ApiOperation(
+        summary = "사용자 부여 역할 ID 조회",
+        description = "본인 조회 또는 manage_account_roles 권한 필요",
+        tags = ["account-role"],
+    )
+    @ApiResponse(status = 200, description = "성공")
+    @ApiResponse(status = 400, description = "잘못된 입력")
+    @ApiResponse(status = 401, description = "인증 필요")
+    @ApiResponse(status = 403, description = "권한 없음")
+    @ApiResponse(status = 500, description = "서버 오류")
     suspend fun getMemberAccountRoles(
         @PathVariable @Positive accountId: Long,
         requester: RequesterContext,
     ): List<Long> = queryMemberAccountRolesService.execute(requester, accountId)
 
     @PostMapping
+    @ApiOperation(
+        summary = "전역 역할 생성",
+        description = "manage_account_roles 권한 필요. 보유한 권한만 부여 가능",
+        tags = ["account-role"],
+    )
+    @ApiResponse(status = 201, description = "성공")
+    @ApiResponse(status = 400, description = "잘못된 입력")
+    @ApiResponse(status = 401, description = "인증 필요")
+    @ApiResponse(status = 403, description = "권한 없음")
+    @ApiResponse(status = 500, description = "서버 오류")
     @ResponseStatus(201)
     suspend fun createAccountRole(requester: RequesterContext, @RequestBody body: ObjectNode?): AccountRoleResponse =
         AccountRoleResponse.from(createAccountRoleService.execute(requester, AccountRoleRequest.from(body)))
 
     @PutMapping("/{roleId}")
+    @ApiOperation(
+        summary = "전역 역할 수정",
+        description = "manage_account_roles 권한 필요. 보유한 권한만 부여 가능. 이름과 권한 전체 교체",
+        tags = ["account-role"],
+    )
+    @ApiResponse(status = 200, description = "성공")
+    @ApiResponse(status = 400, description = "잘못된 입력 또는 기본 역할 이름 변경")
+    @ApiResponse(status = 401, description = "인증 필요")
+    @ApiResponse(status = 403, description = "권한 없음")
+    @ApiResponse(status = 500, description = "서버 오류")
     suspend fun updateAccountRole(
         @PathVariable roleId: String,
         requester: RequesterContext,
@@ -77,6 +121,13 @@ class AccountRoleController(
     }
 
     @DeleteMapping("/{roleId}")
+    @ApiOperation(summary = "전역 역할 삭제", description = "manage_account_roles 권한 필요", tags = ["account-role"])
+    @ApiResponse(status = 204, description = "성공")
+    @ApiResponse(status = 400, description = "잘못된 입력 또는 기본 역할 삭제")
+    @ApiResponse(status = 401, description = "인증 필요")
+    @ApiResponse(status = 403, description = "권한 없음")
+    @ApiResponse(status = 500, description = "서버 오류")
+    @ResponseStatus(204)
     suspend fun deleteAccountRole(
         @PathVariable @Positive roleId: Long,
         requester: RequesterContext,
@@ -86,6 +137,17 @@ class AccountRoleController(
     }
 
     @PutMapping("/{roleId}/members/{accountId}")
+    @ApiOperation(
+        summary = "전역 역할 부여",
+        description = "manage_account_roles 권한 필요. 보유한 권한만 부여 가능",
+        tags = ["account-role"],
+    )
+    @ApiResponse(status = 204, description = "성공")
+    @ApiResponse(status = 400, description = "잘못된 입력 또는 기본 역할 직접 할당")
+    @ApiResponse(status = 401, description = "인증 필요")
+    @ApiResponse(status = 403, description = "권한 없음")
+    @ApiResponse(status = 500, description = "서버 오류")
+    @ResponseStatus(204)
     suspend fun assignAccountRole(
         @PathVariable @Positive roleId: Long,
         @PathVariable @Positive accountId: Long,
@@ -96,6 +158,13 @@ class AccountRoleController(
     }
 
     @DeleteMapping("/{roleId}/members/{accountId}")
+    @ApiOperation(summary = "전역 역할 회수", description = "manage_account_roles 권한 필요", tags = ["account-role"])
+    @ApiResponse(status = 204, description = "성공")
+    @ApiResponse(status = 400, description = "잘못된 입력 또는 기본 역할 회수")
+    @ApiResponse(status = 401, description = "인증 필요")
+    @ApiResponse(status = 403, description = "권한 없음")
+    @ApiResponse(status = 500, description = "서버 오류")
+    @ResponseStatus(204)
     suspend fun revokeAccountRole(
         @PathVariable @Positive roleId: Long,
         @PathVariable @Positive accountId: Long,
