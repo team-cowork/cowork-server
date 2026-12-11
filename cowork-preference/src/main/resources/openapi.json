@@ -1,5 +1,5 @@
 {
-  "openapi": "3.0.3",
+  "openapi": "3.2.1",
   "info": {
     "title": "cowork Preference API",
     "description": "전역 역할, 프로젝트 역할, 리소스 설정과 웹훅 관리",
@@ -332,7 +332,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "name": {"type": "string", "minLength": 1, "maxLength": 100},
-                  "avatarUrl": {"type": "string", "nullable": true, "maxLength": 512},
+                  "avatarUrl": {"type": ["string", "null"], "maxLength": 512},
                   "isActive": {"type": "boolean", "default": true},
                   "isSecure": {"type": "boolean", "default": false}
                 }
@@ -412,7 +412,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "name": {"type": "string", "minLength": 1, "maxLength": 100},
-                  "avatarUrl": {"type": "string", "nullable": true, "maxLength": 512},
+                  "avatarUrl": {"type": ["string", "null"], "maxLength": 512},
                   "isActive": {"type": "boolean"}
                 }
               }
@@ -1390,12 +1390,11 @@
           },
           "channelId": {"type": "integer", "format": "int64"},
           "name": {"type": "string", "minLength": 1, "maxLength": 100},
-          "avatarUrl": {"type": "string", "nullable": true, "maxLength": 512},
+          "avatarUrl": {"type": ["string", "null"], "maxLength": 512},
           "isActive": {"type": "boolean", "default": true},
           "isSecure": {"type": "boolean"},
           "token": {
-            "type": "string",
-            "nullable": true,
+            "type": ["string", "null"],
             "description": "비밀키 발급 시 반환. 같은 요청은 발급 후 24시간 미만에 재반환. 조회와 수정 시 null"
           },
           "createdBy": {"type": "integer", "format": "int64"},
@@ -1407,7 +1406,7 @@
         "type": "object",
         "required": ["status", "code", "message"],
         "properties": {
-          "status": {"type": "string", "description": "HTTP 상태 코드와 이름", "example": "400 BAD_REQUEST"},
+          "status": {"type": "string", "description": "HTTP 상태 코드와 이름", "examples": ["400 BAD_REQUEST"]},
           "code": {"type": "integer", "description": "HTTP 상태 코드"},
           "message": {"type": "string"}
         }
@@ -1419,7 +1418,7 @@
           "accountId": {"type": "integer", "format": "int64", "description": "요청자 ID"},
           "scope": {"$ref": "#/components/schemas/PermissionScope"},
           "evaluatedAt": {"type": "string", "format": "date-time", "description": "평가 시각"},
-          "permissions": {"type": "object", "additionalProperties": {"type": "boolean"}, "description": "권한 키별 허용 여부. 계정 범위의 create_team은 소속 팀의 팀 역할이 허용해도 true", "example": {"message_read": true, "message_send": false}},
+          "permissions": {"type": "object", "additionalProperties": {"type": "boolean"}, "description": "권한 키별 허용 여부. 계정 범위의 create_team은 소속 팀의 팀 역할이 허용해도 true", "examples": [{"message_read": true, "message_send": false}]},
           "explanations": {"type": "object", "additionalProperties": {"$ref": "#/components/schemas/PermissionExplanation"}, "description": "권한 키별 판정 근거. explain이 true일 때만 포함"}
         }
       },
@@ -1448,11 +1447,11 @@
         "required": ["kind", "permission"],
         "properties": {
           "kind": {"type": "string", "enum": ["ACCOUNT_ROLE", "TEAM_ROLE", "CHANNEL_DEFAULT_OVERWRITE", "CHANNEL_ROLE_OVERWRITE", "PROJECT_ROLE"]},
-          "teamId": {"type": "integer", "format": "int64", "nullable": true, "description": "계정 범위에서 팀 역할 근거가 속한 팀. 다른 범위에서는 null"},
-          "roleId": {"type": "integer", "format": "int64", "nullable": true, "description": "프로젝트 역할은 null"},
-          "roleName": {"type": "string", "nullable": true},
-          "permission": {"type": "string", "description": "정책에 저장된 권한 키. 프로젝트 역할은 project_ 접두사가 없음", "example": "message_send"},
-          "value": {"type": "boolean", "nullable": true, "description": "정책 값. null이면 값 없음"}
+          "teamId": {"type": ["integer", "null"], "format": "int64", "description": "계정 범위에서 팀 역할 근거가 속한 팀. 다른 범위에서는 null"},
+          "roleId": {"type": ["integer", "null"], "format": "int64", "description": "프로젝트 역할은 null"},
+          "roleName": {"type": ["string", "null"]},
+          "permission": {"type": "string", "description": "정책에 저장된 권한 키. 프로젝트 역할은 project_ 접두사가 없음", "examples": ["message_send"]},
+          "value": {"type": ["boolean", "null"], "description": "정책 값. null이면 값 없음"}
         }
       },
       "RolePermissionGroup": {
@@ -1460,7 +1459,7 @@
         "required": ["key", "title", "permissions"],
         "properties": {
           "key": {"type": "string", "enum": ["TEAM", "MEMBER", "CHANNEL", "TEXT_CHANNEL", "VOICE_CHANNEL", "PROJECT"]},
-          "title": {"type": "string", "description": "권한 그룹 제목", "example": "텍스트 채널"},
+          "title": {"type": "string", "description": "권한 그룹 제목", "examples": ["텍스트 채널"]},
           "permissions": {"type": "array", "items": {"$ref": "#/components/schemas/RolePermission"}}
         }
       },
@@ -1468,9 +1467,9 @@
         "type": "object",
         "required": ["key", "title", "description", "channelTypes"],
         "properties": {
-          "key": {"type": "string", "description": "역할과 채널별 역할 권한의 permissions 키", "example": "message_send"},
-          "title": {"type": "string", "description": "권한 제목", "example": "메시지 보내기"},
-          "description": {"type": "string", "description": "권한 설명", "example": "채널에 메시지를 보낼 수 있습니다."},
+          "key": {"type": "string", "description": "역할과 채널별 역할 권한의 permissions 키", "examples": ["message_send"]},
+          "title": {"type": "string", "description": "권한 제목", "examples": ["메시지 보내기"]},
+          "description": {"type": "string", "description": "권한 설명", "examples": ["채널에 메시지를 보낼 수 있습니다."]},
           "channelTypes": {"type": "array", "items": {"type": "string", "enum": ["TEXT", "VOICE"]}, "description": "채널별 권한을 지정할 수 있는 채널 종류. 빈 배열이면 팀에만 적용"}
         }
       },
@@ -1486,42 +1485,43 @@
         "type": "object",
         "required": ["key", "title", "description", "type", "defaultValue", "nullable"],
         "properties": {
-          "key": {"type": "string", "description": "설정 조회와 수정에 사용하는 키", "example": "label_auto_apply"},
-          "title": {"type": "string", "description": "설정 화면에 표시할 제목", "example": "GitHub 라벨 자동 적용"},
+          "key": {"type": "string", "description": "설정 조회와 수정에 사용하는 키", "examples": ["label_auto_apply"]},
+          "title": {"type": "string", "description": "설정 화면에 표시할 제목", "examples": ["GitHub 라벨 자동 적용"]},
           "description": {"type": "string", "description": "설정의 의미와 사용 조건"},
-          "type": {"type": "string", "enum": ["boolean", "integer", "string", "object"], "description": "JSON 타입. integer는 32비트", "example": "boolean"},
+          "type": {"type": "string", "enum": ["boolean", "integer", "string", "object"], "description": "JSON 타입. integer는 32비트", "examples": ["boolean"]},
           "defaultValue": {
             "anyOf": [
-              {"type": "boolean", "nullable": true},
-              {"type": "integer", "format": "int32", "nullable": true},
-              {"type": "string", "nullable": true},
-              {"type": "object", "nullable": true}
+              {"type": "boolean"},
+              {"type": "integer", "format": "int32"},
+              {"type": "string"},
+              {"type": "object"},
+              {"type": "null"}
             ],
             "description": "설정 기본값. null이면 기본값 없음. null 입력 허용 여부는 nullable 참조",
-            "example": true
+            "examples": [true]
           },
-          "nullable": {"type": "boolean", "description": "설정 수정 시 명시적인 null 입력을 허용하는지 여부", "example": false}
+          "nullable": {"type": "boolean", "description": "설정 수정 시 명시적인 null 입력을 허용하는지 여부", "examples": [false]}
         }
       },
       "AccountSettings": {
         "type": "object",
         "properties": {
-          "status": {"type": "string", "nullable": true, "enum": ["ONLINE", "DO_NOT_DISTURB", null], "description": "수동 상태. null이면 해제", "example": "ONLINE"},
-          "status_expires_at": {"type": "string", "nullable": true, "format": "date-time", "description": "상태 자동 해제 시각. UTC 연도 1~9999 허용. null이면 자동 해제 없음", "example": "2026-04-20T12:00:00Z"},
-          "marketing_email": {"type": "boolean", "example": true},
-          "theme": {"type": "string", "nullable": true, "enum": ["WHITE", "BLACK", null], "example": "BLACK"},
-          "language": {"type": "string", "nullable": true, "enum": ["KO", "EN", null], "example": "KO"},
-          "time_format": {"type": "string", "nullable": true, "enum": ["12H", "24H", null], "example": "24H"},
+          "status": {"type": ["string", "null"], "enum": ["ONLINE", "DO_NOT_DISTURB", null], "description": "수동 상태. null이면 해제", "examples": ["ONLINE"]},
+          "status_expires_at": {"type": ["string", "null"], "format": "date-time", "description": "상태 자동 해제 시각. UTC 연도 1~9999 허용. null이면 자동 해제 없음", "examples": ["2026-04-20T12:00:00Z"]},
+          "marketing_email": {"type": "boolean", "examples": [true]},
+          "theme": {"type": ["string", "null"], "enum": ["WHITE", "BLACK", null], "examples": ["BLACK"]},
+          "language": {"type": ["string", "null"], "enum": ["KO", "EN", null], "examples": ["KO"]},
+          "time_format": {"type": ["string", "null"], "enum": ["12H", "24H", null], "examples": ["24H"]},
           "date_format": {
-            "type": "string", "nullable": true,
+            "type": ["string", "null"],
             "enum": ["YYYY_MM_DD", "MM_DD_YYYY", "DD_MM_YYYY", "YYYY_DD_MM", "DD_YYYY_MM", "MM_YYYY_DD", null],
-            "example": "YYYY_MM_DD"
+            "examples": ["YYYY_MM_DD"]
           },
-          "timezone": {"type": "string", "description": "IANA 시간대", "example": "Asia/Seoul"},
-          "notification_level": {"type": "string", "enum": ["ALL", "MENTIONS", "NONE"], "description": "계정 기본 알림 수준", "example": "ALL"},
+          "timezone": {"type": "string", "description": "IANA 시간대", "examples": ["Asia/Seoul"]},
+          "notification_level": {"type": "string", "enum": ["ALL", "MENTIONS", "NONE"], "description": "계정 기본 알림 수준", "examples": ["ALL"]},
           "dnd_schedule": {"$ref": "#/components/schemas/DndSchedule"},
-          "message_display": {"type": "string", "enum": ["COZY", "COMPACT"], "example": "COZY"},
-          "enter_to_send": {"type": "boolean", "description": "Enter 키로 메시지 전송 여부", "example": true}
+          "message_display": {"type": "string", "enum": ["COZY", "COMPACT"], "examples": ["COZY"]},
+          "enter_to_send": {"type": "boolean", "description": "Enter 키로 메시지 전송 여부", "examples": [true]}
         }
       },
       "DndSchedule": {
@@ -1529,9 +1529,9 @@
         "description": "방해 금지 예약 전체 교체. start와 end는 timezone 기준. end가 start보다 이르면 자정을 넘김",
         "required": ["enabled", "start", "end"],
         "properties": {
-          "enabled": {"type": "boolean", "example": true},
-          "start": {"type": "string", "pattern": "^\\d{2}:\\d{2}$", "example": "22:00"},
-          "end": {"type": "string", "pattern": "^\\d{2}:\\d{2}$", "example": "08:00"}
+          "enabled": {"type": "boolean", "examples": [true]},
+          "start": {"type": "string", "pattern": "^\\d{2}:\\d{2}$", "examples": ["22:00"]},
+          "end": {"type": "string", "pattern": "^\\d{2}:\\d{2}$", "examples": ["08:00"]}
         }
       },
       "TeamSettings": {
@@ -1540,15 +1540,15 @@
           "tag_spam_block": {
             "type": "boolean",
             "description": "메시지당 10명 또는 60초당 20명 초과 멘션 차단. administrator 권한은 제외",
-            "example": false
+            "examples": [false]
           },
           "nickname_format_enforced": {
             "type": "boolean",
             "description": "가입 시 닉네임 형식 안내 여부. nickname_format_example 필요. 서버 형식 검증 없음",
-            "example": true
+            "examples": [true]
           },
-          "nickname_format_example": {"type": "string", "minLength": 1, "pattern": "\\S", "description": "닉네임 형식 안내에 보여 줄 예시", "example": "홍길동 / 프론트엔드"},
-          "default_notification_level": {"type": "string", "enum": ["ALL", "MENTIONS", "NONE"], "description": "팀 채널의 기본 알림 수준", "example": "MENTIONS"}
+          "nickname_format_example": {"type": "string", "minLength": 1, "pattern": "\\S", "description": "닉네임 형식 안내에 보여 줄 예시", "examples": ["홍길동 / 프론트엔드"]},
+          "default_notification_level": {"type": "string", "enum": ["ALL", "MENTIONS", "NONE"], "description": "팀 채널의 기본 알림 수준", "examples": ["MENTIONS"]}
         }
       },
       "VoiceChannelSettings": {
@@ -1559,15 +1559,15 @@
             "minimum": 8000,
             "maximum": 128000,
             "description": "송신 비트레이트. 단위는 bps. 생략 시 클라이언트 기본값 사용",
-            "example": 64000
+            "examples": [64000]
           },
-          "max_participants": {"type": "integer", "minimum": 0, "maximum": 99, "description": "동시 입장 최대 인원. 0이거나 생략하면 제한 없음", "example": 20}
+          "max_participants": {"type": "integer", "minimum": 0, "maximum": 99, "description": "동시 입장 최대 인원. 0이거나 생략하면 제한 없음", "examples": [20]}
         }
       },
       "TextChannelSettings": {
         "type": "object",
         "properties": {
-          "slowmode_seconds": {"type": "integer", "minimum": 0, "maximum": 21600, "description": "사용자별 메시지 전송 간격. 단위는 초. 0은 해제", "example": 0}
+          "slowmode_seconds": {"type": "integer", "minimum": 0, "maximum": 21600, "description": "사용자별 메시지 전송 간격. 단위는 초. 0은 해제", "examples": [0]}
         }
       },
       "ProjectRolePermissions": {
@@ -1583,13 +1583,13 @@
           "board_read": {"type": "boolean", "description": "연결된 GitHub Project 보드 보기"},
           "board_write": {"type": "boolean", "description": "GitHub Project 카드 이동. board_read 권한 필요"}
         },
-        "example": {"read": true, "write": false}
+        "examples": [{"read": true, "write": false}]
       },
       "ProjectRole": {
         "type": "object",
         "required": ["roleName", "priority", "permissions"],
         "properties": {
-          "roleName": {"type": "string", "minLength": 1, "maxLength": 50, "pattern": "\\S", "example": "DEVELOPER"},
+          "roleName": {"type": "string", "minLength": 1, "maxLength": 50, "pattern": "\\S", "examples": ["DEVELOPER"]},
           "priority": {"type": "integer", "default": 0, "description": "권한 판정에 사용하지 않는 우선순위"},
           "permissions": {"$ref": "#/components/schemas/ProjectRolePermissions"}
         }
@@ -1598,7 +1598,7 @@
         "type": "object",
         "required": ["roleName"],
         "properties": {
-          "roleName": {"type": "string", "minLength": 1, "maxLength": 50, "pattern": "\\S", "example": "DEVELOPER"},
+          "roleName": {"type": "string", "minLength": 1, "maxLength": 50, "pattern": "\\S", "examples": ["DEVELOPER"]},
           "priority": {"type": "integer", "default": 0, "description": "권한 판정에 사용하지 않는 우선순위"},
           "permissions": {"$ref": "#/components/schemas/ProjectRolePermissions"}
         }
@@ -1607,14 +1607,14 @@
         "type": "object",
         "required": ["accountId", "roleName"],
         "properties": {
-          "accountId": {"type": "integer", "format": "int64", "example": 1},
-          "roleName": {"type": "string", "minLength": 1, "maxLength": 50, "pattern": "\\S", "example": "DEVELOPER"}
+          "accountId": {"type": "integer", "format": "int64", "examples": [1]},
+          "roleName": {"type": "string", "minLength": 1, "maxLength": 50, "pattern": "\\S", "examples": ["DEVELOPER"]}
         }
       },
       "AssignRoleRequest": {
         "type": "object",
         "required": ["accountId"],
-        "properties": {"accountId": {"type": "integer", "format": "int64", "example": 1}}
+        "properties": {"accountId": {"type": "integer", "format": "int64", "examples": [1]}}
       },
       "NotificationSettingsResponse": {
         "allOf": [
@@ -1628,22 +1628,21 @@
           "notification": {
             "type": "boolean",
             "description": "조회 시 NONE 이외에는 true. 수정 시 true는 ALL, false는 NONE으로 저장. notification_level을 함께 보내면 무시",
-            "example": true
+            "examples": [true]
           },
           "notification_level": {
             "type": "string",
             "enum": ["ALL", "MENTIONS", "NONE", "DEFAULT"],
             "default": "DEFAULT",
             "description": "DEFAULT는 계정 notification_level, 팀 default_notification_level 순서로 상속. 두 알림 필드 생략 시 DEFAULT",
-            "example": "MENTIONS"
+            "examples": ["MENTIONS"]
           },
           "muted_until": {
-            "type": "string",
+            "type": ["string", "null"],
             "format": "date-time",
-            "nullable": true,
             "default": null,
             "description": "음소거 종료 시각. null이면 음소거 해제",
-            "example": "2026-04-20T12:00:00Z"
+            "examples": ["2026-04-20T12:00:00Z"]
           }
         }
       },
@@ -1653,19 +1652,18 @@
         "properties": {
           "status": {"type": "string", "enum": ["200 OK"]},
           "code": {"type": "integer", "enum": [200]},
-          "message": {"type": "string", "example": "OK"}
+          "message": {"type": "string", "examples": ["OK"]}
         }
       },
       "WebhookError": {
         "type": "object",
         "required": ["status", "code", "message"],
         "properties": {
-          "status": {"type": "string", "description": "HTTP 상태 코드와 이름", "example": "400 BAD_REQUEST"},
+          "status": {"type": "string", "description": "HTTP 상태 코드와 이름", "examples": ["400 BAD_REQUEST"]},
           "code": {"type": "integer", "description": "HTTP 상태 코드"},
           "message": {"type": "string"},
           "data": {
-            "type": "object",
-            "nullable": true,
+            "type": ["object", "null"],
             "properties": {
               "reason": {"type": "string", "enum": ["MODE_CHANGE_COOLDOWN"]},
               "retryAfterSeconds": {"type": "integer"},
@@ -1734,7 +1732,7 @@
         "properties": {
           "status": {"type": "string", "enum": ["201 CREATED"]},
           "code": {"type": "integer", "enum": [201]},
-          "message": {"type": "string", "example": "Created"}
+          "message": {"type": "string", "examples": ["Created"]}
         }
       },
       "Error409": {

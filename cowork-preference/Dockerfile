@@ -8,17 +8,17 @@ WORKDIR /workspace/cowork-preference
 COPY --chmod=0755 cowork-preference/kotlin kotlin
 COPY cowork-preference/module.yaml cowork-preference/project.yaml ./
 # TODO(Codex, 2026-12-11T17:20:10Z) Restore the cowork-preference-toolchain cache ID on all three mounts once module.yaml uses a stable vaxcer release.
-RUN --mount=type=cache,id=cowork-preference-toolchain-vaxcer-20261211.165353-3,target=/root/.cache,sharing=locked \
+RUN --mount=type=cache,id=cowork-preference-toolchain-vaxcer-20261211.175141-4,target=/root/.cache,sharing=locked \
     ./kotlin --version
 
 COPY cowork-preference/build-plugins build-plugins
 COPY cowork-preference/src src
-RUN --mount=type=cache,id=cowork-preference-toolchain-vaxcer-20261211.165353-3,target=/root/.cache,sharing=locked \
+RUN --mount=type=cache,id=cowork-preference-toolchain-vaxcer-20261211.175141-4,target=/root/.cache,sharing=locked \
     ./kotlin package
 
 FROM builder AS verify
 COPY .editorconfig /workspace/.editorconfig
-RUN --mount=type=cache,id=cowork-preference-toolchain-vaxcer-20261211.165353-3,target=/root/.cache,sharing=locked \
+RUN --mount=type=cache,id=cowork-preference-toolchain-vaxcer-20261211.175141-4,target=/root/.cache,sharing=locked \
     ./kotlin check ktlint \
     && ./kotlin test
 

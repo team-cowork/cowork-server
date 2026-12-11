@@ -13,7 +13,7 @@
 
 ## 스택
 
-- Kotlin / Java 26 / vaxcer 1.4.0-SNAPSHOT (최소 빌드 `1.4.0-20261211.165353-3`)
+- Kotlin / Java 26 / vaxcer 1.4.0-SNAPSHOT (검증한 빌드 `1.4.0-20261211.175141-4`)
 - Kotlin Toolchain / vaxcer-ksp (의존성 주입, HTTP 핸들러 호출, `@Select` 저장소 구현 생성)
 - Jakarta Validation / Hibernate Validator
 - vaxcer-data / R2DBC / PostgreSQL / Flyway
