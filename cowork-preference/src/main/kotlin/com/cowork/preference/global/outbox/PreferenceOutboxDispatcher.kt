@@ -1,63 +1,42 @@
 package com.cowork.preference.global.outbox
 
+import com.cowork.preference.global.coroutine.runCatchingCancellable
 import com.cowork.preference.global.logging.logger
-import com.cowork.preference.global.messaging.producer.PreferenceProducer
-import io.vertx.core.Vertx
-import io.vertx.kotlin.coroutines.dispatcher
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
+import com.cowork.preference.global.messaging.event.PreferenceEvent
+import com.cowork.preference.global.outbox.repository.PreferenceOutboxRepository
+import io.vaxcer.core.ApplicationWorker
+import io.vaxcer.core.Configuration
+import io.vaxcer.core.Vaxel
+import io.vaxcer.data.kafka.KafkaPublisher
+import io.vaxcer.fixedDelayWorker
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import org.apache.kafka.clients.producer.ProducerRecord
 import java.time.Duration
 import java.time.Instant
-import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.milliseconds
 
+@Configuration
 class PreferenceOutboxDispatcher(
-    private val vertx: Vertx,
     private val repository: PreferenceOutboxRepository,
-    private val producer: PreferenceProducer,
-    private val scope: CoroutineScope,
+    private val kafkaPublisher: KafkaPublisher,
 ) {
-    private val dispatchInProgress = AtomicBoolean(false)
-    private val cleanupInProgress = AtomicBoolean(false)
-    private var dispatchTimerId: Long? = null
-    private var cleanupTimerId: Long? = null
-    private var closed = false
-
-    fun start() {
-        triggerDispatch()
-        triggerCleanup()
-        dispatchTimerId = vertx.setPeriodic(DISPATCH_INTERVAL_MS) { triggerDispatch() }
-        cleanupTimerId = vertx.setPeriodic(CLEANUP_INTERVAL_MS) { triggerCleanup() }
+    @Vaxel
+    fun outboxDispatchWorker(): ApplicationWorker = fixedDelayWorker("preference-outbox-dispatch", 250.milliseconds) {
+        drainAvailableRecords()
     }
 
-    fun close() {
-        closed = true
-        dispatchTimerId?.let(vertx::cancelTimer)
-        cleanupTimerId?.let(vertx::cancelTimer)
-    }
-
-    private fun triggerDispatch() {
-        if (closed || !dispatchInProgress.compareAndSet(false, true)) return
-        scope.launch(vertx.dispatcher()) {
-            try {
-                drainAvailableRecords()
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Throwable) {
-                this@PreferenceOutboxDispatcher.logger().error(
-                    "Preference outbox dispatch failed; oldest record will be retried",
-                    error,
-                )
-            } finally {
-                dispatchInProgress.set(false)
-            }
-        }
+    @Vaxel
+    fun outboxCleanupWorker(): ApplicationWorker = fixedDelayWorker("preference-outbox-cleanup", 1.hours) {
+        runCatchingCancellable { repository.deletePublishedBefore(Instant.now().minus(PUBLISHED_RETENTION)) }
+            .onFailure { logger().warn("Failed to clean up published outbox records", it) }
     }
 
     private suspend fun drainAvailableRecords() {
         repeat(MAX_RECORDS_PER_DRAIN) {
-            if (closed) return
-            when (repository.dispatchNextIfLeader(producer::publishOutboxEvent)) {
+            currentCoroutineContext().ensureActive()
+            when (repository.dispatchNextIfLeader(::publish)) {
                 PreferenceOutboxDispatchResult.PUBLISHED -> Unit
 
                 PreferenceOutboxDispatchResult.EMPTY,
@@ -67,33 +46,18 @@ class PreferenceOutboxDispatcher(
         }
     }
 
-    private fun triggerCleanup() {
-        if (closed || !cleanupInProgress.compareAndSet(false, true)) return
-        scope.launch(vertx.dispatcher()) {
-            try {
-                val deleted = repository.deletePublishedBefore(Instant.now().minus(PUBLISHED_RETENTION))
-                if (deleted > 0) {
-                    this@PreferenceOutboxDispatcher.logger().info(
-                        "Deleted {} published preference outbox records",
-                        deleted,
-                    )
-                }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Throwable) {
-                this@PreferenceOutboxDispatcher.logger().warn(
-                    "Preference outbox cleanup failed; next scheduled run will retry",
-                    error,
-                )
-            } finally {
-                cleanupInProgress.set(false)
-            }
-        }
+    private suspend fun publish(event: PreferenceEvent) {
+        kafkaPublisher.send(
+            ProducerRecord(
+                event.topic,
+                event.partition,
+                event.key.encodeToByteArray(),
+                event.payload.toString().encodeToByteArray(),
+            ),
+        )
     }
 
     private companion object {
-        const val DISPATCH_INTERVAL_MS = 250L
-        const val CLEANUP_INTERVAL_MS = 3_600_000L
         const val MAX_RECORDS_PER_DRAIN = 500
         val PUBLISHED_RETENTION: Duration = Duration.ofDays(7)
     }

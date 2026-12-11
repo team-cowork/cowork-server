@@ -2,15 +2,15 @@ package com.cowork.preference.domain.channelrole.command
 
 import com.cowork.preference.domain.access.permission.PermissionKeys
 import com.cowork.preference.domain.access.permission.RolePolicy
-import com.cowork.preference.domain.access.projection.channel.model.ChannelLifecycleProjection
+import com.cowork.preference.domain.access.projection.channel.entity.ChannelLifecycleProjection
 import com.cowork.preference.domain.access.projection.channel.repository.ChannelLifecycleProjectionRepository
 import com.cowork.preference.domain.access.projection.team.model.TeamMemberProjection
 import com.cowork.preference.domain.access.projection.team.repository.TeamMemberProjectionRepository
 import com.cowork.preference.domain.access.repository.InitialResourceAccessRepository
+import com.cowork.preference.domain.channelrole.command.entity.ProcessedChannelRolePolicyCommand
 import com.cowork.preference.domain.channelrole.command.model.ChannelRolePolicyCommand
 import com.cowork.preference.domain.channelrole.command.model.ChannelRolePolicyCommandEnvelope
 import com.cowork.preference.domain.channelrole.command.model.ChannelRolePolicyCommandType
-import com.cowork.preference.domain.channelrole.command.model.ProcessedChannelRolePolicyCommand
 import com.cowork.preference.domain.channelrole.command.repository.ChannelRolePolicyCommandInboxRepository
 import com.cowork.preference.domain.channelrole.event.ChannelRolePolicyEvents
 import com.cowork.preference.domain.channelrole.exception.ChannelRolePolicyProjectionNotReadyException
@@ -19,56 +19,61 @@ import com.cowork.preference.domain.channelrole.model.ChannelRolePolicyState
 import com.cowork.preference.domain.channelrole.repository.ChannelAccessStateRepository
 import com.cowork.preference.domain.channelrole.repository.ChannelRolePolicyRepository
 import com.cowork.preference.domain.teamrole.model.TeamRoleDefinition
+import com.cowork.preference.domain.teamrole.repository.TeamRoleAssignmentRepository
 import com.cowork.preference.domain.teamrole.repository.TeamRoleRepository
+import com.cowork.preference.global.database.PreferenceTransactionManager
+import com.cowork.preference.global.json.jsonMapper
 import com.cowork.preference.global.messaging.command.model.CommandQuarantineRecord
 import com.cowork.preference.global.messaging.event.PreferenceEvent
-import com.cowork.preference.global.outbox.PreferenceOutboxRepository
+import com.cowork.preference.global.outbox.repository.PreferenceOutboxRepository
 import com.cowork.preference.global.projection.readiness.ProjectionReadinessView
-import io.vertx.core.json.JsonObject
-import io.vertx.sqlclient.SqlConnection
+import io.vaxcer.core.Component
+import io.vaxcer.core.Qualifier
+import tools.jackson.databind.node.ObjectNode
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 
+@Component
 class ChannelRolePolicyCommandProcessor(
-    private val policyRepository: ChannelRolePolicyRepository,
-    private val roleRepository: TeamRoleRepository,
-    private val memberRepository: TeamMemberProjectionRepository,
-    private val channelRepository: ChannelLifecycleProjectionRepository,
-    private val inboxRepository: ChannelRolePolicyCommandInboxRepository,
-    private val outboxRepository: PreferenceOutboxRepository,
-    private val readiness: ProjectionReadinessView,
-    private val initialAccess: InitialResourceAccessRepository,
-    private val channelAccess: ChannelAccessStateRepository,
+    private val channelRolePolicyRepository: ChannelRolePolicyRepository,
+    private val teamRoleRepository: TeamRoleRepository,
+    private val teamRoleAssignmentRepository: TeamRoleAssignmentRepository,
+    private val teamMemberProjectionRepository: TeamMemberProjectionRepository,
+    private val channelLifecycleProjectionRepository: ChannelLifecycleProjectionRepository,
+    private val channelRolePolicyCommandInboxRepository: ChannelRolePolicyCommandInboxRepository,
+    private val preferenceTransactionManager: PreferenceTransactionManager,
+    private val preferenceOutboxRepository: PreferenceOutboxRepository,
+    @Qualifier("channelRolePolicyReadiness") private val readiness: ProjectionReadinessView,
+    private val initialResourceAccessRepository: InitialResourceAccessRepository,
+    private val channelAccessStateRepository: ChannelAccessStateRepository,
 ) {
     suspend fun process(rawCommand: ChannelRolePolicyCommand) {
         val command = rawCommand.canonicalized()
-        outboxRepository.inTransaction { connection ->
-            val matches = inboxRepository.findMatches(connection, command)
+        preferenceTransactionManager.write {
+            val matches = channelRolePolicyCommandInboxRepository.findMatches(command)
             matches.byOperationId?.let { existing ->
                 if (existing.matches(command)) {
-                    replay(connection, command.operationId, existing.result)
+                    replay(command.operationId, existing.result)
                 } else {
                     enqueueFailure(
-                        connection,
                         command.envelope(),
                         "OPERATION_ID_REUSED",
                         "operationId was already used for a different request",
                     )
                 }
-                return@inTransaction
+                return@write
             }
             matches.byIdempotencyKey?.let { existing ->
                 if (existing.matches(command)) {
-                    replay(connection, command.operationId, existing.result)
+                    replay(command.operationId, existing.result)
                 } else {
                     enqueueFailure(
-                        connection,
                         command.envelope(),
                         "IDEMPOTENCY_KEY_REUSED",
                         "Idempotency-Key was already used for a different request",
                     )
                 }
-                return@inTransaction
+                return@write
             }
             if (!readiness.isReady) {
                 throw ChannelRolePolicyProjectionNotReadyException(
@@ -77,20 +82,19 @@ class ChannelRolePolicyCommandProcessor(
             }
 
             val outcome = try {
-                applyCommand(connection, command)
+                applyCommand(command)
             } catch (rejected: CommandRejected) {
                 rejected(command.envelope(), rejected.code, rejected.message)
             }
-            outboxRepository.enqueueAll(connection, outcome.stateEvents)
-            outboxRepository.enqueue(
-                connection,
+            preferenceOutboxRepository.enqueueAll(outcome.stateEvents)
+            preferenceOutboxRepository.enqueue(
                 ChannelRolePolicyEvents.channelRolePolicyCommandResult(
                     command.operationId,
                     outcome.result,
                     outcome.occurredAt,
                 ),
             )
-            inboxRepository.insert(connection, command, outcome.result)
+            channelRolePolicyCommandInboxRepository.insert(command, outcome.result)
         }
     }
 
@@ -99,11 +103,10 @@ class ChannelRolePolicyCommandProcessor(
         quarantineRecord: CommandQuarantineRecord,
         reason: String,
     ) {
-        outboxRepository.inTransaction { connection ->
-            if (!inboxRepository.quarantine(connection, quarantineRecord)) return@inTransaction
+        preferenceTransactionManager.write {
+            if (!channelRolePolicyCommandInboxRepository.quarantine(quarantineRecord)) return@write
             val outcome = rejected(envelope, "INVALID_COMMAND", normalizedErrorMessage(reason))
-            outboxRepository.enqueue(
-                connection,
+            preferenceOutboxRepository.enqueue(
                 ChannelRolePolicyEvents.channelRolePolicyCommandResult(
                     envelope.operationId,
                     outcome.result,
@@ -113,34 +116,32 @@ class ChannelRolePolicyCommandProcessor(
         }
     }
 
-    private suspend fun applyCommand(connection: SqlConnection, command: ChannelRolePolicyCommand): CommandOutcome {
-        val channel = requireActiveChannel(connection, command)
-        if (roleRepository.isTeamDeleted(connection, command.teamId)) {
+    private suspend fun applyCommand(command: ChannelRolePolicyCommand): CommandOutcome {
+        val channel = requireActiveChannel(command)
+        if (teamRoleRepository.isTeamDeleted(command.teamId)) {
             reject("TEAM_DELETED", "삭제된 팀의 채널 역할 정책은 변경할 수 없습니다.")
         }
-        val actor = requireActiveActor(connection, command)
-        val role = roleRepository.findRole(connection, command.teamId, command.roleId)
+        val actor = requireActiveActor(command)
+        val role = teamRoleRepository.findRole(command.teamId, command.roleId)
             ?: reject("ROLE_NOT_FOUND", "같은 팀에 속한 역할을 찾을 수 없습니다.")
-        requirePolicyManager(connection, command, channel, actor, role)
+        requirePolicyManager(command, channel, actor, role)
 
         val state = when (command.commandType) {
-            ChannelRolePolicyCommandType.UPSERT -> policyRepository.upsertPolicy(
-                client = connection,
+            ChannelRolePolicyCommandType.UPSERT -> channelRolePolicyRepository.upsertPolicy(
                 teamId = command.teamId,
                 channelId = command.channelId,
                 roleId = command.roleId,
                 permissions = requireNotNull(command.permissions),
             )
 
-            ChannelRolePolicyCommandType.DELETE -> policyRepository.deletePolicy(
-                client = connection,
+            ChannelRolePolicyCommandType.DELETE -> channelRolePolicyRepository.deletePolicy(
                 teamId = command.teamId,
                 channelId = command.channelId,
                 roleId = command.roleId,
             )
         }
-        initialAccess.claim(connection, "CHANNEL", command.channelId)
-        channelAccess.refreshChannel(connection, command.channelId)
+        initialResourceAccessRepository.claim("CHANNEL", command.channelId)
+        channelAccessStateRepository.refreshChannel(command.channelId)
         return success(command, state)
     }
 
@@ -148,11 +149,8 @@ class ChannelRolePolicyCommandProcessor(
      * 채널 projection row를 잠가 기존 거부 검증과 정책 교체, 삭제 정리의 순서를 직렬화한다.
      * 삭제가 먼저 반영됐으면 command를 종료하고, 정책이 먼저 반영됐으면 뒤따른 삭제가 그 정책을 정리한다.
      */
-    private suspend fun requireActiveChannel(
-        connection: SqlConnection,
-        command: ChannelRolePolicyCommand,
-    ): ChannelLifecycleProjection {
-        val channel = channelRepository.findForUpdate(connection, command.channelId)
+    private suspend fun requireActiveChannel(command: ChannelRolePolicyCommand): ChannelLifecycleProjection {
+        val channel = channelLifecycleProjectionRepository.findForUpdate(command.channelId)
             ?: throw ChannelRolePolicyProjectionNotReadyException(
                 "channel projection is missing for ${command.channelId}",
             )
@@ -163,11 +161,8 @@ class ChannelRolePolicyCommandProcessor(
         return channel
     }
 
-    private suspend fun requireActiveActor(
-        connection: SqlConnection,
-        command: ChannelRolePolicyCommand,
-    ): TeamMemberProjection {
-        val member = memberRepository.find(connection, command.teamId, command.actorId)
+    private suspend fun requireActiveActor(command: ChannelRolePolicyCommand): TeamMemberProjection {
+        val member = teamMemberProjectionRepository.findByTeamIdAndAccountIdForShare(command.teamId, command.actorId)
             ?: throw ChannelRolePolicyProjectionNotReadyException(
                 "member projection is missing for ${command.teamId}:${command.actorId}",
             )
@@ -184,15 +179,16 @@ class ChannelRolePolicyCommandProcessor(
     }
 
     private suspend fun requirePolicyManager(
-        connection: SqlConnection,
         command: ChannelRolePolicyCommand,
         channel: ChannelLifecycleProjection,
         actor: TeamMemberProjection,
         target: TeamRoleDefinition,
     ) {
-        val assigned = roleRepository.findMemberRoles(connection, command.teamId)
+        val assigned = teamRoleAssignmentRepository.findMemberRoles(command.teamId)
             .filter { it.accountId == command.actorId }.map { it.roleId }.toSet()
-        val roles = roleRepository.findRoles(connection, command.teamId).filter { it.isDefault || it.id in assigned }
+        val roles = teamRoleRepository.findRoles(command.teamId).filter {
+            it.isDefault || it.id in assigned
+        }
         if (roles.any { RolePolicy.allows(it.permissions, "administrator") }) return
         if (roles.none { RolePolicy.allows(it.permissions, PermissionKeys.MANAGE_ROLES) }) {
             reject("FORBIDDEN", "역할 관리 권한이 없습니다.")
@@ -207,8 +203,7 @@ class ChannelRolePolicyCommandProcessor(
             "VOICE" -> PermissionKeys.VOICE_CONNECT
             else -> reject("FORBIDDEN", "채널에 접근할 권한이 없습니다.")
         }
-        if (!policyRepository.canAccess(
-                connection,
+        if (!channelRolePolicyRepository.canAccess(
                 command.teamId,
                 command.actorId,
                 command.channelId,
@@ -218,22 +213,20 @@ class ChannelRolePolicyCommandProcessor(
         ) {
             reject("FORBIDDEN", "채널에 접근할 권한이 없습니다.")
         }
-        val currentOverwrite = policyRepository.findPolicy(
-            connection,
+        val currentOverwrite = channelRolePolicyRepository.findPolicy(
             command.teamId,
             command.channelId,
             command.roleId,
         )?.permissions
         val grants = PermissionKeys.CHANNEL_SCOPED.filter { permission ->
-            command.permissions?.getValue(permission) as? Boolean
+            command.permissions?.get(permission)?.booleanValueOpt()?.orElse(null)
                 ?: (
-                    currentOverwrite?.getBoolean(permission) == false ||
+                    currentOverwrite?.get(permission)?.takeUnless { it.isNull }?.booleanValue() == false ||
                         (command.permissions == null && target.permissions[permission] == true)
                     )
         }
         for (permission in grants) {
-            if (!policyRepository.canAccess(
-                    connection,
+            if (!channelRolePolicyRepository.canAccess(
                     command.teamId,
                     command.actorId,
                     command.channelId,
@@ -258,11 +251,11 @@ class ChannelRolePolicyCommandProcessor(
         )
         val occurredAt = now()
         val result = baseResult(command.envelope(), "SUCCEEDED", occurredAt)
-            .put("permissions", permissions?.copy())
-            .put("error", null)
-            .put(
+            .set("permissions", permissions?.deepCopy())
+            .putNull("error")
+            .set(
                 "projection",
-                JsonObject()
+                jsonMapper.createObjectNode()
                     .put("key", stateEvent.key)
                     .put("occurredAt", state.stateOccurredAt.toString())
                     .put("deleted", permissions == null),
@@ -273,30 +266,26 @@ class ChannelRolePolicyCommandProcessor(
     private fun rejected(envelope: ChannelRolePolicyCommandEnvelope, code: String, message: String): CommandOutcome {
         val occurredAt = now()
         val result = baseResult(envelope, "FAILED", occurredAt)
-            .put("permissions", null)
-            .put("projection", null)
-            .put("error", JsonObject().put("code", code).put("message", normalizedErrorMessage(message)))
+            .putNull("permissions")
+            .putNull("projection")
+            .set(
+                "error",
+                jsonMapper.createObjectNode().put("code", code).put("message", normalizedErrorMessage(message)),
+            )
         return CommandOutcome(emptyList(), result, occurredAt)
     }
 
-    private suspend fun replay(connection: SqlConnection, operationId: String, storedResult: JsonObject) {
-        val result = storedResult.copy().put("operationId", operationId)
-        val occurredAt = Instant.parse(result.getString("occurredAt"))
-        outboxRepository.enqueue(
-            connection,
+    private suspend fun replay(operationId: String, storedResult: ObjectNode) {
+        val result = storedResult.deepCopy().put("operationId", operationId)
+        val occurredAt = Instant.parse(result.get("occurredAt")?.stringValue(null))
+        preferenceOutboxRepository.enqueue(
             ChannelRolePolicyEvents.channelRolePolicyCommandResult(operationId, result, occurredAt),
         )
     }
 
-    private suspend fun enqueueFailure(
-        connection: SqlConnection,
-        envelope: ChannelRolePolicyCommandEnvelope,
-        code: String,
-        message: String,
-    ) {
+    private suspend fun enqueueFailure(envelope: ChannelRolePolicyCommandEnvelope, code: String, message: String) {
         val outcome = rejected(envelope, code, message)
-        outboxRepository.enqueue(
-            connection,
+        preferenceOutboxRepository.enqueue(
             ChannelRolePolicyEvents.channelRolePolicyCommandResult(
                 envelope.operationId,
                 outcome.result,
@@ -309,7 +298,7 @@ class ChannelRolePolicyCommandProcessor(
         envelope: ChannelRolePolicyCommandEnvelope,
         status: String,
         occurredAt: Instant,
-    ): JsonObject = JsonObject()
+    ): ObjectNode = jsonMapper.createObjectNode()
         .put("schemaVersion", ChannelRolePolicyCommandContract.SCHEMA_VERSION)
         .put("operationId", envelope.operationId)
         .put("idempotencyKey", envelope.idempotencyKey)
@@ -329,7 +318,7 @@ class ChannelRolePolicyCommandProcessor(
             teamId == command.teamId &&
             channelId == command.channelId &&
             roleId == command.roleId &&
-            actorMembershipVersion == command.actorMembershipVersion &&
+            Instant.parse(actorMembershipVersion) == command.actorMembershipVersion &&
             permissions == command.permissions
 
     private fun ChannelRolePolicyCommand.envelope(): ChannelRolePolicyCommandEnvelope =
@@ -360,7 +349,7 @@ class ChannelRolePolicyCommandProcessor(
 
     private data class CommandOutcome(
         val stateEvents: List<PreferenceEvent>,
-        val result: JsonObject,
+        val result: ObjectNode,
         val occurredAt: Instant,
     )
 

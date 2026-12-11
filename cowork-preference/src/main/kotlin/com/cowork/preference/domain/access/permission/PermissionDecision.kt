@@ -1,19 +1,11 @@
 package com.cowork.preference.domain.access.permission
 
-import io.vertx.core.json.JsonArray
-import io.vertx.core.json.JsonObject
-
 /** 권한 하나의 판정 결과와 판정에 쓰인 정책 값. 실제 인가 판정과 같은 resolver가 만든다. */
 data class PermissionDecision(
     val allowed: Boolean,
     val decidedBy: PermissionDecisionReason,
     val sources: List<PermissionSource>,
-) {
-    fun toJson(): JsonObject = JsonObject()
-        .put("allowed", allowed)
-        .put("decidedBy", decidedBy.name)
-        .put("sources", JsonArray(sources.map { it.toJson() }))
-}
+)
 
 /** 최종 판정을 정한 규칙. */
 enum class PermissionDecisionReason {
@@ -72,15 +64,7 @@ data class PermissionSource(
     val roleName: String? = null,
     /** 계정 범위에서 팀 역할 근거가 속한 팀. 다른 범위에서는 null이다. */
     val teamId: Long? = null,
-) {
-    fun toJson(): JsonObject = JsonObject()
-        .put("kind", kind.name)
-        .put("teamId", teamId)
-        .put("roleId", roleId)
-        .put("roleName", roleName)
-        .put("permission", permission)
-        .put("value", value)
-}
+)
 
 enum class PermissionSourceKind {
     ACCOUNT_ROLE,

@@ -1,10 +1,11 @@
 package com.cowork.preference.domain.access.projection.channel.parser
 
 import com.cowork.preference.domain.access.projection.channel.model.ChannelLifecycleRecordDecision
+import com.cowork.preference.global.json.jsonMapper
 import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
-import io.vertx.core.json.JsonObject
+import java.math.BigInteger
 
 private fun json(vararg overrides: Pair<String, Any?>): String {
     val fields = mutableMapOf<String, Any?>(
@@ -17,7 +18,7 @@ private fun json(vararg overrides: Pair<String, Any?>): String {
         "archived" to true,
     )
     overrides.forEach { (key, value) -> if (value == null) fields.remove(key) else fields[key] = value }
-    return JsonObject(fields).encode()
+    return jsonMapper.writeValueAsString(fields)
 }
 
 class ChannelLifecycleEventParserTest :
@@ -40,6 +41,28 @@ class ChannelLifecycleEventParserTest :
                         ChannelLifecycleEventParser.parse("7", value)
                             .shouldBeInstanceOf<ChannelLifecycleRecordDecision.Quarantine>()
                     }
+                }
+            }
+
+            context("채널 ID를 검사할 때") {
+                it("Long 범위의 양의 정수만 허용한다") {
+                    val maxId = Long.MAX_VALUE
+                    ChannelLifecycleEventParser.parse(maxId.toString(), json("channelId" to maxId))
+                        .shouldBeInstanceOf<ChannelLifecycleRecordDecision.Apply>().event.channelId shouldBe maxId
+
+                    val invalidIds = listOf("7", 7.0, BigInteger.valueOf(maxId) + BigInteger.ONE)
+                    invalidIds.forEach { id ->
+                        ChannelLifecycleEventParser.parse("7", json("channelId" to id))
+                            .shouldBeInstanceOf<ChannelLifecycleRecordDecision.Quarantine>()
+                            .reason shouldBe "channelId must be an integer"
+                    }
+                }
+            }
+
+            context("초기 역할 정책이 배열이면") {
+                it("권한 설정이 누락되지 않도록 이벤트를 격리한다") {
+                    ChannelLifecycleEventParser.parse("7", json("initialRolePolicySeed" to emptyList<Any>()))
+                        .shouldBeInstanceOf<ChannelLifecycleRecordDecision.Quarantine>()
                 }
             }
 

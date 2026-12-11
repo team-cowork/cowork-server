@@ -16,7 +16,6 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
-import io.vertx.sqlclient.Pool
 import kotlinx.coroutines.runBlocking
 import java.time.Instant
 
@@ -29,16 +28,16 @@ private val NICKNAME_FORMAT_KEYS = setOf("nickname_format_enforced", "nickname_f
 private class Fixture {
     val memberRepository = mockk<TeamMemberProjectionRepository>()
     val readiness = mockk<ProjectionReadinessView>()
-    val pool = mockk<Pool>()
+
     val roleRepository = mockk<TeamRoleRepository>(relaxed = true)
-    val guard = TeamMembershipGuard(pool, memberRepository, readiness, roleRepository)
+    val guard = TeamMembershipGuard(memberRepository, readiness, roleRepository)
 
     fun stubReadiness(ready: Boolean) {
         every { readiness.isReady } returns ready
     }
 
     fun stubMember(role: String = "MEMBER", deleted: Boolean = false, found: Boolean = true) {
-        coEvery { memberRepository.findForRead(pool, TEAM_ID, MEMBER.userId) } returns
+        coEvery { memberRepository.findByTeamIdAndAccountId(TEAM_ID, MEMBER.userId) } returns
             if (!found) {
                 null
             } else {
@@ -53,7 +52,7 @@ private class Fixture {
     }
 
     fun stubRolePermissions(vararg permissions: String) {
-        coEvery { roleRepository.findAccountRoles(pool, TEAM_ID, MEMBER.userId) } returns listOf(
+        coEvery { roleRepository.findAccountRoles(TEAM_ID, MEMBER.userId) } returns listOf(
             TeamRoleDefinition(
                 id = 7L,
                 teamId = TEAM_ID,
@@ -80,7 +79,7 @@ class TeamMembershipGuardTest :
                 context("다른 팀 사용자가 요청하면") {
                     it("활성 팀 멤버가 아니면 거부한다") {
                         fixture.stubReadiness(true)
-                        coEvery { fixture.memberRepository.findForRead(any(), TEAM_ID, OUTSIDER.userId) } returns
+                        coEvery { fixture.memberRepository.findByTeamIdAndAccountId(TEAM_ID, OUTSIDER.userId) } returns
                             null
                         shouldThrow<TeamMembershipDeniedException> {
                             runBlocking { fixture.guard.requireMember(TEAM_ID, OUTSIDER) }
@@ -127,7 +126,7 @@ class TeamMembershipGuardTest :
                             runBlocking { fixture.guard.requireMember(TEAM_ID, MEMBER) }
                         }
 
-                        coVerify(exactly = 0) { fixture.memberRepository.findForRead(any(), any(), any()) }
+                        coVerify(exactly = 0) { fixture.memberRepository.findByTeamIdAndAccountId(any(), any()) }
                     }
                 }
             }
@@ -136,7 +135,7 @@ class TeamMembershipGuardTest :
                 context("다른 팀 사용자가 요청하면") {
                     it("활성 팀 멤버가 아니면 설정 관리를 거부한다") {
                         fixture.stubReadiness(true)
-                        coEvery { fixture.memberRepository.findForRead(any(), TEAM_ID, OUTSIDER.userId) } returns
+                        coEvery { fixture.memberRepository.findByTeamIdAndAccountId(TEAM_ID, OUTSIDER.userId) } returns
                             null
                         shouldThrow<TeamMembershipDeniedException> {
                             runBlocking { fixture.guard.requireSettingsManager(TEAM_ID, OUTSIDER, GENERAL_KEYS) }
@@ -239,7 +238,7 @@ class TeamMembershipGuardTest :
                             runBlocking { fixture.guard.requireSettingsManager(TEAM_ID, MEMBER, GENERAL_KEYS) }
                         }
 
-                        coVerify(exactly = 0) { fixture.memberRepository.findForRead(any(), any(), any()) }
+                        coVerify(exactly = 0) { fixture.memberRepository.findByTeamIdAndAccountId(any(), any()) }
                     }
                 }
             }

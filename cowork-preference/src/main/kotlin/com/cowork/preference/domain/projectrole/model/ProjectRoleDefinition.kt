@@ -1,10 +1,10 @@
 package com.cowork.preference.domain.projectrole.model
 
-import io.vertx.core.json.JsonObject
+import tools.jackson.databind.node.ObjectNode
 
 data class ProjectRoleDefinition(
     val projectId: Long,
     val roleName: String,
-    val permissions: JsonObject,
+    val permissions: ObjectNode,
     val priority: Int = 0,
 )

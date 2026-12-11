@@ -2,7 +2,7 @@ package com.cowork.preference.domain.access.service
 
 import com.cowork.preference.domain.access.exception.ProjectionNotReadyException
 import com.cowork.preference.domain.access.exception.ResourceAccessDeniedException
-import com.cowork.preference.domain.access.projection.channel.model.ChannelLifecycleProjection
+import com.cowork.preference.domain.access.projection.channel.entity.ChannelLifecycleProjection
 import com.cowork.preference.domain.access.projection.channel.repository.ChannelLifecycleProjectionRepository
 import com.cowork.preference.domain.access.projection.dm.repository.DmParticipantProjectionRepository
 import com.cowork.preference.domain.access.projection.team.model.TeamMemberProjection
@@ -18,7 +18,6 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
-import io.vertx.sqlclient.Pool
 import kotlinx.coroutines.runBlocking
 import java.time.Instant
 
@@ -35,9 +34,8 @@ private class ChannelGuardFixture {
     val policyRepository = mockk<ChannelRolePolicyRepository>(relaxed = true)
     val accessReadiness = mockk<ProjectionReadinessView>()
     val managerReadiness = mockk<ProjectionReadinessView>()
-    val pool = mockk<Pool>()
+
     val guard = ChannelAccessGuard(
-        pool,
         channelRepository,
         dmParticipantRepository,
         teamMemberRepository,
@@ -59,7 +57,7 @@ private class ChannelGuardFixture {
         type: String = "TEXT",
         archived: Boolean = false,
     ) {
-        coEvery { channelRepository.findForRead(pool, CHANNEL_ID) } returns
+        coEvery { channelRepository.findById(CHANNEL_ID) } returns
             if (found) {
                 ChannelLifecycleProjection(CHANNEL_ID, teamId, deleted, VERSION, isPrivate, type, archived)
             } else {
@@ -68,16 +66,16 @@ private class ChannelGuardFixture {
     }
 
     fun teamMember(role: String = "MEMBER", deleted: Boolean = false, found: Boolean = true) {
-        coEvery { teamMemberRepository.findForRead(pool, TEAM_ID, USER_ID) } returns
+        coEvery { teamMemberRepository.findByTeamIdAndAccountId(TEAM_ID, USER_ID) } returns
             if (found) TeamMemberProjection(TEAM_ID, USER_ID, role, deleted, VERSION) else null
     }
 
     fun dmParticipant(active: Boolean) {
-        coEvery { dmParticipantRepository.isActiveParticipant(pool, CHANNEL_ID, USER_ID) } returns active
+        coEvery { dmParticipantRepository.isActiveParticipant(CHANNEL_ID, USER_ID) } returns active
     }
 
     fun messageRead(allowed: Boolean) {
-        coEvery { policyRepository.canAccess(any(), TEAM_ID, USER_ID, CHANNEL_ID, "message_read", any()) } returns
+        coEvery { policyRepository.canAccess(TEAM_ID, USER_ID, CHANNEL_ID, "message_read", any()) } returns
             allowed
     }
 
@@ -101,7 +99,7 @@ class ChannelAccessGuardTest :
 
                         shouldNotThrowAny { fixture.access() }
                         coVerify(exactly = 0) {
-                            fixture.dmParticipantRepository.isActiveParticipant(any(), any(), any())
+                            fixture.dmParticipantRepository.isActiveParticipant(any(), any())
                         }
                     }
                 }
@@ -113,7 +111,6 @@ class ChannelAccessGuardTest :
                         fixture.teamMember()
                         coEvery {
                             fixture.policyRepository.canAccess(
-                                any(),
                                 TEAM_ID,
                                 USER_ID,
                                 CHANNEL_ID,
@@ -124,7 +121,6 @@ class ChannelAccessGuardTest :
                         shouldNotThrowAny { fixture.access() }
                         coEvery {
                             fixture.policyRepository.canAccess(
-                                any(),
                                 TEAM_ID,
                                 USER_ID,
                                 CHANNEL_ID,
@@ -134,7 +130,7 @@ class ChannelAccessGuardTest :
                         } returns false
                         shouldThrow<ResourceAccessDeniedException> { fixture.access() }
                         coVerify(exactly = 0) {
-                            fixture.policyRepository.canAccess(any(), any(), any(), any(), "message_read", any())
+                            fixture.policyRepository.canAccess(any(), any(), any(), "message_read", any())
                         }
                     }
                 }
@@ -146,7 +142,6 @@ class ChannelAccessGuardTest :
                         fixture.channel(isPrivate = true)
                         coEvery {
                             fixture.policyRepository.canAccess(
-                                any(),
                                 TEAM_ID,
                                 USER_ID,
                                 CHANNEL_ID,
@@ -157,7 +152,6 @@ class ChannelAccessGuardTest :
                         shouldThrow<ResourceAccessDeniedException> { fixture.access() }
                         coEvery {
                             fixture.policyRepository.canAccess(
-                                any(),
                                 TEAM_ID,
                                 USER_ID,
                                 CHANNEL_ID,
@@ -191,7 +185,7 @@ class ChannelAccessGuardTest :
                         }
 
                         coVerify(exactly = 4) {
-                            fixture.policyRepository.canAccess(any(), any(), any(), any(), any(), any())
+                            fixture.policyRepository.canAccess(any(), any(), any(), any(), any())
                         }
                     }
                 }
@@ -232,7 +226,7 @@ class ChannelAccessGuardTest :
                         fixture.dmParticipant(true)
                         shouldNotThrowAny { fixture.access() }
 
-                        coVerify(exactly = 0) { fixture.teamMemberRepository.findForRead(any(), any(), any()) }
+                        coVerify(exactly = 0) { fixture.teamMemberRepository.findByTeamIdAndAccountId(any(), any()) }
                     }
                 }
 
@@ -248,7 +242,7 @@ class ChannelAccessGuardTest :
                             }
 
                         coVerify(exactly = 0) {
-                            fixture.dmParticipantRepository.isActiveParticipant(any(), any(), any())
+                            fixture.dmParticipantRepository.isActiveParticipant(any(), any())
                         }
                     }
                 }
@@ -259,7 +253,7 @@ class ChannelAccessGuardTest :
 
                         shouldThrow<ProjectionNotReadyException> { fixture.access() }
 
-                        coVerify(exactly = 0) { fixture.channelRepository.findForRead(any(), any()) }
+                        coVerify(exactly = 0) { fixture.channelRepository.findById(any()) }
                     }
                 }
             }
@@ -268,7 +262,7 @@ class ChannelAccessGuardTest :
                 context("평가된 관리자 정책이 있으면") {
                     it("통과한다") {
                         coEvery {
-                            fixture.policyRepository.canAccess(any(), TEAM_ID, USER_ID, CHANNEL_ID, any(), any())
+                            fixture.policyRepository.canAccess(TEAM_ID, USER_ID, CHANNEL_ID, any(), any())
                         } returns true
                         fixture.ready()
                         fixture.channel()
@@ -291,7 +285,6 @@ class ChannelAccessGuardTest :
                         fixture.messageRead(true)
                         coEvery {
                             fixture.policyRepository.canAccess(
-                                any(),
                                 TEAM_ID,
                                 USER_ID,
                                 CHANNEL_ID,
@@ -312,7 +305,7 @@ class ChannelAccessGuardTest :
                 context("DM 참여자 projection이 준비되지 않았어도 관리자 projection이 준비되었으면") {
                     it("채널과 팀 멤버를 한 번씩만 조회하고 보관 여부를 담은 채널을 반환한다") {
                         coEvery {
-                            fixture.policyRepository.canAccess(any(), TEAM_ID, USER_ID, CHANNEL_ID, any(), any())
+                            fixture.policyRepository.canAccess(TEAM_ID, USER_ID, CHANNEL_ID, any(), any())
                         } returns true
                         fixture.ready(access = false)
                         fixture.channel(archived = true)
@@ -321,8 +314,8 @@ class ChannelAccessGuardTest :
                         val channel = runBlocking { fixture.guard.requireSettingsManager(CHANNEL_ID, REQUESTER) }
 
                         channel.archived shouldBe true
-                        coVerify(exactly = 1) { fixture.channelRepository.findForRead(any(), any()) }
-                        coVerify(exactly = 1) { fixture.teamMemberRepository.findForRead(any(), any(), any()) }
+                        coVerify(exactly = 1) { fixture.channelRepository.findById(any()) }
+                        coVerify(exactly = 1) { fixture.teamMemberRepository.findByTeamIdAndAccountId(any(), any()) }
                     }
                 }
 
@@ -378,7 +371,7 @@ class ChannelAccessGuardTest :
                             }
                         }
 
-                        coVerify(exactly = 0) { fixture.teamMemberRepository.findForRead(any(), any(), any()) }
+                        coVerify(exactly = 0) { fixture.teamMemberRepository.findByTeamIdAndAccountId(any(), any()) }
                     }
                 }
 
@@ -390,7 +383,7 @@ class ChannelAccessGuardTest :
                             runBlocking { fixture.guard.requireSettingsManager(CHANNEL_ID, REQUESTER) }
                         }
 
-                        coVerify(exactly = 0) { fixture.channelRepository.findForRead(any(), any()) }
+                        coVerify(exactly = 0) { fixture.channelRepository.findById(any()) }
                     }
                 }
             }
@@ -405,7 +398,7 @@ class ChannelAccessGuardTest :
                 val channel = runBlocking { fixture.guard.requireChannelTeamMember(CHANNEL_ID, USER_ID) }
 
                 channel.teamId shouldBe TEAM_ID
-                coVerify(exactly = 0) { fixture.policyRepository.canAccess(any(), any(), any(), any(), any(), any()) }
+                coVerify(exactly = 0) { fixture.policyRepository.canAccess(any(), any(), any(), any(), any()) }
             }
             it("팀 멤버가 아니거나 탈퇴한 멤버면 거부한다") {
                 fixture.ready()

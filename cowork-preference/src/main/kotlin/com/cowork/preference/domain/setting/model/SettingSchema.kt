@@ -1,8 +1,9 @@
 package com.cowork.preference.domain.setting.model
 
 import com.cowork.preference.domain.notification.model.NotificationLevel
-import io.vertx.core.json.JsonArray
-import io.vertx.core.json.JsonObject
+import com.cowork.preference.global.json.jsonMapper
+import com.cowork.preference.global.json.validationValue
+import tools.jackson.databind.node.ObjectNode
 import java.time.DateTimeException
 import java.time.Instant
 import java.time.LocalTime
@@ -16,8 +17,8 @@ object SettingSchema {
     internal const val AGENT_ACCESS_ALLOWED = "agent_access_allowed"
     internal const val AGENT_WRITE_ALLOWED = "agent_write_allowed"
 
-    internal fun hasAgentPolicy(settings: JsonObject): Boolean =
-        settings.containsKey(AGENT_ACCESS_ALLOWED) || settings.containsKey(AGENT_WRITE_ALLOWED)
+    internal fun hasAgentPolicy(settings: ObjectNode): Boolean =
+        settings.has(AGENT_ACCESS_ALLOWED) || settings.has(AGENT_WRITE_ALLOWED)
 
     private val HH_MM: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
     private val NOTIFICATION_LEVEL_VALUES = NotificationLevel.entries.map { it.name }.toTypedArray()
@@ -59,7 +60,7 @@ object SettingSchema {
                 *NOTIFICATION_LEVEL_VALUES,
             ),
             "dnd_schedule" to SettingDefinition(
-                JsonObject::class,
+                ObjectNode::class,
                 "방해 금지 예약",
                 "enabled(boolean), start와 end(HH:mm)가 모두 필요하며 객체 전체를 교체합니다. " +
                     "시각은 timezone 기준이며 end가 start보다 이르면 자정을 넘깁니다.",
@@ -91,7 +92,7 @@ object SettingSchema {
                 "닉네임 형식 안내",
                 "가입할 때 닉네임 형식을 안내하고 팀 닉네임 설정을 유도합니다. 서버는 형식을 판정하지 않으며 켜려면 nickname_format_example이 필요합니다.",
             ) { value, settings ->
-                if (value && (settings.getValue("nickname_format_example") as? String).isNullOrBlank()) {
+                if (value && settings.get("nickname_format_example")?.stringValue(null).isNullOrBlank()) {
                     "requires nickname_format_example when true"
                 } else {
                     null
@@ -130,46 +131,37 @@ object SettingSchema {
         ResourceType.PROJECT to emptyMap(),
     )
 
-    fun definitions(): JsonArray = JsonArray(
-        ResourceType.entries.map { type ->
-            JsonObject()
-                .put("resourceType", type.name)
-                .put(
-                    "settings",
-                    JsonArray(
-                        schemas.getValue(type).map { (key, definition) ->
-                            definition.metadata(key)
-                        },
-                    ),
-                )
-        },
-    )
+    fun definitions(): List<SettingGroupDefinition> = ResourceType.entries.map { type ->
+        SettingGroupDefinition(type, schemas.getValue(type).map { (key, definition) -> definition.metadata(key) })
+    }
 
     fun validKeys(type: ResourceType): Set<String> = schemas.getValue(type).keys
 
-    fun resolve(type: ResourceType, settings: JsonObject?): JsonObject =
-        applyDefaults(type, filter(type, settings ?: JsonObject()))
+    fun resolve(type: ResourceType, settings: ObjectNode?): ObjectNode =
+        applyDefaults(type, filter(type, settings ?: jsonMapper.createObjectNode()))
 
-    fun filter(type: ResourceType, raw: JsonObject): JsonObject = JsonObject().apply {
+    fun filter(type: ResourceType, raw: ObjectNode): ObjectNode = jsonMapper.createObjectNode().apply {
         schemas.getValue(type).forEach { (key, definition) ->
-            if (raw.containsKey(key)) put(key, definition.filter(raw.getValue(key)))
+            raw.get(key)?.let { set(key, definition.filter(it)) }
         }
     }
 
-    fun validate(type: ResourceType, settings: JsonObject): String? {
+    fun validate(type: ResourceType, settings: ObjectNode): String? {
         schemas.getValue(type).forEach { (key, definition) ->
-            if (settings.containsKey(key)) {
-                definition.validate(key, settings.getValue(key), settings)?.let { return it }
+            if (settings.has(key)) {
+                definition.validate(key, settings.get(key).validationValue(), settings)?.let { return it }
             }
         }
         return null
     }
 
     /** 기본값은 조회에만 보충한다. 부분 수정에 넣으면 요청하지 않은 기존 값을 덮어쓸 수 있다. */
-    fun applyDefaults(type: ResourceType, settings: JsonObject?): JsonObject =
-        (settings?.copy() ?: JsonObject()).apply {
+    fun applyDefaults(type: ResourceType, settings: ObjectNode?): ObjectNode =
+        (settings?.deepCopy() ?: jsonMapper.createObjectNode()).apply {
             schemas.getValue(type).forEach { (key, definition) ->
-                if (getValue(key) == null && definition.defaultValue != null) put(key, definition.resolve(null))
+                if (!hasNonNull(key) && definition.defaultValue != null) {
+                    set(key, jsonMapper.valueToTree(definition.defaultValue))
+                }
             }
         }
 
@@ -196,11 +188,11 @@ object SettingSchema {
         return if (parsed.atOffset(ZoneOffset.UTC).year !in 1..9999) "year must be between 1 and 9999" else null
     }
 
-    private fun validateDndSchedule(schedule: JsonObject): String? {
-        if (schedule.getValue("enabled") !is Boolean) return "enabled must be a boolean"
+    private fun validateDndSchedule(schedule: ObjectNode): String? {
+        if (!schedule.path("enabled").isBoolean) return "enabled must be a boolean"
         for (key in listOf("start", "end")) {
-            val time = schedule.getValue(key)
-            if (time !is String || !isHourMinute(time)) return "$key must be HH:mm"
+            val time = schedule.path(key).stringValue(null)
+            if (time == null || !isHourMinute(time)) return "$key must be HH:mm"
         }
         return null
     }

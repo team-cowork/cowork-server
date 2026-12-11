@@ -8,7 +8,7 @@ import com.cowork.preference.domain.channelrole.event.ChannelRolePolicyEvents
 import com.cowork.preference.domain.channelrole.repository.ChannelAccessStateRepository
 import com.cowork.preference.domain.channelrole.repository.ChannelRolePolicyRepository
 import com.cowork.preference.domain.projectrole.repository.ProjectAccessStateRepository
-import com.cowork.preference.domain.teamrole.command.model.ProcessedTeamRoleCommand
+import com.cowork.preference.domain.teamrole.command.entity.ProcessedTeamRoleCommand
 import com.cowork.preference.domain.teamrole.command.model.TeamRoleCommand
 import com.cowork.preference.domain.teamrole.command.model.TeamRoleCommandEnvelope
 import com.cowork.preference.domain.teamrole.command.model.TeamRoleCommandType
@@ -19,71 +19,75 @@ import com.cowork.preference.domain.teamrole.model.AccountTeamRole
 import com.cowork.preference.domain.teamrole.model.TeamRoleDefinition
 import com.cowork.preference.domain.teamrole.model.TeamRolePermissions
 import com.cowork.preference.domain.teamrole.repository.TeamAccessStateRepository
+import com.cowork.preference.domain.teamrole.repository.TeamRoleAssignmentRepository
 import com.cowork.preference.domain.teamrole.repository.TeamRoleRepository
+import com.cowork.preference.global.database.PreferenceTransactionManager
+import com.cowork.preference.global.json.jsonMapper
 import com.cowork.preference.global.messaging.command.model.CommandQuarantineRecord
 import com.cowork.preference.global.messaging.event.PreferenceEvent
-import com.cowork.preference.global.outbox.PreferenceOutboxRepository
+import com.cowork.preference.global.outbox.repository.PreferenceOutboxRepository
 import com.cowork.preference.global.projection.readiness.ProjectionReadiness
-import io.vertx.core.json.JsonObject
-import io.vertx.sqlclient.SqlConnection
+import io.vaxcer.core.Component
+import io.vaxcer.core.Qualifier
+import tools.jackson.databind.node.ObjectNode
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 
+@Component
 class TeamRoleCommandProcessor(
-    private val roleRepository: TeamRoleRepository,
-    private val memberRepository: TeamMemberProjectionRepository,
-    private val inboxRepository: TeamRoleCommandInboxRepository,
-    private val outboxRepository: PreferenceOutboxRepository,
-    private val readiness: ProjectionReadiness,
+    private val teamRoleRepository: TeamRoleRepository,
+    private val teamRoleAssignmentRepository: TeamRoleAssignmentRepository,
+    private val teamMemberProjectionRepository: TeamMemberProjectionRepository,
+    private val teamRoleCommandInboxRepository: TeamRoleCommandInboxRepository,
+    private val preferenceTransactionManager: PreferenceTransactionManager,
+    private val preferenceOutboxRepository: PreferenceOutboxRepository,
+    @Qualifier("teamReadiness") private val readiness: ProjectionReadiness,
     private val channelRolePolicyRepository: ChannelRolePolicyRepository,
-    private val projectAccess: ProjectAccessStateRepository,
-    private val teamAccess: TeamAccessStateRepository,
-    private val channelAccess: ChannelAccessStateRepository,
+    private val projectAccessStateRepository: ProjectAccessStateRepository,
+    private val teamAccessStateRepository: TeamAccessStateRepository,
+    private val channelAccessStateRepository: ChannelAccessStateRepository,
 ) {
     suspend fun process(command: TeamRoleCommand) {
-        outboxRepository.inTransaction { connection ->
-            val matches = inboxRepository.findMatches(connection, command)
+        preferenceTransactionManager.write {
+            val matches = teamRoleCommandInboxRepository.findMatches(command)
             matches.byOperationId?.let { existing ->
                 if (existing.matches(command)) {
-                    replay(connection, command.operationId, existing.result)
+                    replay(command.operationId, existing.result)
                 } else {
                     enqueueFailure(
-                        connection,
                         command,
                         "OPERATION_ID_REUSED",
                         "operationId was already used for a different request",
                     )
                 }
-                return@inTransaction
+                return@write
             }
             matches.byIdempotencyKey?.let { existing ->
                 if (existing.matches(command)) {
-                    replay(connection, command.operationId, existing.result)
+                    replay(command.operationId, existing.result)
                 } else {
                     enqueueFailure(
-                        connection,
                         command,
                         "IDEMPOTENCY_KEY_REUSED",
                         "Idempotency-Key was already used for a different request",
                     )
                 }
-                return@inTransaction
+                return@write
             }
             if (!readiness.isReady) {
                 throw TeamRoleProjectionNotReadyException("team.member.event projection is not ready")
             }
 
             val outcome = try {
-                applyCommand(connection, command)
+                applyCommand(command)
             } catch (rejected: CommandRejected) {
                 rejected(command, rejected)
             }
-            outboxRepository.enqueueAll(connection, outcome.stateEvents)
-            outboxRepository.enqueue(
-                connection,
+            preferenceOutboxRepository.enqueueAll(outcome.stateEvents)
+            preferenceOutboxRepository.enqueue(
                 TeamRoleEvents.teamRoleCommandResult(command.operationId, outcome.result, outcome.occurredAt),
             )
-            inboxRepository.insert(connection, command, outcome.result)
+            teamRoleCommandInboxRepository.insert(command, outcome.result)
         }
     }
 
@@ -92,74 +96,61 @@ class TeamRoleCommandProcessor(
         quarantineRecord: CommandQuarantineRecord,
         reason: String,
     ) {
-        outboxRepository.inTransaction { connection ->
-            if (!inboxRepository.quarantine(connection, quarantineRecord)) return@inTransaction
+        preferenceTransactionManager.write {
+            if (!teamRoleCommandInboxRepository.quarantine(quarantineRecord)) return@write
             val occurredAt = now()
             val result = baseResult(envelope, "FAILED", occurredAt)
-                .put("role", null)
-                .put("projection", null)
-                .put(
+                .putNull("role")
+                .putNull("projection")
+                .set(
                     "error",
-                    JsonObject()
+                    jsonMapper.createObjectNode()
                         .put("code", "INVALID_COMMAND")
                         .put("message", normalizedErrorMessage(reason, MAX_TEAM_ERROR_MESSAGE_LENGTH)),
                 )
-            outboxRepository.enqueue(
-                connection,
+            preferenceOutboxRepository.enqueue(
                 TeamRoleEvents.teamRoleCommandResult(envelope.operationId, result, occurredAt),
             )
         }
     }
 
-    private suspend fun replay(connection: SqlConnection, operationId: String, storedResult: JsonObject) {
-        val result = storedResult.copy().put("operationId", operationId)
-        val occurredAt = Instant.parse(result.getString("occurredAt"))
-        outboxRepository.enqueue(
-            connection,
+    private suspend fun replay(operationId: String, storedResult: ObjectNode) {
+        val result = storedResult.deepCopy().put("operationId", operationId)
+        val occurredAt = Instant.parse(result.get("occurredAt")?.stringValue(null))
+        preferenceOutboxRepository.enqueue(
             TeamRoleEvents.teamRoleCommandResult(operationId, result, occurredAt),
         )
     }
 
-    private suspend fun enqueueFailure(
-        connection: SqlConnection,
-        command: TeamRoleCommand,
-        code: String,
-        message: String,
-    ) {
+    private suspend fun enqueueFailure(command: TeamRoleCommand, code: String, message: String) {
         val outcome = rejected(command, CommandRejected(code, message))
-        outboxRepository.enqueue(
-            connection,
+        preferenceOutboxRepository.enqueue(
             TeamRoleEvents.teamRoleCommandResult(command.operationId, outcome.result, outcome.occurredAt),
         )
     }
 
-    private suspend fun applyCommand(connection: SqlConnection, command: TeamRoleCommand): CommandOutcome {
-        if (roleRepository.isTeamDeleted(connection, command.teamId)) {
+    private suspend fun applyCommand(command: TeamRoleCommand): CommandOutcome {
+        if (teamRoleRepository.isTeamDeleted(command.teamId)) {
             reject("TEAM_DELETED", "삭제된 팀의 역할은 변경할 수 없습니다.")
         }
         val actorMember = activeMember(
-            connection,
             command.teamId,
             command.actorId,
             command.actorMembershipVersion,
             "ACTOR_NOT_MEMBER",
             "ACTOR_MEMBERSHIP_CHANGED",
         )
-        val actor = actorContext(connection, actorMember)
+        val actor = actorContext(actorMember)
         return when (command.commandType) {
-            TeamRoleCommandType.CREATE -> create(connection, command, actor)
-            TeamRoleCommandType.UPDATE -> update(connection, command, actor)
-            TeamRoleCommandType.DELETE -> delete(connection, command, actor)
-            TeamRoleCommandType.ASSIGN -> assign(connection, command, actor)
-            TeamRoleCommandType.REVOKE -> revoke(connection, command, actor)
+            TeamRoleCommandType.CREATE -> create(command, actor)
+            TeamRoleCommandType.UPDATE -> update(command, actor)
+            TeamRoleCommandType.DELETE -> delete(command, actor)
+            TeamRoleCommandType.ASSIGN -> assign(command, actor)
+            TeamRoleCommandType.REVOKE -> revoke(command, actor)
         }
     }
 
-    private suspend fun create(
-        connection: SqlConnection,
-        command: TeamRoleCommand,
-        actor: ActorContext,
-    ): CommandOutcome {
+    private suspend fun create(command: TeamRoleCommand, actor: ActorContext): CommandOutcome {
         val input = requireNotNull(command.role)
         val name = requireNotNull(input.name)
         val colorHex = requireNotNull(input.colorHex)
@@ -170,12 +161,11 @@ class TeamRoleCommandProcessor(
         if (!actor.administrator && priority >= actor.maxPriority) {
             reject("FORBIDDEN", "자신의 최상위 역할보다 높거나 같은 역할은 만들 수 없습니다.")
         }
-        if (roleRepository.findRoleByName(connection, command.teamId, name) != null) {
+        if (teamRoleRepository.findRoleByName(command.teamId, name) != null) {
             reject("DUPLICATE_ROLE_NAME", "같은 이름의 역할이 이미 존재합니다.")
         }
         requireGrantable(actor, requireNotNull(input.permissions))
-        val role = roleRepository.insertRole(
-            connection,
+        val role = teamRoleRepository.insertRole(
             command.teamId,
             name,
             colorHex,
@@ -186,13 +176,9 @@ class TeamRoleCommandProcessor(
         return success(command, role, TeamRoleEvents.roleUpserted(role, role.version()), deleted = false)
     }
 
-    private suspend fun update(
-        connection: SqlConnection,
-        command: TeamRoleCommand,
-        actor: ActorContext,
-    ): CommandOutcome {
+    private suspend fun update(command: TeamRoleCommand, actor: ActorContext): CommandOutcome {
         val roleId = requireNotNull(command.roleId)
-        val current = roleRepository.findRole(connection, command.teamId, roleId)
+        val current = teamRoleRepository.findRole(command.teamId, roleId)
             ?: reject("ROLE_NOT_FOUND", "역할을 찾을 수 없습니다.")
         protectOwnerPolicy(current)
         requireManageable(actor, current.priority)
@@ -213,7 +199,7 @@ class TeamRoleCommandProcessor(
         if (nextPriority == Int.MAX_VALUE) reject("RESERVED_PRIORITY", "최상위 우선순위는 소유자 정책에 예약되어 있습니다.")
         validateRole(nextName, nextColor)
         requireManageable(actor, nextPriority)
-        if (roleRepository.findRoleByNameExceptId(connection, command.teamId, nextName, roleId) != null) {
+        if (teamRoleRepository.findRoleByNameExceptId(command.teamId, nextName, roleId) != null) {
             reject("DUPLICATE_ROLE_NAME", "같은 이름의 역할이 이미 존재합니다.")
         }
         requireGrantable(
@@ -223,8 +209,7 @@ class TeamRoleCommandProcessor(
                     current.permissions[key] != true
             },
         )
-        val role = roleRepository.updateRole(
-            connection,
+        val role = teamRoleRepository.updateRole(
             roleId,
             nextName,
             nextColor,
@@ -237,42 +222,36 @@ class TeamRoleCommandProcessor(
                 (role.permissions[it] == true)
         }
         if (changed.any { it == PermissionKeys.ADMINISTRATOR || it in PermissionKeys.PROJECT_SCOPED }) {
-            projectAccess.refreshTeam(connection, command.teamId)
+            projectAccessStateRepository.refreshTeam(command.teamId)
         }
         if (changed.isNotEmpty()) {
-            teamAccess.refresh(connection, command.teamId)
+            teamAccessStateRepository.refresh(command.teamId)
         }
         if (changed.any { it == PermissionKeys.ADMINISTRATOR || it in PermissionKeys.CHANNEL_SCOPED }) {
-            channelAccess.refreshTeam(connection, command.teamId)
+            channelAccessStateRepository.refreshTeam(command.teamId)
         }
         return success(command, role, TeamRoleEvents.roleUpserted(role, role.version()), deleted = false)
     }
 
-    private suspend fun delete(
-        connection: SqlConnection,
-        command: TeamRoleCommand,
-        actor: ActorContext,
-    ): CommandOutcome {
+    private suspend fun delete(command: TeamRoleCommand, actor: ActorContext): CommandOutcome {
         val roleId = requireNotNull(command.roleId)
-        val role = roleRepository.findRole(connection, command.teamId, roleId)
+        val role = teamRoleRepository.findRole(command.teamId, roleId)
             ?: reject("ROLE_NOT_FOUND", "역할을 찾을 수 없습니다.")
         protectOwnerPolicy(role)
         if (role.isDefault) reject("DEFAULT_ROLE_PROTECTED", "기본 역할은 삭제하거나 직접 할당 및 해제할 수 없습니다.")
         requireManageable(actor, role.priority)
         val occurredAt = now()
-        val assignments = roleRepository.findMemberRoles(connection, command.teamId).filter { it.roleId == roleId }
-        val policyEvents = deleteChannelRolePoliciesForRole(connection, command.teamId, roleId)
+        val assignments = teamRoleAssignmentRepository.findMemberRoles(command.teamId).filter { it.roleId == roleId }
+        val policyEvents = deleteChannelRolePoliciesForRole(command.teamId, roleId)
         val assignmentTombstones = assignments.map { assignment ->
-            roleRepository.deleteAssignment(
-                connection,
+            teamRoleAssignmentRepository.deleteAssignment(
                 assignment.accountId,
                 assignment.teamId,
                 assignment.roleId,
                 occurredAt,
             )
         }
-        val roleTombstone = roleRepository.deleteRoleWithTombstone(
-            connection,
+        val roleTombstone = teamRoleRepository.deleteRoleWithTombstone(
             command.teamId,
             roleId,
             occurredAt,
@@ -288,20 +267,15 @@ class TeamRoleCommandProcessor(
             }
             add(roleEvent)
         }
-        projectAccess.refreshTeam(connection, command.teamId)
-        teamAccess.refresh(connection, command.teamId)
-        channelAccess.refreshTeam(connection, command.teamId)
+        projectAccessStateRepository.refreshTeam(command.teamId)
+        teamAccessStateRepository.refresh(command.teamId)
+        channelAccessStateRepository.refreshTeam(command.teamId)
         return success(command, null, roleEvent, deleted = true, stateEvents = events)
     }
 
-    private suspend fun deleteChannelRolePoliciesForRole(
-        connection: SqlConnection,
-        teamId: Long,
-        roleId: Long,
-    ): List<PreferenceEvent> =
-        channelRolePolicyRepository.findPoliciesByRole(connection, teamId, roleId).map { policy ->
+    private suspend fun deleteChannelRolePoliciesForRole(teamId: Long, roleId: Long): List<PreferenceEvent> =
+        channelRolePolicyRepository.findPoliciesByRole(teamId, roleId).map { policy ->
             val tombstone = channelRolePolicyRepository.deletePolicy(
-                connection,
                 policy.teamId,
                 policy.channelId,
                 policy.roleId,
@@ -316,14 +290,9 @@ class TeamRoleCommandProcessor(
             )
         }
 
-    private suspend fun assign(
-        connection: SqlConnection,
-        command: TeamRoleCommand,
-        actor: ActorContext,
-    ): CommandOutcome {
+    private suspend fun assign(command: TeamRoleCommand, actor: ActorContext): CommandOutcome {
         val targetId = requireNotNull(command.targetAccountId)
         val targetMember = activeMember(
-            connection,
             command.teamId,
             targetId,
             requireNotNull(command.targetMembershipVersion),
@@ -331,35 +300,29 @@ class TeamRoleCommandProcessor(
             "TARGET_MEMBERSHIP_CHANGED",
         )
         val roleId = requireNotNull(command.roleId)
-        val role = roleRepository.findRole(connection, command.teamId, roleId)
+        val role = teamRoleRepository.findRole(command.teamId, roleId)
             ?: reject("ROLE_NOT_FOUND", "역할을 찾을 수 없습니다.")
         protectOwnerPolicy(role)
         if (role.isDefault) reject("DEFAULT_ROLE_PROTECTED", "기본 역할은 삭제하거나 직접 할당 및 해제할 수 없습니다.")
         requireManageable(actor, role.priority)
         requireGrantable(actor, role.permissions)
-        roleRepository.assignRole(
-            connection,
+        teamRoleAssignmentRepository.assignRole(
             targetId,
             command.teamId,
             roleId,
             targetMember.sourceOccurredAt,
         )
-        val assignment = requireNotNull(roleRepository.findAssignment(connection, targetId, command.teamId, roleId))
+        val assignment = requireNotNull(teamRoleAssignmentRepository.findAssignment(targetId, command.teamId, roleId))
         val event = TeamRoleEvents.assignmentUpserted(assignment, requireNotNull(assignment.updatedAt).toInstant())
-        projectAccess.refreshTeam(connection, command.teamId, targetId)
-        teamAccess.refresh(connection, command.teamId, targetId)
-        channelAccess.refreshTeam(connection, command.teamId, targetId)
+        projectAccessStateRepository.refreshTeam(command.teamId, targetId)
+        teamAccessStateRepository.refresh(command.teamId, targetId)
+        channelAccessStateRepository.refreshTeam(command.teamId, targetId)
         return success(command, role, event, deleted = false)
     }
 
-    private suspend fun revoke(
-        connection: SqlConnection,
-        command: TeamRoleCommand,
-        actor: ActorContext,
-    ): CommandOutcome {
+    private suspend fun revoke(command: TeamRoleCommand, actor: ActorContext): CommandOutcome {
         val targetId = requireNotNull(command.targetAccountId)
         activeMember(
-            connection,
             command.teamId,
             targetId,
             requireNotNull(command.targetMembershipVersion),
@@ -367,13 +330,12 @@ class TeamRoleCommandProcessor(
             "TARGET_MEMBERSHIP_CHANGED",
         )
         val roleId = requireNotNull(command.roleId)
-        val role = roleRepository.findRole(connection, command.teamId, roleId)
+        val role = teamRoleRepository.findRole(command.teamId, roleId)
             ?: reject("ROLE_NOT_FOUND", "역할을 찾을 수 없습니다.")
         protectOwnerPolicy(role)
         if (role.isDefault) reject("DEFAULT_ROLE_PROTECTED", "기본 역할은 삭제하거나 직접 할당 및 해제할 수 없습니다.")
         requireManageable(actor, role.priority)
-        val tombstone = roleRepository.deleteAssignment(
-            connection,
+        val tombstone = teamRoleAssignmentRepository.deleteAssignment(
             targetId,
             command.teamId,
             roleId,
@@ -381,21 +343,20 @@ class TeamRoleCommandProcessor(
         )
         val assignment = AccountTeamRole(targetId, command.teamId, roleId)
         val event = TeamRoleEvents.assignmentDeleted(assignment, tombstone.stateOccurredAt)
-        projectAccess.refreshTeam(connection, command.teamId, targetId)
-        teamAccess.refresh(connection, command.teamId, targetId)
-        channelAccess.refreshTeam(connection, command.teamId, targetId)
+        projectAccessStateRepository.refreshTeam(command.teamId, targetId)
+        teamAccessStateRepository.refresh(command.teamId, targetId)
+        channelAccessStateRepository.refreshTeam(command.teamId, targetId)
         return success(command, role, event, deleted = true)
     }
 
     private suspend fun activeMember(
-        connection: SqlConnection,
         teamId: Long,
         accountId: Long,
         expectedVersion: Instant,
         missingCode: String,
         changedCode: String,
     ): TeamMemberProjection {
-        val member = memberRepository.find(connection, teamId, accountId)
+        val member = teamMemberProjectionRepository.findByTeamIdAndAccountIdForShare(teamId, accountId)
             ?: throw TeamRoleProjectionNotReadyException("member projection is missing for $teamId:$accountId")
         if (member.sourceOccurredAt.isBefore(expectedVersion)) {
             throw TeamRoleProjectionNotReadyException(
@@ -409,11 +370,14 @@ class TeamRoleCommandProcessor(
         return member
     }
 
-    private suspend fun actorContext(connection: SqlConnection, member: TeamMemberProjection): ActorContext {
-        val assignments = roleRepository.findMemberRoles(connection, member.teamId)
+    private suspend fun actorContext(member: TeamMemberProjection): ActorContext {
+        val assignments = teamRoleAssignmentRepository.findMemberRoles(member.teamId)
             .filter { it.accountId == member.accountId }
         val assignedIds = assignments.mapTo(mutableSetOf()) { it.roleId }
-        val roles = roleRepository.findRoles(connection, member.teamId).filter { it.isDefault || it.id in assignedIds }
+        val roles = teamRoleRepository.findRoles(member.teamId).filter {
+            it.isDefault ||
+                it.id in assignedIds
+        }
         if (roles.any { RolePolicy.allows(it.permissions, PermissionKeys.ADMINISTRATOR) }) {
             return ActorContext(administrator = true, maxPriority = roles.maxOf { it.priority })
         }
@@ -462,11 +426,11 @@ class TeamRoleCommandProcessor(
     ): CommandOutcome {
         val occurredAt = projectionEvent.occurredAt
         val result = baseResult(command, "SUCCEEDED", occurredAt)
-            .put("role", role?.toJson())
-            .put("error", null)
-            .put(
+            .set("role", role?.toJson())
+            .putNull("error")
+            .set(
                 "projection",
-                JsonObject()
+                jsonMapper.createObjectNode()
                     .put("key", projectionEvent.key)
                     .put("occurredAt", occurredAt.toString())
                     .put("deleted", deleted),
@@ -477,24 +441,25 @@ class TeamRoleCommandProcessor(
     private fun rejected(command: TeamRoleCommand, rejected: CommandRejected): CommandOutcome {
         val occurredAt = now()
         val result = baseResult(command, "FAILED", occurredAt)
-            .put("role", null)
-            .put("projection", null)
-            .put("error", JsonObject().put("code", rejected.code).put("message", rejected.message))
+            .putNull("role")
+            .putNull("projection")
+            .set("error", jsonMapper.createObjectNode().put("code", rejected.code).put("message", rejected.message))
         return CommandOutcome(emptyList(), result, occurredAt)
     }
 
-    private fun baseResult(command: TeamRoleCommand, status: String, occurredAt: Instant): JsonObject = JsonObject()
-        .put("schemaVersion", TeamRoleCommandParser.SCHEMA_VERSION)
-        .put("operationId", command.operationId)
-        .put("idempotencyKey", command.idempotencyKey)
-        .put("requestHash", command.requestHash)
-        .put("commandType", command.commandType.name)
-        .put("teamId", command.teamId)
-        .put("status", status)
-        .put("occurredAt", occurredAt.toString())
+    private fun baseResult(command: TeamRoleCommand, status: String, occurredAt: Instant): ObjectNode =
+        jsonMapper.createObjectNode()
+            .put("schemaVersion", TeamRoleCommandParser.SCHEMA_VERSION)
+            .put("operationId", command.operationId)
+            .put("idempotencyKey", command.idempotencyKey)
+            .put("requestHash", command.requestHash)
+            .put("commandType", command.commandType.name)
+            .put("teamId", command.teamId)
+            .put("status", status)
+            .put("occurredAt", occurredAt.toString())
 
-    private fun baseResult(envelope: TeamRoleCommandEnvelope, status: String, occurredAt: Instant): JsonObject =
-        JsonObject()
+    private fun baseResult(envelope: TeamRoleCommandEnvelope, status: String, occurredAt: Instant): ObjectNode =
+        jsonMapper.createObjectNode()
             .put("schemaVersion", TeamRoleCommandParser.SCHEMA_VERSION)
             .put("operationId", envelope.operationId)
             .put("idempotencyKey", envelope.idempotencyKey)
@@ -504,7 +469,7 @@ class TeamRoleCommandProcessor(
             .put("status", status)
             .put("occurredAt", occurredAt.toString())
 
-    private fun TeamRoleDefinition.toJson(): JsonObject = JsonObject()
+    private fun TeamRoleDefinition.toJson(): ObjectNode = jsonMapper.createObjectNode()
         .put("id", id)
         .put("teamId", teamId)
         .put("name", name)
@@ -512,7 +477,7 @@ class TeamRoleCommandProcessor(
         .put("priority", priority)
         .put("mentionable", mentionable)
         .put("isDefault", isDefault)
-        .put("permissions", TeamRolePermissions.toJson(permissions))
+        .set("permissions", TeamRolePermissions.toJson(permissions))
         .put("createdAt", createdAt?.toString())
         .put("updatedAt", updatedAt?.toString())
 
@@ -539,7 +504,7 @@ class TeamRoleCommandProcessor(
     )
     private data class CommandOutcome(
         val stateEvents: List<PreferenceEvent>,
-        val result: JsonObject,
+        val result: ObjectNode,
         val occurredAt: Instant,
     )
     private class CommandRejected(val code: String, override val message: String) : RuntimeException(message)

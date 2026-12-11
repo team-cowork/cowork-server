@@ -1,6 +1,6 @@
 package com.cowork.preference.domain.webhook.event
 
-import com.cowork.preference.domain.webhook.model.Webhook
+import com.cowork.preference.domain.webhook.entity.Webhook
 import com.cowork.preference.global.messaging.event.PreferenceEvent
 import com.cowork.preference.global.messaging.event.PreferenceEventPayload.basePayload
 import com.cowork.preference.global.messaging.event.PreferenceTopics

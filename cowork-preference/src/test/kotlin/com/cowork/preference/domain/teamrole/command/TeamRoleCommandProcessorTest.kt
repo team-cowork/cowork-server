@@ -14,22 +14,23 @@ import com.cowork.preference.domain.teamrole.model.AccountTeamRole
 import com.cowork.preference.domain.teamrole.model.TeamRoleDefinition
 import com.cowork.preference.domain.teamrole.model.TeamRolePermissions
 import com.cowork.preference.domain.teamrole.repository.TeamAccessStateRepository
+import com.cowork.preference.domain.teamrole.repository.TeamRoleAssignmentRepository
 import com.cowork.preference.domain.teamrole.repository.TeamRoleRepository
+import com.cowork.preference.global.database.PreferenceTransactionManager
 import com.cowork.preference.global.messaging.command.model.ProcessedCommandMatches
-import com.cowork.preference.global.outbox.PreferenceOutboxRepository
+import com.cowork.preference.global.outbox.repository.PreferenceOutboxRepository
 import com.cowork.preference.global.projection.readiness.ProjectionReadiness
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
-import io.vertx.core.json.JsonObject
-import io.vertx.sqlclient.SqlConnection
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.node.ObjectNode
 import java.time.Instant
 import java.time.OffsetDateTime
 
@@ -49,11 +50,10 @@ class TeamRoleCommandProcessorTest {
         fun `팀 OWNER가 유효하고 중복되지 않은 역할을 만들면 역할을 생성한다`() = runBlocking {
             fixture.stubCommand(createCommand, actorRole = "OWNER")
             coEvery {
-                fixture.roleRepository.findRoleByName(fixture.connection, createCommand.teamId, "Reviewer")
+                fixture.roleRepository.findRoleByName(createCommand.teamId, "Reviewer")
             } returns null
             coEvery {
                 fixture.roleRepository.insertRole(
-                    fixture.connection,
                     createCommand.teamId,
                     "Reviewer",
                     "#5865F2",
@@ -67,7 +67,6 @@ class TeamRoleCommandProcessorTest {
 
             coVerify(exactly = 1) {
                 fixture.roleRepository.insertRole(
-                    fixture.connection,
                     createCommand.teamId,
                     "Reviewer",
                     "#5865F2",
@@ -80,33 +79,33 @@ class TeamRoleCommandProcessorTest {
 
         @Test
         fun `일반 멤버에게 역할 관리 권한이 없으면 역할을 생성하지 않는다`() = runBlocking {
-            val result = slot<JsonObject>()
+            val result = slot<ObjectNode>()
             fixture.stubCommand(createCommand, actorRole = "MEMBER", administrator = false)
-            coEvery { fixture.roleRepository.findMemberRoles(fixture.connection, createCommand.teamId) } returns
+            coEvery { fixture.assignmentRepository.findMemberRoles(createCommand.teamId) } returns
                 emptyList()
-            coEvery { fixture.roleRepository.findRoles(fixture.connection, createCommand.teamId) } returns emptyList()
-            coEvery { fixture.inboxRepository.insert(fixture.connection, createCommand, capture(result)) } returns Unit
+            coEvery { fixture.roleRepository.findRoles(createCommand.teamId) } returns emptyList()
+            coEvery { fixture.inboxRepository.insert(createCommand, capture(result)) } returns Unit
 
             fixture.processor.process(createCommand)
 
-            assertEquals("FORBIDDEN", result.captured.getJsonObject("error").getString("code"))
-            coVerify(exactly = 0) { fixture.roleRepository.insertRole(any(), any(), any(), any(), any(), any(), any()) }
+            assertEquals("FORBIDDEN", result.captured.at("/error/code").stringValue())
+            coVerify(exactly = 0) { fixture.roleRepository.insertRole(any(), any(), any(), any(), any(), any()) }
         }
 
         @Test
         fun `사용자 정의 역할 관리자는 자신의 최상위 우선순위 이상 역할을 만들 수 없다`() = runBlocking {
-            val result = slot<JsonObject>()
+            val result = slot<ObjectNode>()
             fixture.stubCommand(createCommand, actorRole = "MEMBER", administrator = false)
-            coEvery { fixture.roleRepository.findMemberRoles(fixture.connection, createCommand.teamId) } returns
+            coEvery { fixture.assignmentRepository.findMemberRoles(createCommand.teamId) } returns
                 listOf(AccountTeamRole(createCommand.actorId, createCommand.teamId, 20L))
-            coEvery { fixture.roleRepository.findRoles(fixture.connection, createCommand.teamId) } returns
+            coEvery { fixture.roleRepository.findRoles(createCommand.teamId) } returns
                 listOf(role(20L, priority = 10, permissions = mapOf(PermissionKeys.MANAGE_ROLES to true)))
-            coEvery { fixture.inboxRepository.insert(fixture.connection, createCommand, capture(result)) } returns Unit
+            coEvery { fixture.inboxRepository.insert(createCommand, capture(result)) } returns Unit
 
             fixture.processor.process(createCommand)
 
-            assertEquals("FORBIDDEN", result.captured.getJsonObject("error").getString("code"))
-            coVerify(exactly = 0) { fixture.roleRepository.insertRole(any(), any(), any(), any(), any(), any(), any()) }
+            assertEquals("FORBIDDEN", result.captured.at("/error/code").stringValue())
+            coVerify(exactly = 0) { fixture.roleRepository.insertRole(any(), any(), any(), any(), any(), any()) }
         }
 
         @Test
@@ -116,33 +115,36 @@ class TeamRoleCommandProcessorTest {
                     createCommand.role,
                 ).copy(permissions = mapOf(PermissionKeys.MANAGE_GITHUB to true)),
             )
-            val result = slot<JsonObject>()
+            val result = slot<ObjectNode>()
             fixture.stubCommand(command, actorRole = "MEMBER", administrator = false)
-            coEvery { fixture.roleRepository.findMemberRoles(fixture.connection, command.teamId) } returns
+            coEvery { fixture.assignmentRepository.findMemberRoles(command.teamId) } returns
                 listOf(AccountTeamRole(command.actorId, command.teamId, 20L))
-            coEvery { fixture.roleRepository.findRoles(fixture.connection, command.teamId) } returns
+            coEvery { fixture.roleRepository.findRoles(command.teamId) } returns
                 listOf(role(20L, priority = 20, permissions = mapOf(PermissionKeys.MANAGE_ROLES to true)))
-            coEvery { fixture.roleRepository.findRoleByName(fixture.connection, command.teamId, "Reviewer") } returns
+            coEvery { fixture.roleRepository.findRoleByName(command.teamId, "Reviewer") } returns
                 null
-            coEvery { fixture.inboxRepository.insert(fixture.connection, command, capture(result)) } returns Unit
+            coEvery { fixture.inboxRepository.insert(command, capture(result)) } returns Unit
             fixture.processor.process(command)
-            assertEquals("FORBIDDEN", result.captured.getJsonObject("error").getString("code"))
-            coVerify(exactly = 0) { fixture.roleRepository.insertRole(any(), any(), any(), any(), any(), any(), any()) }
+            assertEquals("FORBIDDEN", result.captured.at("/error/code").stringValue())
+            coVerify(exactly = 0) { fixture.roleRepository.insertRole(any(), any(), any(), any(), any(), any()) }
         }
 
         @Test
         fun `같은 이름의 역할이 이미 있으면 중복 역할을 생성하지 않는다`() = runBlocking {
-            val result = slot<JsonObject>()
+            val result = slot<ObjectNode>()
             fixture.stubCommand(createCommand, actorRole = "OWNER")
             coEvery {
-                fixture.roleRepository.findRoleByName(fixture.connection, createCommand.teamId, "Reviewer")
+                fixture.roleRepository.findRoleByName(createCommand.teamId, "Reviewer")
             } returns role(30L)
-            coEvery { fixture.inboxRepository.insert(fixture.connection, createCommand, capture(result)) } returns Unit
+            coEvery { fixture.inboxRepository.insert(createCommand, capture(result)) } returns Unit
 
             fixture.processor.process(createCommand)
 
-            assertEquals("DUPLICATE_ROLE_NAME", result.captured.getJsonObject("error").getString("code"))
-            coVerify(exactly = 0) { fixture.roleRepository.insertRole(any(), any(), any(), any(), any(), any(), any()) }
+            assertEquals(
+                "DUPLICATE_ROLE_NAME",
+                result.captured.at("/error/code").stringValue(),
+            )
+            coVerify(exactly = 0) { fixture.roleRepository.insertRole(any(), any(), any(), any(), any(), any()) }
         }
     }
 
@@ -151,11 +153,10 @@ class TeamRoleCommandProcessorTest {
 
         @Test
         fun `할당 대상이 팀에서 제거됐으면 역할을 할당하지 않는다`() = runBlocking {
-            val result = slot<JsonObject>()
+            val result = slot<ObjectNode>()
             fixture.stubCommand(assignCommand, actorRole = "OWNER")
             coEvery {
-                fixture.memberRepository.find(
-                    fixture.connection,
+                fixture.memberRepository.findByTeamIdAndAccountIdForShare(
                     assignCommand.teamId,
                     requireNotNull(assignCommand.targetAccountId),
                 )
@@ -164,12 +165,15 @@ class TeamRoleCommandProcessorTest {
                 requireNotNull(assignCommand.targetMembershipVersion),
                 deleted = true,
             )
-            coEvery { fixture.inboxRepository.insert(fixture.connection, assignCommand, capture(result)) } returns Unit
+            coEvery { fixture.inboxRepository.insert(assignCommand, capture(result)) } returns Unit
 
             fixture.processor.process(assignCommand)
 
-            assertEquals("TARGET_NOT_MEMBER", result.captured.getJsonObject("error").getString("code"))
-            coVerify(exactly = 0) { fixture.roleRepository.assignRole(any(), any(), any(), any(), any()) }
+            assertEquals(
+                "TARGET_NOT_MEMBER",
+                result.captured.at("/error/code").stringValue(),
+            )
+            coVerify(exactly = 0) { fixture.assignmentRepository.assignRole(any(), any(), any(), any()) }
         }
     }
 
@@ -180,28 +184,34 @@ class TeamRoleCommandProcessorTest {
             roleId = 9L,
             role = requireNotNull(createCommand.role).copy(name = "@everyone"),
         )
-        val result = slot<JsonObject>()
+        val result = slot<ObjectNode>()
         fixture.stubCommand(command, actorRole = "OWNER")
-        coEvery { fixture.roleRepository.findRole(fixture.connection, command.teamId, 9L) } returns role(9L)
-        coEvery { fixture.inboxRepository.insert(fixture.connection, command, capture(result)) } returns Unit
+        coEvery { fixture.roleRepository.findRole(command.teamId, 9L) } returns role(9L)
+        coEvery { fixture.inboxRepository.insert(command, capture(result)) } returns Unit
 
         fixture.processor.process(command)
 
-        assertEquals("RESERVED_ROLE_NAME", result.captured.getJsonObject("error").getString("code"))
-        coVerify(exactly = 0) { fixture.roleRepository.updateRole(any(), any(), any(), any(), any(), any(), any()) }
+        assertEquals(
+            "RESERVED_ROLE_NAME",
+            result.captured.at("/error/code").stringValue(),
+        )
+        coVerify(exactly = 0) { fixture.roleRepository.updateRole(any(), any(), any(), any(), any(), any()) }
     }
 
     @Test
     fun `OWNER도 기본 역할을 삭제할 수 없다`() = runBlocking {
         val command = createCommand.copy(commandType = TeamRoleCommandType.DELETE, role = null, roleId = 9L)
-        val result = slot<JsonObject>()
+        val result = slot<ObjectNode>()
         fixture.stubCommand(command, actorRole = "OWNER")
-        coEvery { fixture.roleRepository.findRole(fixture.connection, command.teamId, 9L) } returns
+        coEvery { fixture.roleRepository.findRole(command.teamId, 9L) } returns
             role(9L).copy(isDefault = true)
-        coEvery { fixture.inboxRepository.insert(fixture.connection, command, capture(result)) } returns Unit
+        coEvery { fixture.inboxRepository.insert(command, capture(result)) } returns Unit
         fixture.processor.process(command)
-        assertEquals("DEFAULT_ROLE_PROTECTED", result.captured.getJsonObject("error").getString("code"))
-        coVerify(exactly = 0) { fixture.roleRepository.deleteRoleWithTombstone(any(), any(), any(), any()) }
+        assertEquals(
+            "DEFAULT_ROLE_PROTECTED",
+            result.captured.at("/error/code").stringValue(),
+        )
+        coVerify(exactly = 0) { fixture.roleRepository.deleteRoleWithTombstone(any(), any(), any()) }
     }
 
     @Test
@@ -212,28 +222,32 @@ class TeamRoleCommandProcessorTest {
             role = requireNotNull(createCommand.role).copy(permissions = mapOf("project_read" to true)),
         )
         fixture.stubCommand(command, actorRole = "OWNER")
-        coEvery { fixture.roleRepository.findRole(fixture.connection, command.teamId, 9L) } returns role(9L)
-        coEvery { fixture.roleRepository.findRoleByNameExceptId(any(), any(), any(), any()) } returns null
-        coEvery { fixture.roleRepository.updateRole(any(), any(), any(), any(), any(), any(), any()) } returns
+        coEvery { fixture.roleRepository.findRole(command.teamId, 9L) } returns role(9L)
+        coEvery { fixture.roleRepository.findRoleByNameExceptId(any(), any(), any()) } returns null
+        coEvery { fixture.roleRepository.updateRole(any(), any(), any(), any(), any(), any()) } returns
             role(9L, permissions = mapOf("project_read" to true))
 
         fixture.processor.process(command)
 
-        coVerify(exactly = 1) { fixture.teamAccess.refresh(fixture.connection, command.teamId) }
+        coVerify(exactly = 1) { fixture.teamAccess.refresh(command.teamId) }
     }
 
     private class Fixture {
         val roleRepository = mockk<TeamRoleRepository>()
+        val assignmentRepository = mockk<TeamRoleAssignmentRepository>()
         val memberRepository = mockk<TeamMemberProjectionRepository>()
         val inboxRepository = mockk<TeamRoleCommandInboxRepository>(relaxed = true)
         val outboxRepository = mockk<PreferenceOutboxRepository>(relaxed = true)
+        val transactionManager = mockk<PreferenceTransactionManager>()
         val readiness = mockk<ProjectionReadiness>()
-        val connection = mockk<SqlConnection>()
+
         val teamAccess = mockk<TeamAccessStateRepository>(relaxed = true)
         val processor = TeamRoleCommandProcessor(
             roleRepository,
+            assignmentRepository,
             memberRepository,
             inboxRepository,
+            transactionManager,
             outboxRepository,
             readiness,
             mockk<ChannelRolePolicyRepository>(relaxed = true),
@@ -243,18 +257,18 @@ class TeamRoleCommandProcessorTest {
         )
 
         fun stubCommand(command: TeamRoleCommand, actorRole: String, administrator: Boolean = true) {
-            coEvery { roleRepository.findMemberRoles(connection, command.teamId) } returns
+            coEvery { assignmentRepository.findMemberRoles(command.teamId) } returns
                 listOf(AccountTeamRole(command.actorId, command.teamId, 999L))
-            coEvery { roleRepository.findRoles(connection, command.teamId) } returns
+            coEvery { roleRepository.findRoles(command.teamId) } returns
                 listOf(role(999L, priority = Int.MAX_VALUE, permissions = mapOf("administrator" to administrator)))
             every { readiness.isReady } returns true
-            coEvery { outboxRepository.inTransaction<Unit>(any()) } coAnswers {
-                firstArg<suspend (SqlConnection) -> Unit>().invoke(connection)
+            coEvery { transactionManager.write<Unit>(any()) } coAnswers {
+                firstArg<suspend () -> Unit>().invoke()
             }
-            coEvery { inboxRepository.findMatches(connection, command) } returns
+            coEvery { inboxRepository.findMatches(command) } returns
                 ProcessedCommandMatches(null, null)
-            coEvery { roleRepository.isTeamDeleted(connection, command.teamId) } returns false
-            coEvery { memberRepository.find(connection, command.teamId, command.actorId) } returns
+            coEvery { roleRepository.isTeamDeleted(command.teamId) } returns false
+            coEvery { memberRepository.findByTeamIdAndAccountIdForShare(command.teamId, command.actorId) } returns
                 member(command.actorId, command.actorMembershipVersion, builtInRole = actorRole)
         }
     }

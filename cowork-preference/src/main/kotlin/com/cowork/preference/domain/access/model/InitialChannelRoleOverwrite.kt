@@ -1,5 +1,5 @@
 package com.cowork.preference.domain.access.model
 
-import io.vertx.core.json.JsonObject
+import tools.jackson.databind.node.ObjectNode
 
-data class InitialChannelRoleOverwrite(val roleId: Long, val permissions: JsonObject)
+data class InitialChannelRoleOverwrite(val roleId: Long, val permissions: ObjectNode)

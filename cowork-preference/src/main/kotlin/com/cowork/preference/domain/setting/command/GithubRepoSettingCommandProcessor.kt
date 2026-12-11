@@ -2,37 +2,40 @@ package com.cowork.preference.domain.setting.command
 
 import com.cowork.preference.domain.setting.cache.PreferenceCache
 import com.cowork.preference.domain.setting.cache.VersionedSettings
+import com.cowork.preference.domain.setting.command.entity.ProcessedGithubRepoSettingCommand
 import com.cowork.preference.domain.setting.command.model.GithubRepoSettingCommand
 import com.cowork.preference.domain.setting.command.model.GithubRepoSettingCommandEnvelope
 import com.cowork.preference.domain.setting.command.model.GithubRepoSettingCommandType
-import com.cowork.preference.domain.setting.command.model.ProcessedGithubRepoSettingCommand
 import com.cowork.preference.domain.setting.command.repository.GithubRepoSettingCommandInboxRepository
 import com.cowork.preference.domain.setting.event.SettingEvents
 import com.cowork.preference.domain.setting.model.ResourceType
 import com.cowork.preference.domain.setting.model.SettingSchema
 import com.cowork.preference.domain.setting.repository.PreferenceRepository
+import com.cowork.preference.global.database.PreferenceTransactionManager
+import com.cowork.preference.global.json.jsonMapper
 import com.cowork.preference.global.messaging.command.model.CommandQuarantineRecord
-import com.cowork.preference.global.outbox.PreferenceOutboxRepository
-import io.vertx.core.json.JsonObject
-import io.vertx.sqlclient.SqlConnection
+import com.cowork.preference.global.outbox.repository.PreferenceOutboxRepository
+import io.vaxcer.core.Component
+import tools.jackson.databind.node.ObjectNode
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 
+@Component
 class GithubRepoSettingCommandProcessor(
     private val preferenceRepository: PreferenceRepository,
-    private val inboxRepository: GithubRepoSettingCommandInboxRepository,
-    private val outboxRepository: PreferenceOutboxRepository,
-    private val cache: PreferenceCache,
+    private val githubRepoSettingCommandInboxRepository: GithubRepoSettingCommandInboxRepository,
+    private val preferenceTransactionManager: PreferenceTransactionManager,
+    private val preferenceOutboxRepository: PreferenceOutboxRepository,
+    private val preferenceCache: PreferenceCache,
 ) {
     suspend fun process(command: GithubRepoSettingCommand) {
-        val cacheAction = outboxRepository.inTransaction { connection ->
-            val matches = inboxRepository.findMatches(connection, command)
+        val cacheAction = preferenceTransactionManager.write {
+            val matches = githubRepoSettingCommandInboxRepository.findMatches(command)
             matches.byOperationId?.let { existing ->
-                return@inTransaction if (existing.matches(command)) {
-                    replay(connection, command.operationId, existing)
+                return@write if (existing.matches(command)) {
+                    replay(command.operationId, existing)
                 } else {
                     enqueueFailure(
-                        connection,
                         command.operationId,
                         command.idempotencyKey,
                         command.repoId,
@@ -43,11 +46,10 @@ class GithubRepoSettingCommandProcessor(
                 }
             }
             matches.byIdempotencyKey?.let { existing ->
-                return@inTransaction if (existing.matches(command)) {
-                    replay(connection, command.operationId, existing)
+                return@write if (existing.matches(command)) {
+                    replay(command.operationId, existing)
                 } else {
                     enqueueFailure(
-                        connection,
                         command.operationId,
                         command.idempotencyKey,
                         command.repoId,
@@ -59,12 +61,17 @@ class GithubRepoSettingCommandProcessor(
             }
 
             when (command.commandType) {
-                GithubRepoSettingCommandType.UPDATE -> applyUpdate(connection, command)
-                GithubRepoSettingCommandType.DELETE -> applyDelete(connection, command)
+                GithubRepoSettingCommandType.UPDATE -> applyUpdate(command)
+                GithubRepoSettingCommandType.DELETE -> applyDelete(command)
             }
         }
         when (cacheAction) {
-            is CacheAction.Set -> cache.setSettings(ResourceType.GITHUB_REPO, command.repoId, cacheAction.settings)
+            is CacheAction.Set -> preferenceCache.setSettings(
+                ResourceType.GITHUB_REPO,
+                command.repoId,
+                cacheAction.settings,
+            )
+
             CacheAction.None -> Unit
         }
     }
@@ -74,10 +81,9 @@ class GithubRepoSettingCommandProcessor(
         quarantineRecord: CommandQuarantineRecord,
         reason: String,
     ) {
-        outboxRepository.inTransaction { connection ->
-            if (!inboxRepository.quarantine(connection, quarantineRecord)) return@inTransaction
+        preferenceTransactionManager.write {
+            if (!githubRepoSettingCommandInboxRepository.quarantine(quarantineRecord)) return@write
             enqueueFailure(
-                connection,
                 envelope.operationId,
                 envelope.idempotencyKey,
                 envelope.repoId,
@@ -87,35 +93,31 @@ class GithubRepoSettingCommandProcessor(
         }
     }
 
-    private suspend fun replay(
-        connection: SqlConnection,
-        operationId: String,
-        existing: ProcessedGithubRepoSettingCommand,
-    ): CacheAction = when (existing.commandType) {
-        GithubRepoSettingCommandType.UPDATE -> {
-            val result = requireNotNull(existing.result) { "UPDATE inbox result is missing" }
-                .copy()
-                .put("operationId", operationId)
-            val occurredAt = Instant.parse(result.getString("occurredAt"))
-            outboxRepository.enqueue(
-                connection,
-                SettingEvents.githubRepoSettingResult(operationId, result, occurredAt),
-            )
-            currentState(connection, existing.repoId)
-        }
+    private suspend fun replay(operationId: String, existing: ProcessedGithubRepoSettingCommand): CacheAction =
+        when (existing.commandType) {
+            GithubRepoSettingCommandType.UPDATE -> {
+                val result = requireNotNull(existing.result) { "UPDATE inbox result is missing" }
+                    .deepCopy()
+                    .put("operationId", operationId)
+                val occurredAt = Instant.parse(result.get("occurredAt")?.stringValue(null))
+                preferenceOutboxRepository.enqueue(
+                    SettingEvents.githubRepoSettingResult(operationId, result, occurredAt),
+                )
+                currentState(existing.repoId)
+            }
 
-        GithubRepoSettingCommandType.DELETE -> {
-            require(existing.result == null) { "DELETE inbox must not contain a result" }
-            currentState(connection, existing.repoId)
+            GithubRepoSettingCommandType.DELETE -> {
+                require(existing.result == null) { "DELETE inbox must not contain a result" }
+                currentState(existing.repoId)
+            }
         }
-    }
 
     /**
      * 재처리 시 처음 처리 뒤의 캐시 기록이 빠졌을 수 있으므로 현재 DB 상태를 그 version으로 기록한다.
      * 처리된 명령은 설정 행이나 tombstone을 남기므로 상태가 없으면 기록할 값도 없다.
      */
-    private suspend fun currentState(connection: SqlConnection, repoId: Long): CacheAction {
-        val state = preferenceRepository.findGithubRepoSettingPage(connection, afterRepoId = repoId - 1, limit = 1)
+    private suspend fun currentState(repoId: Long): CacheAction {
+        val state = preferenceRepository.findGithubRepoSettingPage(afterRepoId = repoId - 1, limit = 1)
             .singleOrNull()
             ?.takeIf { it.repoId == repoId }
             ?: return CacheAction.None
@@ -123,7 +125,7 @@ class GithubRepoSettingCommandProcessor(
     }
 
     /** 삭제된 설정(null)은 조회와 같은 기본값으로 기록해, 삭제 전 값을 늦게 채우는 조회를 version으로 막는다. */
-    private fun cacheState(settings: JsonObject?, stateOccurredAt: Instant) = CacheAction.Set(
+    private fun cacheState(settings: ObjectNode?, stateOccurredAt: Instant) = CacheAction.Set(
         VersionedSettings(
             SettingSchema.resolve(ResourceType.GITHUB_REPO, settings),
             stateOccurredAt,
@@ -131,7 +133,6 @@ class GithubRepoSettingCommandProcessor(
     )
 
     private suspend fun enqueueFailure(
-        connection: SqlConnection,
         operationId: String,
         idempotencyKey: String,
         repoId: Long,
@@ -139,18 +140,20 @@ class GithubRepoSettingCommandProcessor(
         message: String,
     ) {
         val occurredAt = Instant.now().truncatedTo(ChronoUnit.MICROS)
-        val result = JsonObject()
+        val result = jsonMapper.createObjectNode()
             .put("schemaVersion", 1)
             .put("operationId", operationId)
             .put("idempotencyKey", idempotencyKey)
             .put("repoId", repoId)
             .put("status", "FAILED")
-            .put("settings", null)
-            .put("error", JsonObject().put("code", code).put("message", normalizedErrorMessage(message)))
-            .put("stateOccurredAt", null)
+            .putNull("settings")
+            .set(
+                "error",
+                jsonMapper.createObjectNode().put("code", code).put("message", normalizedErrorMessage(message)),
+            )
+            .putNull("stateOccurredAt")
             .put("occurredAt", occurredAt.toString())
-        outboxRepository.enqueue(
-            connection,
+        preferenceOutboxRepository.enqueue(
             SettingEvents.githubRepoSettingResult(operationId, result, occurredAt),
         )
     }
@@ -165,12 +168,11 @@ class GithubRepoSettingCommandProcessor(
     private fun normalizedErrorMessage(message: String): String =
         message.ifBlank { "invalid command" }.take(MAX_GITHUB_ERROR_MESSAGE_LENGTH)
 
-    private suspend fun applyUpdate(connection: SqlConnection, command: GithubRepoSettingCommand): CacheAction.Set {
+    private suspend fun applyUpdate(command: GithubRepoSettingCommand): CacheAction.Set {
         val labelAutoApply = requireNotNull(command.labelAutoApply) { "UPDATE label_auto_apply is required" }
         val update = preferenceRepository.upsertGithubRepoSettings(
-            client = connection,
             repoId = command.repoId,
-            settings = JsonObject().put("label_auto_apply", labelAutoApply),
+            settings = jsonMapper.createObjectNode().put("label_auto_apply", labelAutoApply),
         )
         val normalizedSettings = SettingSchema.resolve(ResourceType.GITHUB_REPO, update.settings)
         val state = SettingEvents.githubRepoSettingState(
@@ -180,30 +182,28 @@ class GithubRepoSettingCommandProcessor(
             snapshot = false,
         )
         val occurredAt = Instant.now().truncatedTo(ChronoUnit.MICROS)
-        val result = JsonObject()
+        val result = jsonMapper.createObjectNode()
             .put("schemaVersion", 1)
             .put("operationId", command.operationId)
             .put("idempotencyKey", command.idempotencyKey)
             .put("repoId", command.repoId)
             .put("status", "SUCCEEDED")
-            .put("settings", normalizedSettings)
-            .put("error", null)
+            .set("settings", normalizedSettings)
+            .putNull("error")
             .put("stateOccurredAt", update.stateOccurredAt.toString())
             .put("occurredAt", occurredAt.toString())
-        outboxRepository.enqueue(connection, state)
-        outboxRepository.enqueue(
-            connection,
+        preferenceOutboxRepository.enqueue(state)
+        preferenceOutboxRepository.enqueue(
             SettingEvents.githubRepoSettingResult(command.operationId, result, occurredAt),
         )
-        inboxRepository.insert(connection, command, result)
+        githubRepoSettingCommandInboxRepository.insert(command, result)
         return CacheAction.Set(VersionedSettings(normalizedSettings, update.stateOccurredAt))
     }
 
-    private suspend fun applyDelete(connection: SqlConnection, command: GithubRepoSettingCommand): CacheAction {
+    private suspend fun applyDelete(command: GithubRepoSettingCommand): CacheAction {
         require(command.labelAutoApply == null) { "DELETE settings must be absent" }
-        val stateOccurredAt = preferenceRepository.deleteGithubRepoSettings(connection, command.repoId)
-        outboxRepository.enqueue(
-            connection,
+        val stateOccurredAt = preferenceRepository.deleteGithubRepoSettings(command.repoId)
+        preferenceOutboxRepository.enqueue(
             SettingEvents.githubRepoSettingState(
                 repoId = command.repoId,
                 settings = null,
@@ -211,7 +211,7 @@ class GithubRepoSettingCommandProcessor(
                 snapshot = false,
             ),
         )
-        inboxRepository.insert(connection, command, null)
+        githubRepoSettingCommandInboxRepository.insert(command, null)
         return cacheState(null, stateOccurredAt)
     }
 

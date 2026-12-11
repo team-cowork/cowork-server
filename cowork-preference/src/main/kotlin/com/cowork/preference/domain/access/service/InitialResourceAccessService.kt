@@ -2,54 +2,58 @@ package com.cowork.preference.domain.access.service
 
 import com.cowork.preference.domain.access.permission.PermissionKeys
 import com.cowork.preference.domain.access.permission.RolePolicy
+import com.cowork.preference.domain.access.projection.channel.entity.ChannelLifecycleProjection
 import com.cowork.preference.domain.access.projection.channel.model.ChannelLifecycleEvent
-import com.cowork.preference.domain.access.projection.channel.model.ChannelLifecycleProjection
+import com.cowork.preference.domain.access.projection.project.entity.ProjectLifecycleProjection
 import com.cowork.preference.domain.access.projection.project.model.ProjectLifecycleEvent
-import com.cowork.preference.domain.access.projection.project.model.ProjectLifecycleProjection
 import com.cowork.preference.domain.access.projection.team.model.TeamMemberProjection
 import com.cowork.preference.domain.access.projection.team.repository.TeamMemberProjectionRepository
 import com.cowork.preference.domain.access.repository.InitialResourceAccessRepository
+import com.cowork.preference.domain.access.repository.ResourceAccessHistoryRepository
 import com.cowork.preference.domain.channelrole.event.ChannelRolePolicyEvents
 import com.cowork.preference.domain.channelrole.model.ChannelRolePermissionResolver
 import com.cowork.preference.domain.channelrole.repository.ChannelRolePolicyRepository
 import com.cowork.preference.domain.projectrole.repository.ProjectRoleRepository
 import com.cowork.preference.domain.teamrole.repository.TeamRoleRepository
+import com.cowork.preference.global.json.jsonMapper
 import com.cowork.preference.global.logging.logger
-import com.cowork.preference.global.outbox.PreferenceOutboxRepository
+import com.cowork.preference.global.outbox.repository.PreferenceOutboxRepository
 import com.cowork.preference.global.projection.readiness.ProjectionReadiness
-import io.vertx.core.json.JsonObject
-import io.vertx.sqlclient.SqlClient
+import io.vaxcer.core.Qualifier
+import io.vaxcer.core.Service
+import tools.jackson.databind.node.ObjectNode
 import java.time.Instant
 
+@Service
 class InitialResourceAccessService(
-    private val ledger: InitialResourceAccessRepository,
-    private val members: TeamMemberProjectionRepository,
-    private val roles: TeamRoleRepository,
-    private val channelPolicies: ChannelRolePolicyRepository,
-    private val projectRoles: ProjectRoleRepository,
-    private val outbox: PreferenceOutboxRepository,
-    private val teamReadiness: ProjectionReadiness,
+    private val initialResourceAccessRepository: InitialResourceAccessRepository,
+    private val resourceAccessHistoryRepository: ResourceAccessHistoryRepository,
+    private val teamMemberProjectionRepository: TeamMemberProjectionRepository,
+    private val teamRoleRepository: TeamRoleRepository,
+    private val channelRolePolicyRepository: ChannelRolePolicyRepository,
+    private val projectRoleRepository: ProjectRoleRepository,
+    private val preferenceOutboxRepository: PreferenceOutboxRepository,
+    @Qualifier("teamReadiness") private val teamReadiness: ProjectionReadiness,
 ) {
 
-    suspend fun channel(client: SqlClient, event: ChannelLifecycleEvent, current: ChannelLifecycleProjection) {
+    suspend fun channel(event: ChannelLifecycleEvent, current: ChannelLifecycleProjection) {
         if (event.deleted || current.deleted) {
-            ledger.claim(client, "CHANNEL", event.channelId)
+            initialResourceAccessRepository.claim("CHANNEL", event.channelId)
             return
         }
         val seed = event.initialRolePolicySeed ?: return
-        if (!ledger.claim(client, "CHANNEL", event.channelId)) return
+        if (!initialResourceAccessRepository.claim("CHANNEL", event.channelId)) return
         val teamId = event.teamId ?: return
-        if (current.teamId != teamId || roles.isTeamDeleted(client, teamId)) return
+        if (current.teamId != teamId || teamRoleRepository.isTeamDeleted(teamId)) return
         val actor = actor(
-            client,
             teamId,
             seed.actorId,
             seed.actorMembershipVersion,
             seed.actorAuthorizationVersion,
         ) ?: return
-        if (ledger.hasChannelPolicyHistory(client, teamId, event.channelId)) return
-        val actorRoles = roles.findAccountRoles(client, teamId, seed.actorId)
-        val teamRoles = roles.findRoles(client, teamId).associateBy { it.id }
+        if (resourceAccessHistoryRepository.hasChannelPolicyHistory(teamId, event.channelId)) return
+        val actorRoles = teamRoleRepository.findAccountRoles(teamId, seed.actorId)
+        val teamRoles = teamRoleRepository.findRoles(teamId).associateBy { it.id }
         val survivingOverwrites = seed.overwrites.filter { it.roleId in teamRoles }
         if (survivingOverwrites.size != seed.overwrites.size) {
             logger().warn(
@@ -76,7 +80,10 @@ class InitialResourceAccessService(
             ) {
                 return skip("Creator no longer has channel management permission")
             }
-            if (survivingOverwrites.any { overwrite -> overwrite.permissions.fieldNames().any { !allowed(it) } }) {
+            if (survivingOverwrites.any { overwrite ->
+                    overwrite.permissions.propertyNames().any { !allowed(it) }
+                }
+            ) {
                 return skip("Creator does not hold the remaining overwrite permissions")
             }
             val accessPermission = when (current.channelType) {
@@ -90,7 +97,7 @@ class InitialResourceAccessService(
                     ChannelRolePermissionResolver.RolePermission(
                         role.isDefault,
                         role.permissions[accessPermission] == true,
-                        overwrites[role.id]?.permissions?.getBoolean(accessPermission),
+                        overwrites[role.id]?.permissions?.get(accessPermission)?.booleanValueOpt()?.orElse(null),
                     )
                 },
                 accessPermission,
@@ -99,15 +106,13 @@ class InitialResourceAccessService(
             if (!canAccess) return skip("Remaining overwrites do not grant creator access")
         }
         for ((roleId, permissions) in survivingOverwrites) {
-            val state = channelPolicies.upsertPolicy(
-                client,
+            val state = channelRolePolicyRepository.upsertPolicy(
                 teamId,
                 event.channelId,
                 roleId,
                 permissions,
             )
-            outbox.enqueue(
-                client,
+            preferenceOutboxRepository.enqueue(
                 ChannelRolePolicyEvents.channelRolePolicyState(
                     teamId,
                     event.channelId,
@@ -120,50 +125,53 @@ class InitialResourceAccessService(
         }
     }
 
-    suspend fun project(client: SqlClient, event: ProjectLifecycleEvent, current: ProjectLifecycleProjection): Boolean {
+    suspend fun project(event: ProjectLifecycleEvent, current: ProjectLifecycleProjection): Boolean {
         if (event.deleted || current.deleted) {
-            ledger.claim(client, "PROJECT", event.projectId)
+            initialResourceAccessRepository.claim("PROJECT", event.projectId)
             return false
         }
         val seed = event.initialReadGrant ?: return false
-        if (!ledger.claim(client, "PROJECT", event.projectId)) return false
+        if (!initialResourceAccessRepository.claim("PROJECT", event.projectId)) return false
         if (current.teamId != event.teamId || current.createdBy != seed.accountId || !current.isPrivate) return false
-        if (roles.isTeamDeleted(client, event.teamId)) return false
+        if (teamRoleRepository.isTeamDeleted(event.teamId)) return false
         val actor = actor(
-            client,
             event.teamId,
             seed.accountId,
             seed.sourceMembershipVersion,
             seed.sourceAuthorizationVersion,
         ) ?: return false
-        if (roles.findAccountRoles(client, event.teamId, actor.accountId).any {
+        if (teamRoleRepository.findAccountRoles(event.teamId, actor.accountId).any {
                 RolePolicy.allows(it.permissions, "administrator")
             } ||
-            ledger.hasProjectAccessHistory(client, event.projectId)
+            resourceAccessHistoryRepository.hasProjectAccessHistory(event.projectId)
         ) {
             return false
         }
-        val actorRoles = roles.findAccountRoles(client, event.teamId, seed.accountId)
+        val actorRoles = teamRoleRepository.findAccountRoles(event.teamId, seed.accountId)
         if (listOf(PermissionKeys.MANAGE_PROJECTS, PermissionKeys.PROJECT_READ).any { permission ->
                 actorRoles.none { it.permissions[permission] == true }
             }
         ) {
             return false
         }
-        projectRoles.insertRole(event.projectId, INITIAL_PROJECT_ROLE_NAME, JsonObject().put("read", true), 0, client)
-        projectRoles.assignRole(seed.accountId, event.projectId, INITIAL_PROJECT_ROLE_NAME, client)
+        projectRoleRepository.insertRole(
+            event.projectId,
+            INITIAL_PROJECT_ROLE_NAME,
+            jsonMapper.createObjectNode().put("read", true),
+            0,
+        )
+        projectRoleRepository.assignRole(seed.accountId, event.projectId, INITIAL_PROJECT_ROLE_NAME)
         return true
     }
 
     private suspend fun actor(
-        client: SqlClient,
         teamId: Long,
         accountId: Long,
         membershipVersion: Instant,
         authorizationVersion: Instant,
     ): TeamMemberProjection? {
         check(teamReadiness.isReady) { "Team projection is not ready for initial access" }
-        val member = members.find(client, teamId, accountId)
+        val member = teamMemberProjectionRepository.findByTeamIdAndAccountIdForShare(teamId, accountId)
         check(member != null && !member.sourceOccurredAt.isBefore(membershipVersion)) {
             "Team membership is behind initial access version"
         }

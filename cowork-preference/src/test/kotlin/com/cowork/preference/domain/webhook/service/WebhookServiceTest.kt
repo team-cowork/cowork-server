@@ -1,17 +1,26 @@
 package com.cowork.preference.domain.webhook.service
 
 import com.cowork.preference.domain.access.exception.ResourceAccessDeniedException
-import com.cowork.preference.domain.access.projection.channel.model.ChannelLifecycleProjection
+import com.cowork.preference.domain.access.projection.channel.entity.ChannelLifecycleProjection
 import com.cowork.preference.domain.access.projection.channel.repository.ChannelLifecycleProjectionRepository
 import com.cowork.preference.domain.access.service.ChannelAccessGuard
+import com.cowork.preference.domain.webhook.entity.Webhook
 import com.cowork.preference.domain.webhook.exception.WebhookRequestException
-import com.cowork.preference.domain.webhook.model.Webhook
 import com.cowork.preference.domain.webhook.model.WebhookOperation
+import com.cowork.preference.domain.webhook.presentation.data.request.UpdateWebhookRequest
+import com.cowork.preference.domain.webhook.repository.WebhookOperationRepository
 import com.cowork.preference.domain.webhook.repository.WebhookRepository
 import com.cowork.preference.domain.webhook.security.WebhookSecrets
 import com.cowork.preference.domain.webhook.security.WebhookUrlSigner
+import com.cowork.preference.domain.webhook.service.impl.ChangeWebhookSecurityModeServiceImpl
+import com.cowork.preference.domain.webhook.service.impl.CreateWebhookServiceImpl
+import com.cowork.preference.domain.webhook.service.impl.QueryWebhooksServiceImpl
+import com.cowork.preference.domain.webhook.service.impl.RotateWebhookExecutionIdServiceImpl
+import com.cowork.preference.domain.webhook.service.impl.UpdateWebhookServiceImpl
+import com.cowork.preference.global.database.PreferenceTransactionManager
+import com.cowork.preference.global.json.jsonMapper
 import com.cowork.preference.global.messaging.event.PreferenceEvent
-import com.cowork.preference.global.outbox.PreferenceOutboxRepository
+import com.cowork.preference.global.outbox.repository.PreferenceOutboxRepository
 import com.cowork.preference.global.projection.readiness.ProjectionReadinessView
 import com.cowork.preference.global.security.RequesterContext
 import io.mockk.coEvery
@@ -19,25 +28,25 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
-import io.vertx.core.json.JsonObject
-import io.vertx.sqlclient.Pool
-import io.vertx.sqlclient.SqlConnection
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.node.ObjectNode
 import java.time.Instant
 import java.util.Base64
 import java.util.UUID
 
 class WebhookServiceTest {
-    private val pool = mockk<Pool>()
+
     private val repository = mockk<WebhookRepository>(relaxed = true)
+    private val operationRepository = mockk<WebhookOperationRepository>(relaxed = true)
     private val channels = mockk<ChannelLifecycleProjectionRepository>()
     private val guard = mockk<ChannelAccessGuard>(relaxed = true)
     private val outbox = mockk<PreferenceOutboxRepository>(relaxed = true)
+    private val transactionManager = mockk<PreferenceTransactionManager>()
     private val readiness = mockk<ProjectionReadinessView>()
-    private val connection = mockk<SqlConnection>()
+
     private val secrets = WebhookSecrets(Base64.getEncoder().encodeToString(ByteArray(32) { 7 }))
     private val urlSigner = WebhookUrlSigner("CwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCws=")
     private val requester = RequesterContext(3)
@@ -45,267 +54,427 @@ class WebhookServiceTest {
     private val executionId = UUID.fromString("5b30857f-0bfa-48b5-ac0b-5c64e28078d1")
     private val nextExecutionId = UUID.fromString("6cf6eda2-99a4-4f45-9bc9-14292c607df0")
     private val original = Webhook(7, 11, "bot", null, false, null, true, false, 3, now, now, null, executionId)
-    private lateinit var service: WebhookService
+    private lateinit var queryWebhooksService: QueryWebhooksService
+    private lateinit var createWebhookService: CreateWebhookService
+    private lateinit var updateWebhookService: UpdateWebhookService
+    private lateinit var changeWebhookSecurityModeService: ChangeWebhookSecurityModeService
+    private lateinit var rotateWebhookExecutionIdService: RotateWebhookExecutionIdService
     private var committed = false
+
+    private fun patch(json: String): UpdateWebhookRequest = jsonMapper.readValue(json, UpdateWebhookRequest::class.java)
+
+    private fun configureServices(signer: WebhookUrlSigner) {
+        val access = WebhookAccess(guard, channels, repository, readiness)
+        val replay = WebhookOperationReplay(repository, operationRepository, secrets)
+        queryWebhooksService = QueryWebhooksServiceImpl(access, signer, repository)
+        createWebhookService =
+            CreateWebhookServiceImpl(access, replay, signer, repository, transactionManager, outbox, secrets)
+        updateWebhookService = UpdateWebhookServiceImpl(access, signer, repository, transactionManager, outbox)
+        changeWebhookSecurityModeService =
+            ChangeWebhookSecurityModeServiceImpl(
+                access,
+                replay,
+                signer,
+                repository,
+                transactionManager,
+                outbox,
+                secrets,
+            )
+        rotateWebhookExecutionIdService =
+            RotateWebhookExecutionIdServiceImpl(access, replay, signer, repository, transactionManager, outbox)
+    }
 
     @BeforeEach
     fun setup() {
         every { readiness.isReady } returns true
-        coEvery { outbox.inTransaction<JsonObject>(any()) } coAnswers {
-            firstArg<suspend (SqlConnection) -> JsonObject>().invoke(connection).also { committed = true }
+        coEvery { transactionManager.write<ObjectNode>(any()) } coAnswers {
+            firstArg<suspend () -> ObjectNode>().invoke().also { committed = true }
         }
-        coEvery { channels.findForUpdate(connection, 11) } returns
+        coEvery { channels.findForUpdate(11) } returns
             ChannelLifecycleProjection(11, 2, false, now, false, "TEXT")
-        coEvery { repository.findForUpdate(connection, 7) } returns original
-        coEvery { repository.findOperation(any(), any(), any()) } returns null
-        coEvery { repository.now(connection) } returns now
-        service = WebhookService(pool, repository, channels, guard, outbox, readiness, secrets, urlSigner)
+        coEvery { repository.findByIdForUpdate(7) } returns original
+        coEvery { operationRepository.findByActorIdAndIdempotencyKey(any(), any()) } returns null
+        coEvery { repository.now() } returns now
+        configureServices(urlSigner)
+    }
+
+    @Test
+    fun `웹훅 수정은 JSON 입력의 자료형과 필드별 오류 순서를 보존한다`() {
+        val errors = mapOf(
+            """{"isActive":"true"}""" to "isActive 값은 boolean이어야 합니다.",
+            """{"name":null,"isActive":1}""" to "웹훅 이름은 1자 이상 100자 이하여야 합니다.",
+            """{"avatarUrl":15}""" to "웹훅 아바타 주소는 512자 이하여야 합니다.",
+            """{"extra":null,"name":null}""" to "지원하지 않는 웹훅 설정입니다.",
+            """{"extra":true,"isSecure":null}""" to "보안 모드는 전용 API에서 변경해야 합니다.",
+        )
+        for ((input, message) in errors) {
+            val error = assertThrows(WebhookRequestException::class.java) { patch(input).toPatch() }
+            assertEquals(400, error.status)
+            assertEquals(message, error.message)
+        }
+        val patched = patch("""{"avatarUrl":"new.png","isActive":false}""").toPatch().applyTo(original)
+        assertEquals("new.png", patched.avatarUrl)
+        assertFalse(patched.isActive)
     }
 
     @Test
     fun `보안 웹훅 생성은 hash와 암호화된 재생 응답만 저장한다`() = runBlocking {
         val event = slot<PreferenceEvent>()
-        val response = slot<JsonObject>()
+        val response = slot<ObjectNode>()
+        val requestHash = slot<String>()
         val ciphertext = slot<String>()
-        coEvery { repository.create(connection, 11, 3, any(), any()) } coAnswers {
-            original.copy(isSecure = true, secretHash = arg(4))
+        coEvery { repository.create(11, 3, any(), any()) } coAnswers {
+            original.copy(isSecure = true, secretHash = arg(3))
         }
-        coEvery { outbox.enqueue(connection, capture(event)) } returns Unit
+        coEvery { outbox.enqueue(capture(event)) } returns Unit
         coEvery {
-            repository.saveOperation(connection, 3, "create", any(), capture(response), capture(ciphertext))
+            operationRepository.save(3, "create", capture(requestHash), capture(response), capture(ciphertext))
         } returns
             Unit
-        val result = service.create(11, requester, JsonObject().put("name", "bot").put("isSecure", true), "create")
-        val token = result.getString("token")
-        assertEquals(executionId.toString(), result.getString("executionId"))
-        assertEquals(executionId.toString(), event.captured.payload.getString("executionId"))
+        val result = createWebhookService.execute(
+            11,
+            requester,
+            jsonMapper.createObjectNode().put("name", "bot").put("isSecure", true),
+            "create",
+        )
+        val token = requireNotNull(result.get("token")?.stringValue(null))
+        assertEquals(executionId.toString(), result.get("executionId")?.stringValue(null))
+        assertEquals(executionId.toString(), event.captured.payload.get("executionId")?.stringValue(null))
         assertEquals(32, Base64.getUrlDecoder().decode(token).size)
-        assertEquals(WebhookSecrets.hash(token), event.captured.payload.getString("secretHash"))
-        assertFalse(event.captured.payload.encode().contains(token))
-        assertNull(response.captured.getString("token"))
-        assertNull(response.captured.getString("executionPath"))
-        assertNull(event.captured.payload.getString("executionPath"))
-        assertEquals(urlSigner.executionPath(executionId.toString()), result.getString("executionPath"))
+        assertEquals(WebhookSecrets.hash(token), event.captured.payload.get("secretHash")?.stringValue(null))
+        assertFalse(event.captured.payload.toString().contains(token))
+        assertEquals(
+            WebhookSecrets.hash("""CREATE:11:{"name":"bot","avatarUrl":null,"isSecure":true,"isActive":true}"""),
+            requestHash.captured,
+        )
+        assertNull(response.captured.get("token")?.stringValue(null))
+        assertNull(response.captured.get("executionPath")?.stringValue(null))
+        assertNull(event.captured.payload.get("executionPath")?.stringValue(null))
+        assertEquals(urlSigner.executionPath(executionId.toString()), result.get("executionPath")?.stringValue(null))
         assertFalse(ciphertext.captured.contains(token))
         assertTrue(committed)
+    }
+
+    @Test
+    fun `발급한 웹훅 식별자가 JSON 안전 정수 범위를 넘으면 503을 반환하고 저장을 취소한다`() = runBlocking {
+        coEvery { repository.create(11, 3, any(), null) } returns original.copy(id = 9_007_199_254_740_992L)
+
+        val failure = runCatching {
+            createWebhookService.execute(11, requester, jsonMapper.createObjectNode().put("name", "bot"), "overflow")
+        }.exceptionOrNull()
+
+        assertEquals(503, (failure as? WebhookRequestException)?.status)
+        assertFalse(committed)
+        coVerify(exactly = 0) { outbox.enqueue(any()) }
+        coVerify(exactly = 0) { operationRepository.save(3, "overflow", any(), any(), null) }
     }
 
     @Test
     fun `일반 수정은 null을 포함한 isSecure 존재를 거부한다`() = runBlocking {
         for (value in listOf(null, true, false)) {
             val failure = runCatching {
-                service.patch(11, 7, requester, JsonObject().put("isSecure", value))
+                updateWebhookService.execute(
+                    11,
+                    7,
+                    requester,
+                    patch(jsonMapper.createObjectNode().put("isSecure", value).toString()),
+                )
             }.exceptionOrNull()
             assertEquals(400, (failure as WebhookRequestException).status)
         }
-        coVerify(exactly = 0) { repository.patch(any(), any(), any()) }
+        coVerify(exactly = 0) { repository.updateDetails(any()) }
+    }
+
+    @Test
+    fun `웹훅 수정 시 생략한 아바타는 유지하고 null로 지정한 아바타는 해제한다`() = runBlocking {
+        val existing = original.copy(avatarUrl = "avatar")
+        coEvery { repository.findByIdForUpdate(7) } returns existing
+        coEvery { repository.updateDetails(any()) } coAnswers { firstArg<Webhook>() }
+
+        val renamed = updateWebhookService.execute(11, 7, requester, patch("""{"name":"renamed"}"""))
+        val cleared = updateWebhookService.execute(11, 7, requester, patch("""{"avatarUrl":null}"""))
+        val unchanged = updateWebhookService.execute(11, 7, requester, patch("{}"))
+
+        assertEquals("avatar", renamed.get("avatarUrl")?.stringValue(null))
+        assertNull(cleared.get("avatarUrl")?.stringValue(null))
+        assertEquals("avatar", unchanged.get("avatarUrl")?.stringValue(null))
+        coVerify(exactly = 1) { repository.updateDetails(existing.copy(name = "renamed")) }
+        coVerify(exactly = 1) { repository.updateDetails(existing.copy(avatarUrl = null)) }
+        coVerify(exactly = 2) { outbox.enqueue(any()) }
     }
 
     @Test
     fun `최초 전환은 즉시 허용하고 새 secret을 한 번 발급한다`() = runBlocking {
-        coEvery { repository.changeMode(connection, original, true, any(), now) } coAnswers {
-            original.copy(isSecure = true, secretHash = arg(3), modeChangedAt = now)
+        coEvery { repository.changeMode(original, true, any(), now) } coAnswers {
+            original.copy(isSecure = true, secretHash = arg(2), modeChangedAt = now)
         }
-        val result = service.changeMode(11, 7, requester, JsonObject().put("isSecure", true), "first")
-        assertNotNull(result.getString("token"))
-        assertEquals(urlSigner.executionPath(executionId.toString()), result.getString("executionPath"))
-        assertEquals(executionId.toString(), result.getString("executionId"))
-        coVerify(exactly = 1) { repository.changeMode(connection, original, true, any(), now) }
-        coVerify { guard.requireSettingsManager(connection, 11, requester) }
+        val result = changeWebhookSecurityModeService.execute(
+            11,
+            7,
+            requester,
+            jsonMapper.createObjectNode().put("isSecure", true),
+            "first",
+        )
+        assertNotNull(result.get("token")?.stringValue(null))
+        assertEquals(urlSigner.executionPath(executionId.toString()), result.get("executionPath")?.stringValue(null))
+        assertEquals(executionId.toString(), result.get("executionId")?.stringValue(null))
+        coVerify(exactly = 1) { repository.changeMode(original, true, any(), now) }
+        coVerify(exactly = 2) { guard.requireSettingsManager(11, requester) }
     }
 
     @Test
     fun `같은 모드는 cooldown 중에도 rotation과 timestamp 갱신 없이 성공한다`() = runBlocking {
         val current = original.copy(isSecure = true, secretHash = "a".repeat(64), modeChangedAt = now.minusSeconds(1))
-        coEvery { repository.findForUpdate(connection, 7) } returns current
-        val result = service.changeMode(11, 7, requester, JsonObject().put("isSecure", true), "noop")
-        assertTrue(result.getBoolean("isSecure"))
-        assertNull(result.getString("token"))
-        coVerify(exactly = 0) { repository.changeMode(any(), any(), any(), any(), any()) }
-        coVerify(exactly = 0) { outbox.enqueue(any(), any()) }
-        coVerify(exactly = 0) { repository.now(any()) }
+        coEvery { repository.findByIdForUpdate(7) } returns current
+        val result = changeWebhookSecurityModeService.execute(
+            11,
+            7,
+            requester,
+            jsonMapper.createObjectNode().put("isSecure", true),
+            "noop",
+        )
+        assertEquals(true, result.get("isSecure")?.booleanValueOpt()?.orElse(null))
+        assertNull(result.get("token")?.stringValue(null))
+        coVerify(exactly = 0) { repository.changeMode(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { outbox.enqueue(any()) }
+        coVerify(exactly = 0) { repository.now() }
     }
 
     @Test
     fun `30초 미만 전환 거절은 commit되고 같은 key는 시간이 지나도 거절을 재생한다`() = runBlocking {
         val current = original.copy(modeChangedAt = now.minusSeconds(10))
-        val saved = slot<JsonObject>()
+        val saved = slot<ObjectNode>()
         val requestHash = slot<String>()
-        coEvery { repository.findForUpdate(connection, 7) } returns current
+        coEvery { repository.findByIdForUpdate(7) } returns current
         coEvery {
-            repository.saveOperation(connection, 3, "cooldown", capture(requestHash), capture(saved), null)
+            operationRepository.save(3, "cooldown", capture(requestHash), capture(saved), null)
         } returns
             Unit
         val failure = runCatching {
-            service.changeMode(11, 7, requester, JsonObject().put("isSecure", true), "cooldown")
+            changeWebhookSecurityModeService.execute(
+                11,
+                7,
+                requester,
+                jsonMapper.createObjectNode().put("isSecure", true),
+                "cooldown",
+            )
         }.exceptionOrNull() as WebhookRequestException
         assertEquals(429, failure.status)
         assertEquals(now.plusSeconds(20), failure.nextAllowedAt)
         assertTrue(committed)
-        coEvery { repository.findOperation(connection, 3, "cooldown") } returns
+        coEvery { operationRepository.findByActorIdAndIdempotencyKey(3, "cooldown") } returns
             WebhookOperation(requestHash.captured, saved.captured, null, now)
-        coEvery { repository.now(connection) } returns now.plusSeconds(90)
+        coEvery { repository.now() } returns now.plusSeconds(90)
         val replay = runCatching {
-            service.changeMode(11, 7, requester, JsonObject().put("isSecure", true), "cooldown")
+            changeWebhookSecurityModeService.execute(
+                11,
+                7,
+                requester,
+                jsonMapper.createObjectNode().put("isSecure", true),
+                "cooldown",
+            )
         }.exceptionOrNull() as WebhookRequestException
         assertEquals(429, replay.status)
         assertEquals(failure.nextAllowedAt, replay.nextAllowedAt)
-        coVerify(exactly = 0) { repository.changeMode(any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { repository.changeMode(any(), any(), any(), any()) }
     }
 
     @Test
     fun `30초 경계 직전의 짧은 잔여 시간도 전환을 허용하지 않는다`() = runBlocking {
-        coEvery { repository.findForUpdate(connection, 7) } returns
+        coEvery { repository.findByIdForUpdate(7) } returns
             original.copy(modeChangedAt = now.minusSeconds(30).plusNanos(1))
         val failure = runCatching {
-            service.changeMode(11, 7, requester, JsonObject().put("isSecure", true), "boundary")
+            changeWebhookSecurityModeService.execute(
+                11,
+                7,
+                requester,
+                jsonMapper.createObjectNode().put("isSecure", true),
+                "boundary",
+            )
         }.exceptionOrNull()
         assertEquals(429, (failure as WebhookRequestException).status)
-        coVerify(exactly = 0) { repository.changeMode(any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { repository.changeMode(any(), any(), any(), any()) }
     }
 
     @Test
     fun `정확히 30초가 지나면 전환하고 다음 cooldown을 시작한다`() = runBlocking {
         val current = original.copy(modeChangedAt = now.minusSeconds(30))
-        coEvery { repository.findForUpdate(connection, 7) } returns current
-        coEvery { repository.changeMode(connection, current, true, any(), now) } coAnswers {
-            current.copy(isSecure = true, secretHash = arg(3), modeChangedAt = now)
+        coEvery { repository.findByIdForUpdate(7) } returns current
+        coEvery { repository.changeMode(current, true, any(), now) } coAnswers {
+            current.copy(isSecure = true, secretHash = arg(2), modeChangedAt = now)
         }
-        service.changeMode(11, 7, requester, JsonObject().put("isSecure", true), "allowed")
-        coVerify { repository.changeMode(connection, current, true, any(), now) }
+        changeWebhookSecurityModeService.execute(
+            11,
+            7,
+            requester,
+            jsonMapper.createObjectNode().put("isSecure", true),
+            "allowed",
+        )
+        coVerify { repository.changeMode(current, true, any(), now) }
     }
 
     @Test
     fun `발급 후 24시간 직전까지 전환 재생은 같은 비밀키를 반환하고 다시 변경하지 않는다`() = runBlocking {
         val token = "original-secret"
         val hash = WebhookSecrets.hash("MODE:11:7:true")
-        coEvery { repository.findOperation(connection, 3, "retry") } returns WebhookOperation(
+        coEvery { operationRepository.findByActorIdAndIdempotencyKey(3, "retry") } returns WebhookOperation(
             hash,
             original.copy(isSecure = true).response(),
             secrets.encrypt(token, "3:retry:$hash"),
             now.minusSeconds(24 * 60 * 60).plusNanos(1),
         )
-        val result = service.changeMode(11, 7, requester, JsonObject().put("isSecure", true), "retry")
-        assertEquals(token, result.getString("token"))
-        assertEquals(urlSigner.executionPath(executionId.toString()), result.getString("executionPath"))
-        assertEquals(executionId.toString(), result.getString("executionId"))
-        coVerify(exactly = 0) { repository.changeMode(any(), any(), any(), any(), any()) }
-        coVerify { guard.requireSettingsManager(connection, 11, requester) }
+        val result = changeWebhookSecurityModeService.execute(
+            11,
+            7,
+            requester,
+            jsonMapper.createObjectNode().put("isSecure", true),
+            "retry",
+        )
+        assertEquals(token, result.get("token")?.stringValue(null))
+        assertEquals(urlSigner.executionPath(executionId.toString()), result.get("executionPath")?.stringValue(null))
+        assertEquals(executionId.toString(), result.get("executionId")?.stringValue(null))
+        coVerify(exactly = 0) { repository.changeMode(any(), any(), any(), any()) }
+        coVerify(exactly = 2) { guard.requireSettingsManager(11, requester) }
     }
 
     @Test
     fun `발급 후 정확히 24시간부터 보안 모드 재시도는 비밀키 없이 기존 결과만 반환한다`() = runBlocking {
         val hash = WebhookSecrets.hash("MODE:11:7:true")
-        coEvery { repository.findOperation(connection, 3, "expired") } returns WebhookOperation(
+        coEvery { operationRepository.findByActorIdAndIdempotencyKey(3, "expired") } returns WebhookOperation(
             hash,
             original.copy(isSecure = true).response(),
             secrets.encrypt("expired-secret", "3:expired:$hash"),
             now.minusSeconds(24 * 60 * 60),
         )
-        val result = service.changeMode(11, 7, requester, JsonObject().put("isSecure", true), "expired")
-        assertNull(result.getString("token"))
-        assertTrue(result.getBoolean("isSecure"))
-        coVerify(exactly = 0) { repository.changeMode(any(), any(), any(), any(), any()) }
-        coVerify { guard.requireSettingsManager(connection, 11, requester) }
+        val result = changeWebhookSecurityModeService.execute(
+            11,
+            7,
+            requester,
+            jsonMapper.createObjectNode().put("isSecure", true),
+            "expired",
+        )
+        assertNull(result.get("token")?.stringValue(null))
+        assertEquals(true, result.get("isSecure")?.booleanValueOpt()?.orElse(null))
+        coVerify(exactly = 0) { repository.changeMode(any(), any(), any(), any()) }
+        coVerify(exactly = 2) { guard.requireSettingsManager(11, requester) }
     }
 
     @Test
     fun `발급 응답이 만료된 생성 요청을 반복해도 웹훅을 중복 생성하지 않는다`() = runBlocking {
         var operation: WebhookOperation? = null
-        coEvery { repository.findOperation(connection, 3, "create-once") } coAnswers { operation }
-        coEvery { repository.create(connection, 11, 3, any(), any()) } coAnswers {
-            original.copy(isSecure = true, secretHash = arg(4))
+        coEvery { operationRepository.findByActorIdAndIdempotencyKey(3, "create-once") } coAnswers { operation }
+        coEvery { repository.create(11, 3, any(), any()) } coAnswers {
+            original.copy(isSecure = true, secretHash = arg(3))
         }
-        coEvery { repository.saveOperation(connection, 3, "create-once", any(), any(), any()) } coAnswers {
-            operation = WebhookOperation(arg(3), arg(4), arg(5), now)
+        coEvery { operationRepository.save(3, "create-once", any(), any(), any()) } coAnswers {
+            operation = WebhookOperation(arg(2), arg(3), arg(4), now)
         }
-        val input = JsonObject().put("name", "bot").put("isSecure", true)
-        val first = service.create(11, requester, input, "create-once")
-        assertNotNull(first.getString("token"))
-        coEvery { repository.now(connection) } returns now.plusSeconds(24 * 60 * 60 + 1)
+        val input = jsonMapper.createObjectNode().put("name", "bot").put("isSecure", true)
+        val first = createWebhookService.execute(11, requester, input, "create-once")
+        assertNotNull(first.get("token")?.stringValue(null))
+        coEvery { repository.now() } returns now.plusSeconds(24 * 60 * 60 + 1)
         repeat(2) {
-            val retry = service.create(11, requester, input, "create-once")
-            assertNull(retry.getString("token"))
-            assertEquals(first.getLong("id"), retry.getLong("id"))
+            val retry = createWebhookService.execute(11, requester, input, "create-once")
+            assertNull(retry.get("token")?.stringValue(null))
+            assertEquals(
+                first.get("id")?.takeIf {
+                    it.isNumber
+                }?.longValue(),
+                retry.get("id")?.takeIf { it.isNumber }?.longValue(),
+            )
         }
-        coVerify(exactly = 1) { repository.create(any(), any(), any(), any(), any()) }
-        coVerify(exactly = 1) { outbox.enqueue(any(), any()) }
-        coVerify(exactly = 3) { guard.requireSettingsManager(connection, 11, requester) }
+        coVerify(exactly = 1) { repository.create(any(), any(), any(), any()) }
+        coVerify(exactly = 1) { outbox.enqueue(any()) }
+        coVerify(exactly = 6) { guard.requireSettingsManager(11, requester) }
     }
 
     @Test
     fun `실행 식별자는 생성이나 일반 수정에서 사용자가 지정할 수 없다`() = runBlocking {
-        val input = JsonObject().put("executionId", executionId.toString())
-        val createFailure = runCatching { service.create(11, requester, input.copy().put("name", "bot"), "chosen") }
+        val input = jsonMapper.createObjectNode().put("executionId", executionId.toString())
+        val createFailure = runCatching {
+            createWebhookService.execute(11, requester, input.deepCopy().put("name", "bot"), "chosen")
+        }
             .exceptionOrNull() as WebhookRequestException
-        val patchFailure = runCatching { service.patch(11, 7, requester, input) }
+        val patchFailure = runCatching { updateWebhookService.execute(11, 7, requester, patch(input.toString())) }
             .exceptionOrNull() as WebhookRequestException
         assertEquals(400, createFailure.status)
         assertEquals(400, patchFailure.status)
-        coVerify(exactly = 0) { repository.create(any(), any(), any(), any(), any()) }
-        coVerify(exactly = 0) { repository.patch(any(), any(), any()) }
+        coVerify(exactly = 0) { repository.create(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { repository.updateDetails(any()) }
     }
 
     @Test
     fun `실행 식별자가 없는 저장 응답은 재생을 거부한다`() = runBlocking {
         val hash = WebhookSecrets.hash("MODE:11:7:true")
         val oldResponse = original.copy(isSecure = true).response().also { it.remove("executionId") }
-        coEvery { repository.findOperation(connection, 3, "before-uuid") } returns WebhookOperation(
+        coEvery { operationRepository.findByActorIdAndIdempotencyKey(3, "before-uuid") } returns WebhookOperation(
             hash,
             oldResponse,
             null,
             now.minusSeconds(24 * 60 * 60),
         )
-        coEvery { repository.findForUpdate(connection, 7) } returns original.copy(name = "current name")
+        coEvery { repository.findByIdForUpdate(7) } returns original.copy(name = "current name")
         val failure = runCatching {
-            service.changeMode(11, 7, requester, JsonObject().put("isSecure", true), "before-uuid")
+            changeWebhookSecurityModeService.execute(
+                11,
+                7,
+                requester,
+                jsonMapper.createObjectNode().put("isSecure", true),
+                "before-uuid",
+            )
         }.exceptionOrNull() as WebhookRequestException
         assertEquals(409, failure.status)
-        coVerify(exactly = 0) { repository.changeMode(any(), any(), any(), any(), any()) }
-        coVerify(exactly = 0) { repository.create(any(), any(), any(), any(), any()) }
-        coVerify { guard.requireSettingsManager(connection, 11, requester) }
+        coVerify(exactly = 0) { repository.changeMode(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { repository.create(any(), any(), any(), any()) }
+        coVerify(exactly = 2) { guard.requireSettingsManager(11, requester) }
     }
 
     @Test
     fun `실행 ID가 폐기된 보안 모드 재시도는 이전 URL과 비밀키를 반환하지 않는다`() = runBlocking {
         val hash = WebhookSecrets.hash("MODE:11:7:true")
-        coEvery { repository.findOperation(connection, 3, "obsolete") } returns WebhookOperation(
+        coEvery { operationRepository.findByActorIdAndIdempotencyKey(3, "obsolete") } returns WebhookOperation(
             hash,
             original.copy(isSecure = true).response(),
             secrets.encrypt("old-secret", "3:obsolete:$hash"),
             now,
         )
-        coEvery { repository.findForUpdate(connection, 7) } returns original.copy(executionId = nextExecutionId)
+        coEvery { repository.findByIdForUpdate(7) } returns original.copy(executionId = nextExecutionId)
         val failure = runCatching {
-            service.changeMode(11, 7, requester, JsonObject().put("isSecure", true), "obsolete")
+            changeWebhookSecurityModeService.execute(
+                11,
+                7,
+                requester,
+                jsonMapper.createObjectNode().put("isSecure", true),
+                "obsolete",
+            )
         }.exceptionOrNull()
         assertEquals(409, (failure as? WebhookRequestException)?.status)
-        coVerify(exactly = 0) { repository.changeMode(any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { repository.changeMode(any(), any(), any(), any()) }
     }
 
     @Test
     fun `공개 웹훅 실행 ID 재발급과 같은 키 재시도는 한 번만 회전하고 숫자 ID를 유지한다`() = runBlocking {
         var current = original
         var operation: WebhookOperation? = null
-        coEvery { repository.findForUpdate(connection, 7) } coAnswers { current }
-        coEvery { repository.findOperation(connection, 3, "rotate") } coAnswers { operation }
-        coEvery { repository.rotateExecutionId(connection, 7) } coAnswers {
+        coEvery { repository.findByIdForUpdate(7) } coAnswers { current }
+        coEvery { operationRepository.findByActorIdAndIdempotencyKey(3, "rotate") } coAnswers { operation }
+        coEvery { repository.rotateExecutionId(7) } coAnswers {
             current.copy(executionId = nextExecutionId, updatedAt = now.plusNanos(1000)).also { current = it }
         }
-        coEvery { repository.saveOperation(connection, 3, "rotate", any(), any(), null) } coAnswers {
-            operation = WebhookOperation(arg(3), arg(4), null, now)
+        coEvery { operationRepository.save(3, "rotate", any(), any(), null) } coAnswers {
+            operation = WebhookOperation(arg(2), arg(3), null, now)
         }
-        val first = service.rotateExecutionId(11, 7, requester, "rotate")
-        val retry = service.rotateExecutionId(11, 7, requester, "rotate")
-        assertEquals(nextExecutionId.toString(), first.getString("executionId"))
-        assertEquals(urlSigner.executionPath(nextExecutionId.toString()), first.getString("executionPath"))
-        assertEquals(original.id, first.getLong("id"))
-        assertEquals(original.name, first.getString("name"))
-        assertFalse(first.getBoolean("isSecure"))
-        assertNull(first.getString("token"))
+        val first = rotateWebhookExecutionIdService.execute(11, 7, requester, "rotate")
+        val retry = rotateWebhookExecutionIdService.execute(11, 7, requester, "rotate")
+        assertEquals(nextExecutionId.toString(), first.get("executionId")?.stringValue(null))
+        assertEquals(urlSigner.executionPath(nextExecutionId.toString()), first.get("executionPath")?.stringValue(null))
+        assertEquals(original.id, first.get("id")?.takeIf { it.isNumber }?.longValue())
+        assertEquals(original.name, first.get("name")?.stringValue(null))
+        assertEquals(false, first.get("isSecure")?.booleanValueOpt()?.orElse(null))
+        assertNull(first.get("token")?.stringValue(null))
         assertEquals(first, retry)
-        coVerify(exactly = 1) { repository.rotateExecutionId(connection, 7) }
-        coVerify(exactly = 1) { outbox.enqueue(connection, any()) }
+        coVerify(exactly = 1) { repository.rotateExecutionId(7) }
+        coVerify(exactly = 1) { outbox.enqueue(any()) }
     }
 
     @Test
@@ -313,112 +482,140 @@ class WebhookServiceTest {
         val current = original.copy(isSecure = true, secretHash = "a".repeat(64), modeChangedAt = now.minusSeconds(1))
         val updated = current.copy(executionId = nextExecutionId, updatedAt = now.plusNanos(1000))
         val event = slot<PreferenceEvent>()
-        coEvery { repository.findForUpdate(connection, 7) } returns current
-        coEvery { repository.rotateExecutionId(connection, 7) } returns updated
-        coEvery { outbox.enqueue(connection, capture(event)) } returns Unit
-        val result = service.rotateExecutionId(11, 7, requester, "secure-rotate")
-        assertEquals(nextExecutionId.toString(), result.getString("executionId"))
-        assertTrue(result.getBoolean("isSecure"))
-        assertNull(result.getString("token"))
-        assertEquals(current.secretHash, event.captured.payload.getString("secretHash"))
-        coVerify(exactly = 0) { repository.changeMode(any(), any(), any(), any(), any()) }
-        coVerify(exactly = 1) { repository.rotateExecutionId(connection, 7) }
+        coEvery { repository.findByIdForUpdate(7) } returns current
+        coEvery { repository.rotateExecutionId(7) } returns updated
+        coEvery { outbox.enqueue(capture(event)) } returns Unit
+        val result = rotateWebhookExecutionIdService.execute(11, 7, requester, "secure-rotate")
+        assertEquals(nextExecutionId.toString(), result.get("executionId")?.stringValue(null))
+        assertEquals(true, result.get("isSecure")?.booleanValueOpt()?.orElse(null))
+        assertNull(result.get("token")?.stringValue(null))
+        assertEquals(current.secretHash, event.captured.payload.get("secretHash")?.stringValue(null))
+        coVerify(exactly = 0) { repository.changeMode(any(), any(), any(), any()) }
+        coVerify(exactly = 1) { repository.rotateExecutionId(7) }
     }
 
     @Test
     fun `다른 재발급이나 삭제로 폐기된 재발급 키는 다시 회전하지 않고 거절한다`() = runBlocking {
         val hash = WebhookSecrets.hash("ROTATE_EXECUTION_ID:11:7")
-        coEvery { repository.findOperation(connection, 3, "old-rotation") } returns WebhookOperation(
+        coEvery { operationRepository.findByActorIdAndIdempotencyKey(3, "old-rotation") } returns WebhookOperation(
             hash,
             original.response(),
             null,
             now,
         )
         for (current in listOf(original.copy(executionId = nextExecutionId), original.copy(deleted = true), null)) {
-            coEvery { repository.findForUpdate(connection, 7) } returns current
-            val failure = runCatching { service.rotateExecutionId(11, 7, requester, "old-rotation") }.exceptionOrNull()
+            coEvery { repository.findByIdForUpdate(7) } returns current
+            val failure = runCatching {
+                rotateWebhookExecutionIdService.execute(11, 7, requester, "old-rotation")
+            }.exceptionOrNull()
             assertEquals(409, (failure as? WebhookRequestException)?.status)
         }
-        coVerify(exactly = 0) { repository.rotateExecutionId(any(), any()) }
-        coVerify(exactly = 0) { outbox.enqueue(any(), any()) }
+        coVerify(exactly = 0) { repository.rotateExecutionId(any()) }
+        coVerify(exactly = 0) { outbox.enqueue(any()) }
     }
 
     @Test
     fun `생성 응답의 실행 ID가 재발급 또는 삭제되면 재시도로 새 웹훅을 만들지 않는다`() = runBlocking {
         var operation: WebhookOperation? = null
-        coEvery { repository.findOperation(connection, 3, "create-obsolete") } coAnswers { operation }
-        coEvery { repository.create(connection, 11, 3, any(), null) } returns original
-        coEvery { repository.saveOperation(connection, 3, "create-obsolete", any(), any(), null) } coAnswers {
-            operation = WebhookOperation(arg(3), arg(4), null, now)
+        coEvery { operationRepository.findByActorIdAndIdempotencyKey(3, "create-obsolete") } coAnswers { operation }
+        coEvery { repository.create(11, 3, any(), null) } returns original
+        coEvery { operationRepository.save(3, "create-obsolete", any(), any(), null) } coAnswers {
+            operation = WebhookOperation(arg(2), arg(3), null, now)
         }
-        val input = JsonObject().put("name", "bot")
-        service.create(11, requester, input, "create-obsolete")
+        val input = jsonMapper.createObjectNode().put("name", "bot")
+        createWebhookService.execute(11, requester, input, "create-obsolete")
         for (current in listOf(original.copy(executionId = nextExecutionId), original.copy(deleted = true))) {
-            coEvery { repository.findForUpdate(connection, 7) } returns current
-            val failure = runCatching { service.create(11, requester, input, "create-obsolete") }.exceptionOrNull()
+            coEvery { repository.findByIdForUpdate(7) } returns current
+            val failure = runCatching {
+                createWebhookService.execute(11, requester, input, "create-obsolete")
+            }.exceptionOrNull()
             assertEquals(409, (failure as? WebhookRequestException)?.status)
         }
-        coVerify(exactly = 1) { repository.create(any(), any(), any(), any(), any()) }
+        coVerify(exactly = 1) { repository.create(any(), any(), any(), any()) }
     }
 
     @Test
     fun `재발급 재시도도 현재 관리 권한을 잃었으면 저장 결과를 조회하지 않는다`() = runBlocking {
-        coEvery { guard.requireSettingsManager(connection, 11, requester) } throws
-            ResourceAccessDeniedException("권한이 없습니다.")
-        val failure = runCatching { service.rotateExecutionId(11, 7, requester, "retry") }.exceptionOrNull()
+        revokeManagementPermissionOnTransactionEntry()
+        val failure = runCatching {
+            rotateWebhookExecutionIdService.execute(11, 7, requester, "retry")
+        }.exceptionOrNull()
         assertTrue(failure is ResourceAccessDeniedException)
-        coVerify(exactly = 0) { repository.findOperation(any(), any(), any()) }
-        coVerify(exactly = 0) { repository.rotateExecutionId(any(), any()) }
+        coVerify(exactly = 0) { operationRepository.findByActorIdAndIdempotencyKey(any(), any()) }
+        coVerify(exactly = 0) { repository.rotateExecutionId(any()) }
     }
 
     @Test
     fun `실행 ID 재발급은 삭제되지 않은 TEXT 채널의 웹훅에만 허용한다`() = runBlocking {
-        coEvery { channels.findForUpdate(connection, 11) } returns
+        coEvery { channels.findForUpdate(11) } returns
             ChannelLifecycleProjection(11, 2, false, now, false, "VOICE")
-        val voiceFailure = runCatching { service.rotateExecutionId(11, 7, requester, "voice") }.exceptionOrNull()
+        val voiceFailure = runCatching {
+            rotateWebhookExecutionIdService.execute(11, 7, requester, "voice")
+        }.exceptionOrNull()
         assertEquals(400, (voiceFailure as? WebhookRequestException)?.status)
-        coEvery { channels.findForUpdate(connection, 11) } returns
+        coEvery { channels.findForUpdate(11) } returns
             ChannelLifecycleProjection(11, 2, true, now, false, "TEXT")
         val deletedChannel = runCatching {
-            service.rotateExecutionId(11, 7, requester, "deleted-channel")
+            rotateWebhookExecutionIdService.execute(11, 7, requester, "deleted-channel")
         }.exceptionOrNull()
         assertEquals(404, (deletedChannel as? WebhookRequestException)?.status)
-        coEvery { channels.findForUpdate(connection, 11) } returns
+        coEvery { channels.findForUpdate(11) } returns
             ChannelLifecycleProjection(11, 2, false, now, false, "TEXT")
-        coEvery { repository.findForUpdate(connection, 7) } returns original.copy(deleted = true)
+        coEvery { repository.findByIdForUpdate(7) } returns original.copy(deleted = true)
         val deletedWebhook = runCatching {
-            service.rotateExecutionId(11, 7, requester, "deleted-webhook")
+            rotateWebhookExecutionIdService.execute(11, 7, requester, "deleted-webhook")
         }.exceptionOrNull()
         assertEquals(404, (deletedWebhook as? WebhookRequestException)?.status)
-        coVerify(exactly = 0) { repository.rotateExecutionId(any(), any()) }
+        coVerify(exactly = 0) { repository.rotateExecutionId(any()) }
     }
 
     @Test
     fun `보관된 채널에서는 웹훅을 만들거나 실행 ID를 재발급하지 않는다`() = runBlocking {
-        coEvery { channels.findForUpdate(connection, 11) } returns
+        coEvery { channels.findForUpdate(11) } returns
             ChannelLifecycleProjection(11, 2, false, now, false, "TEXT", archived = true)
 
         val createFailure = runCatching {
-            service.create(11, requester, JsonObject().put("name", "bot"), "archived-create")
+            createWebhookService.execute(
+                11,
+                requester,
+                jsonMapper.createObjectNode().put("name", "bot"),
+                "archived-create",
+            )
         }.exceptionOrNull()
-        val rotateFailure = runCatching { service.rotateExecutionId(11, 7, requester, "archived") }.exceptionOrNull()
+        val rotateFailure = runCatching {
+            rotateWebhookExecutionIdService.execute(11, 7, requester, "archived")
+        }.exceptionOrNull()
 
         assertEquals(409, (createFailure as? WebhookRequestException)?.status)
         assertEquals(409, (rotateFailure as? WebhookRequestException)?.status)
-        coVerify(exactly = 0) { repository.rotateExecutionId(any(), any()) }
+        coVerify(exactly = 0) { repository.rotateExecutionId(any()) }
     }
 
     @Test
     fun `서명키가 준비되지 않으면 비밀키 암호화 설정이 있어도 조회와 변경을 허용하지 않는다`() = runBlocking {
         for (key in listOf(null, "not-base64", Base64.getEncoder().encodeToString(ByteArray(31)))) {
-            service =
-                WebhookService(pool, repository, channels, guard, outbox, readiness, secrets, WebhookUrlSigner(key))
+            configureServices(WebhookUrlSigner(key))
             val calls: List<suspend () -> Any> = listOf(
-                { service.list(11, requester) },
-                { service.create(11, requester, JsonObject().put("name", "bot"), "create") },
-                { service.patch(11, 7, requester, JsonObject().put("name", "changed")) },
-                { service.changeMode(11, 7, requester, JsonObject().put("isSecure", true), "mode") },
-                { service.rotateExecutionId(11, 7, requester, "rotate") },
+                { queryWebhooksService.execute(11, requester) },
+                {
+                    createWebhookService.execute(
+                        11,
+                        requester,
+                        jsonMapper.createObjectNode().put("name", "bot"),
+                        "create",
+                    )
+                },
+                { updateWebhookService.execute(11, 7, requester, patch("""{"name":"changed"}""")) },
+                {
+                    changeWebhookSecurityModeService.execute(
+                        11,
+                        7,
+                        requester,
+                        jsonMapper.createObjectNode().put("isSecure", true),
+                        "mode",
+                    )
+                },
+                { rotateWebhookExecutionIdService.execute(11, 7, requester, "rotate") },
             )
             for (call in calls) {
                 val failure = runCatching { call() }.exceptionOrNull()
@@ -426,25 +623,28 @@ class WebhookServiceTest {
             }
         }
         assertFalse(committed)
-        coVerify(exactly = 0) { repository.create(any(), any(), any(), any(), any()) }
-        coVerify(exactly = 0) { repository.patch(any(), any(), any()) }
-        coVerify(exactly = 0) { repository.changeMode(any(), any(), any(), any(), any()) }
-        coVerify(exactly = 0) { repository.rotateExecutionId(any(), any()) }
-        coVerify(exactly = 0) { repository.findOperation(any(), any(), any()) }
-        coVerify(exactly = 0) { outbox.enqueue(any(), any()) }
+        coVerify(exactly = 0) { repository.create(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { repository.updateDetails(any()) }
+        coVerify(exactly = 0) { repository.changeMode(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { repository.rotateExecutionId(any()) }
+        coVerify(exactly = 0) { operationRepository.findByActorIdAndIdempotencyKey(any(), any()) }
+        coVerify(exactly = 0) { outbox.enqueue(any()) }
     }
 
     @Test
     fun `조회와 일반 수정 응답에도 같은 실행 ID의 서명 경로를 제공한다`() = runBlocking {
-        coEvery { channels.findForRead(pool, 11) } returns ChannelLifecycleProjection(11, 2, false, now, false, "TEXT")
-        coEvery { repository.list(pool, 11) } returns listOf(original)
-        coEvery { repository.patch(connection, original, any()) } returns original.copy(name = "changed")
-        val listed = service.list(11, requester).getJsonObject(0)
-        val patched = service.patch(11, 7, requester, JsonObject().put("name", "changed"))
-        val unchanged = service.patch(11, 7, requester, JsonObject())
+        coEvery { channels.findById(11) } returns ChannelLifecycleProjection(11, 2, false, now, false, "TEXT")
+        coEvery { repository.findAllByChannelId(11) } returns listOf(original)
+        coEvery { repository.updateDetails(original.copy(name = "changed")) } returns original.copy(name = "changed")
+        val listed = queryWebhooksService.execute(11, requester).first()
+        val patched = updateWebhookService.execute(11, 7, requester, patch("""{"name":"changed"}"""))
+        val unchanged = updateWebhookService.execute(11, 7, requester, patch("{}"))
         for (response in listOf(listed, patched, unchanged)) {
-            assertEquals(urlSigner.executionPath(executionId.toString()), response.getString("executionPath"))
-            assertNull(response.getString("token"))
+            assertEquals(
+                urlSigner.executionPath(executionId.toString()),
+                response.get("executionPath")?.stringValue(null),
+            )
+            assertNull(response.get("token")?.stringValue(null))
         }
     }
 
@@ -452,39 +652,57 @@ class WebhookServiceTest {
     fun `기존 요청 재생은 서명을 저장하지 않고 현재 서명키로 경로를 발급한다`() = runBlocking {
         val hash = WebhookSecrets.hash("ROTATE_EXECUTION_ID:11:7")
         val saved = original.response()
-        coEvery { repository.findOperation(connection, 3, "signed-replay") } returns
+        coEvery { operationRepository.findByActorIdAndIdempotencyKey(3, "signed-replay") } returns
             WebhookOperation(hash, saved, null, now)
-        val first = service.rotateExecutionId(11, 7, requester, "signed-replay")
+        val first = rotateWebhookExecutionIdService.execute(11, 7, requester, "signed-replay")
         val newSigner = WebhookUrlSigner(Base64.getEncoder().encodeToString(ByteArray(32) { 9 }))
-        service = WebhookService(pool, repository, channels, guard, outbox, readiness, secrets, newSigner)
-        val retry = service.rotateExecutionId(11, 7, requester, "signed-replay")
-        assertEquals(first.getString("executionId"), retry.getString("executionId"))
-        assertNotEquals(first.getString("executionPath"), retry.getString("executionPath"))
-        assertEquals(newSigner.executionPath(executionId.toString()), retry.getString("executionPath"))
-        assertNull(saved.getString("executionPath"))
-        coVerify(exactly = 0) { repository.rotateExecutionId(any(), any()) }
+        configureServices(newSigner)
+        val retry = rotateWebhookExecutionIdService.execute(11, 7, requester, "signed-replay")
+        assertEquals(first.get("executionId")?.stringValue(null), retry.get("executionId")?.stringValue(null))
+        assertNotEquals(first.get("executionPath")?.stringValue(null), retry.get("executionPath")?.stringValue(null))
+        assertEquals(newSigner.executionPath(executionId.toString()), retry.get("executionPath")?.stringValue(null))
+        assertNull(saved.get("executionPath")?.stringValue(null))
+        coVerify(exactly = 0) { repository.rotateExecutionId(any()) }
     }
 
     @Test
     fun `transaction 대기 중 권한이 회수되면 저장된 secret도 재생하지 않는다`() = runBlocking {
-        coEvery { guard.requireSettingsManager(connection, 11, requester) } throws
-            ResourceAccessDeniedException("권한이 없습니다.")
+        revokeManagementPermissionOnTransactionEntry()
         assertTrue(
             runCatching {
-                service.changeMode(11, 7, requester, JsonObject().put("isSecure", true), "retry")
+                changeWebhookSecurityModeService.execute(
+                    11,
+                    7,
+                    requester,
+                    jsonMapper.createObjectNode().put("isSecure", true),
+                    "retry",
+                )
             }.exceptionOrNull() is ResourceAccessDeniedException,
         )
-        coVerify(exactly = 0) { repository.findOperation(any(), any(), any()) }
+        coVerify(exactly = 0) { operationRepository.findByActorIdAndIdempotencyKey(any(), any()) }
+    }
+
+    private fun revokeManagementPermissionOnTransactionEntry() {
+        coEvery { transactionManager.write<ObjectNode>(any()) } coAnswers {
+            coEvery { guard.requireSettingsManager(11, requester) } throws ResourceAccessDeniedException("권한이 없습니다.")
+            firstArg<suspend () -> ObjectNode>().invoke()
+        }
     }
 
     @Test
     fun `같은 key의 다른 요청은 409로 거부한다`() = runBlocking {
-        coEvery { repository.findOperation(connection, 3, "reused") } returns
-            WebhookOperation("different", JsonObject(), null, now)
+        coEvery { operationRepository.findByActorIdAndIdempotencyKey(3, "reused") } returns
+            WebhookOperation("different", jsonMapper.createObjectNode(), null, now)
         val failure = runCatching {
-            service.changeMode(11, 7, requester, JsonObject().put("isSecure", true), "reused")
+            changeWebhookSecurityModeService.execute(
+                11,
+                7,
+                requester,
+                jsonMapper.createObjectNode().put("isSecure", true),
+                "reused",
+            )
         }.exceptionOrNull() as WebhookRequestException
         assertEquals(409, failure.status)
-        coVerify(exactly = 0) { repository.changeMode(any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { repository.changeMode(any(), any(), any(), any()) }
     }
 }
