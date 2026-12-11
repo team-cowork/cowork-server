@@ -13,16 +13,22 @@
 
 ## 스택
 
-- Kotlin / Java 26 / Vert.x Coroutines
-- Kotlin Toolchain
-- Vert.x PostgreSQL Client / PostgreSQL / Flyway
-- Vert.x Redis Client / Kafka Client
+- Kotlin / Java 26 / vaxcer 1.4.0-SNAPSHOT (최소 빌드 `1.4.0-20261211.165353-3`)
+- Kotlin Toolchain / vaxcer-ksp (의존성 주입, HTTP 핸들러 호출, `@Select` 저장소 구현 생성)
+- Jakarta Validation / Hibernate Validator
+- vaxcer-data / R2DBC / PostgreSQL / Flyway
+- vaxcer-data-redis / vaxcer-data-kafka / vaxcer-data-flyway / vaxcer-openapi
+
+같은 버전의 이전 스냅샷이 로컬에 캐시되어 새 API를 찾지 못하면, 모듈 디렉터리에서 `./kotlin --shared-cache-dir="$PWD/build/kotlin-cache" package`로 새 캐시를 사용해 빌드합니다.
 
 ## 포트
 
 | 용도 | 컨테이너 포트 |
 |------|---------------|
 | HTTP | `9001` |
+
+Gateway의 `GET /api/preference/health`는 프로세스 생존 확인용 `/health/live`로 연결됩니다.
+서비스 내부의 `/health`와 Nomad가 호출하는 `/health/ready`는 PostgreSQL, Redis, 팀 멤버 프로젝션이 모두 준비되면 `200`을 반환합니다.
 
 ## 환경변수
 
