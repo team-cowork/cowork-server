@@ -129,7 +129,7 @@ class AccountRoleController(
     @ApiResponse(status = 500, description = "서버 오류")
     @ResponseStatus(204)
     suspend fun deleteAccountRole(
-        @PathVariable @Positive roleId: Long,
+        @PathVariable(strict = true) @Positive roleId: Long,
         requester: RequesterContext,
     ): ResponseEntity<Unit> {
         deleteAccountRoleService.execute(requester, roleId)

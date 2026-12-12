@@ -148,7 +148,7 @@ class ProjectRoleController(
         val actor = requester.required()
         requireNotNull(body) { "Invalid JSON body" }
         val accountId = requireNotNull(body.get("accountId")?.takeUnless { it.isNull }) { "accountId is required" }
-        require(accountId.isNumber) { "accountId는 정수여야 합니다." }
+        require(accountId.isIntegralNumber && accountId.canConvertToLong()) { "accountId는 정수여야 합니다." }
         assignProjectRoleService.execute(accountId.longValue(), projectId, roleName, actor)
     }
 

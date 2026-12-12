@@ -17,7 +17,9 @@ data class CreateProjectRoleRequest(
             val permissions = body.get("permissions")?.takeUnless { it.isNull }
             require(permissions == null || permissions is ObjectNode) { "permissions는 객체여야 합니다." }
             val priority = body.get("priority")?.takeUnless { it.isNull }
-            require(priority == null || priority.isNumber) { "priority는 정수여야 합니다." }
+            require(priority == null || (priority.isIntegralNumber && priority.canConvertToInt())) {
+                "priority는 정수여야 합니다."
+            }
             return CreateProjectRoleRequest(
                 roleName.stringValue(),
                 permissions ?: jsonMapper.createObjectNode(),
