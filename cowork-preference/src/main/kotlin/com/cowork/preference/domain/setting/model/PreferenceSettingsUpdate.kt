@@ -1,10 +1,10 @@
 package com.cowork.preference.domain.setting.model
 
-import io.vertx.core.json.JsonObject
+import tools.jackson.databind.node.ObjectNode
 import java.time.Instant
 
 data class PreferenceSettingsUpdate(
-    val settings: JsonObject,
+    val settings: ObjectNode,
     val previousStatus: String?,
     val updatedAt: Instant,
     val stateOccurredAt: Instant,

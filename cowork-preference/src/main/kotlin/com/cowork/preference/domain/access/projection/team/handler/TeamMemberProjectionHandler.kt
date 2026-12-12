@@ -11,16 +11,18 @@ import com.cowork.preference.domain.projectrole.repository.ProjectAccessStateRep
 import com.cowork.preference.domain.teamrole.repository.TeamAccessStateRepository
 import com.cowork.preference.domain.teamrole.service.TeamRoleService
 import com.cowork.preference.global.projection.checkpoint.ProjectionCheckpoint
-import com.cowork.preference.global.projection.checkpoint.ProjectionCheckpointRepository
+import com.cowork.preference.global.projection.checkpoint.repository.ProjectionCheckpointRepository
 import com.cowork.preference.global.projection.consumer.ProjectionRecordHandler
+import io.vaxcer.core.Component
 
+@Component
 class TeamMemberProjectionHandler(
     private val teamRoleService: TeamRoleService,
     private val teamMemberProjectionRepository: TeamMemberProjectionRepository,
-    private val checkpointRepository: ProjectionCheckpointRepository,
-    private val projectAccess: ProjectAccessStateRepository,
-    private val teamAccess: TeamAccessStateRepository,
-    private val channelAccess: ChannelAccessStateRepository,
+    private val projectionCheckpointRepository: ProjectionCheckpointRepository,
+    private val projectAccessStateRepository: ProjectAccessStateRepository,
+    private val teamAccessStateRepository: TeamAccessStateRepository,
+    private val channelAccessStateRepository: ChannelAccessStateRepository,
 ) : ProjectionRecordHandler {
     override suspend fun apply(checkpoint: ProjectionCheckpoint, key: String?, value: String?): String? =
         when (val decision = TeamMemberEventParser.parse(key, value)) {
@@ -33,26 +35,31 @@ class TeamMemberProjectionHandler(
         }
 
     private suspend fun applyEvent(checkpoint: ProjectionCheckpoint, event: TeamMemberEvent) {
-        checkpointRepository.inTransaction(checkpoint) { connection ->
-            val applied = teamMemberProjectionRepository.apply(connection, event)
+        projectionCheckpointRepository.applyAndAdvance(checkpoint) {
+            val applied = teamMemberProjectionRepository.apply(event)
             if (event.eventType != "DELETE") {
-                if (!applied) return@inTransaction
-                val defaultCreated = teamRoleService.ensureDefaultRole(connection, event.teamId)
-                teamRoleService.synchronizeMembershipPolicies(connection, event)
-                projectAccess.refreshTeam(connection, event.teamId, if (defaultCreated) null else event.userId)
-                teamAccess.refresh(connection, event.teamId, if (defaultCreated) null else event.userId)
-                channelAccess.refreshTeam(connection, event.teamId, if (defaultCreated) null else event.userId)
-                return@inTransaction
+                if (!applied) return@applyAndAdvance
+                val defaultCreated = teamRoleService.ensureDefaultRole(event.teamId)
+                teamRoleService.synchronizeMembershipPolicies(event)
+                projectAccessStateRepository.refreshTeam(
+                    event.teamId,
+                    if (defaultCreated) null else event.userId,
+                )
+                teamAccessStateRepository.refresh(event.teamId, if (defaultCreated) null else event.userId)
+                channelAccessStateRepository.refreshTeam(
+                    event.teamId,
+                    if (defaultCreated) null else event.userId,
+                )
+                return@applyAndAdvance
             }
             val scope = TeamMemberCleanupPolicy.scope(event)
             when (scope) {
                 TeamMemberCleanupScope.TEAM -> {
-                    teamRoleService.deleteTeamRoles(connection, event.teamId, event.occurredAt)
+                    teamRoleService.deleteTeamRoles(event.teamId, event.occurredAt)
                 }
 
                 TeamMemberCleanupScope.MEMBER -> {
                     teamRoleService.removeMemberRolesAtOrBefore(
-                        connection,
                         event.userId,
                         event.teamId,
                         event.occurredAt,
@@ -60,15 +67,14 @@ class TeamMemberProjectionHandler(
                     )
                 }
             }
-            projectAccess.removeTeamAssignments(
-                connection,
+            projectAccessStateRepository.removeTeamAssignments(
                 event.teamId,
                 if (scope == TeamMemberCleanupScope.TEAM) null else event.userId,
                 cutoff = if (scope == TeamMemberCleanupScope.MEMBER) event.occurredAt else null,
             )
             val refreshedAccountId = if (scope == TeamMemberCleanupScope.TEAM) null else event.userId
-            teamAccess.refresh(connection, event.teamId, refreshedAccountId)
-            channelAccess.refreshTeam(connection, event.teamId, refreshedAccountId)
+            teamAccessStateRepository.refresh(event.teamId, refreshedAccountId)
+            channelAccessStateRepository.refreshTeam(event.teamId, refreshedAccountId)
         }
     }
 }

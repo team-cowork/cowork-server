@@ -1,33 +1,32 @@
 package com.cowork.preference.domain.access.permission
 
+import com.cowork.preference.global.json.jsonMapper
 import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.shouldBe
-import io.vertx.core.json.JsonArray
-import io.vertx.core.json.JsonObject
+import tools.jackson.databind.node.ObjectNode
 
 class RolePermissionTest :
     DescribeSpec({
         describe("역할 권한 카탈로그") {
             it("저장할 수 있는 모든 권한을 중복 없이 설명한다") {
-                val permissions = RolePermission.catalog().flatMap { group ->
-                    (group as JsonObject).getJsonArray("permissions").map { it as JsonObject }
-                }
+                val permissions = RolePermission.catalog().flatMap { it.permissions }
 
-                permissions.map { it.getString("key") }.toSet() shouldBe PermissionKeys.ROLE_SCOPED
+                permissions.map { it.key }.toSet() shouldBe PermissionKeys.ROLE_SCOPED
                 permissions.size shouldBe PermissionKeys.ROLE_SCOPED.size
                 permissions.forEach { permission ->
-                    permission.getString("title").isNotBlank() shouldBe true
-                    permission.getString("description").isNotBlank() shouldBe true
-                    permission.fieldNames() shouldBe setOf("key", "title", "description", "channelTypes")
+                    permission.title.isNotBlank() shouldBe true
+                    permission.description.isNotBlank() shouldBe true
+                    jsonMapper.valueToTree<ObjectNode>(permission).propertyNames().toSet() shouldBe
+                        setOf("key", "title", "description", "channelTypes")
                 }
             }
 
             it("기존 그룹 순서와 채널별 권한 적용 범위를 유지한다") {
-                val groups = RolePermission.catalog().map { it as JsonObject }
+                val groups = RolePermission.catalog()
 
-                groups.map { it.getString("key") } shouldBe
+                groups.map { it.key } shouldBe
                     listOf(
                         "TEAM",
                         "MEMBER",
@@ -38,19 +37,16 @@ class RolePermissionTest :
                         "CALENDAR",
                         "ROADMAP",
                     )
-                val voice = groups.single { it.getString("key") == "VOICE_CHANNEL" }.getJsonArray("permissions")
-                voice.map { (it as JsonObject).getString("key") } shouldBe
+                val voice = groups.single { it.key == "VOICE_CHANNEL" }.permissions
+                voice.map { it.key } shouldBe
                     listOf("voice_connect", "voice_speak", "screen_share", "live_broadcast", "voice_log_read")
-                voice.forEach { (it as JsonObject).getJsonArray("channelTypes").list shouldBe listOf("VOICE") }
+                voice.forEach { it.channelTypes shouldBe setOf(RolePermissionChannelType.VOICE) }
             }
         }
 
         describe("역할 권한 카탈로그 검색") {
-            fun keysByGroup(catalog: JsonArray): Map<String, List<String>> = catalog.map { it as JsonObject }
-                .associate { group ->
-                    group.getString("key") to
-                        group.getJsonArray("permissions").map { (it as JsonObject).getString("key") }
-                }
+            fun keysByGroup(catalog: List<RolePermissionCatalogGroup>): Map<String, List<String>> =
+                catalog.associate { group -> group.key to group.permissions.map { it.key } }
 
             it("조건이 없거나 공백뿐인 검색어는 전체 카탈로그를 그대로 돌려준다") {
                 RolePermission.catalog(query = null) shouldBe RolePermission.catalog()
@@ -86,17 +82,16 @@ class RolePermissionTest :
 
             it("채널 종류가 있으면 그 채널에 적용되는 권한만 돌려준다") {
                 val result = RolePermission.catalog(channelType = RolePermissionChannelType.TEXT)
-                val permissions = result.flatMap { (it as JsonObject).getJsonArray("permissions") }
-                    .map { it as JsonObject }
+                val permissions = result.flatMap { it.permissions }
 
-                permissions.map { it.getString("key") } shouldBe
+                permissions.map { it.key } shouldBe
                     RolePermission.entries.filter { RolePermissionChannelType.TEXT in it.channelTypes }.map { it.key }
-                result.forEach { (it as JsonObject).getJsonArray("permissions").isEmpty shouldBe false }
+                result.forEach { it.permissions.isEmpty() shouldBe false }
                 keysByGroup(result).keys shouldNotContain "VOICE_CHANNEL"
             }
 
             it("일치하는 권한이 없으면 빈 배열을 돌려준다") {
-                RolePermission.catalog(query = "존재하지않는권한검색어").isEmpty shouldBe true
+                RolePermission.catalog(query = "존재하지않는권한검색어").isEmpty() shouldBe true
             }
         }
     })

@@ -4,25 +4,26 @@ import com.cowork.preference.domain.access.model.InitialChannelRolePolicySeed
 import com.cowork.preference.domain.access.projection.ProjectionEventInput
 import com.cowork.preference.domain.access.projection.channel.model.ChannelLifecycleEvent
 import com.cowork.preference.domain.access.projection.channel.model.ChannelLifecycleRecordDecision
-import io.vertx.core.json.JsonObject
+import com.cowork.preference.global.json.readJsonObject
 
 object ChannelLifecycleEventParser {
     fun parse(key: String?, value: String?): ChannelLifecycleRecordDecision = runCatching {
         require(!value.isNullOrBlank()) { "payload is required" }
-        val payload = JsonObject(value)
-        val eventType = payload.getValue("eventType") as? String
+        val payload = readJsonObject(value)
+        val eventType = payload.path("eventType").stringValue(null)
             ?: error("eventType must be a string")
         require(eventType in EVENT_TYPES) { "unsupported eventType '$eventType'" }
 
-        val channelId = ProjectionEventInput.positiveLong(payload.getValue("channelId"), "channelId")
+        val channelId = ProjectionEventInput.positiveLong(payload, "channelId")
         require(key == channelId.toString()) { "record key must equal channelId" }
-        val teamId = payload.getValue("teamId")?.let { ProjectionEventInput.positiveLong(it, "teamId") }
+        val teamId = ProjectionEventInput.optionalPositiveLong(payload, "teamId")
         val occurredAt = ProjectionEventInput.occurredAt(payload)
 
-        val isPrivate = payload.getValue("isPrivate") as? Boolean ?: error("isPrivate must be a boolean")
-        val channelType = (payload.getValue("type") as? String)?.takeIf { it.isNotBlank() }
+        val isPrivate =
+            payload.path("isPrivate").booleanValueOpt().orElse(null) ?: error("isPrivate must be a boolean")
+        val channelType = payload.path("type").stringValue(null)?.takeIf { it.isNotBlank() }
             ?: error("type must be a non-blank string")
-        val archived = payload.getValue("archived") as? Boolean ?: error("archived must be a boolean")
+        val archived = payload.path("archived").booleanValueOpt().orElse(null) ?: error("archived must be a boolean")
 
         val event = ChannelLifecycleEvent(
             channelId,
@@ -31,7 +32,10 @@ object ChannelLifecycleEventParser {
             occurredAt,
             isPrivate,
             channelType,
-            payload.getJsonObject("initialRolePolicySeed")?.let(InitialChannelRolePolicySeed::fromJson),
+            ProjectionEventInput.optionalObject(
+                payload,
+                "initialRolePolicySeed",
+            )?.let(InitialChannelRolePolicySeed::fromJson),
             archived = archived,
         )
         ChannelLifecycleRecordDecision.Apply(event)

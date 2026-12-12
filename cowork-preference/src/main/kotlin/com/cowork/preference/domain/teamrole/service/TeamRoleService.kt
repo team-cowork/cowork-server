@@ -5,73 +5,80 @@ import com.cowork.preference.domain.channelrole.event.ChannelRolePolicyEvents
 import com.cowork.preference.domain.channelrole.repository.ChannelRolePolicyRepository
 import com.cowork.preference.domain.teamrole.event.TeamRoleEvents
 import com.cowork.preference.domain.teamrole.model.AccountTeamRole
+import com.cowork.preference.domain.teamrole.repository.TeamRoleAssignmentRepository
 import com.cowork.preference.domain.teamrole.repository.TeamRoleRepository
 import com.cowork.preference.global.messaging.event.PreferenceEvent
-import com.cowork.preference.global.outbox.PreferenceOutboxRepository
-import io.vertx.sqlclient.SqlClient
+import com.cowork.preference.global.outbox.repository.PreferenceOutboxRepository
+import io.vaxcer.core.Service
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 
+@Service
 class TeamRoleService(
-    private val repository: TeamRoleRepository,
-    private val outboxRepository: PreferenceOutboxRepository,
+    private val teamRoleRepository: TeamRoleRepository,
+    private val teamRoleAssignmentRepository: TeamRoleAssignmentRepository,
+    private val preferenceOutboxRepository: PreferenceOutboxRepository,
     private val channelRolePolicyRepository: ChannelRolePolicyRepository,
 ) {
 
-    internal suspend fun ensureDefaultRole(client: SqlClient, teamId: Long): Boolean {
-        val role = repository.ensureDefaultRole(client, teamId) ?: return false
-        outboxRepository.enqueue(
-            client,
+    internal suspend fun ensureDefaultRole(teamId: Long): Boolean {
+        val role = teamRoleRepository.ensureDefaultRole(teamId) ?: return false
+        preferenceOutboxRepository.enqueue(
             TeamRoleEvents.roleUpserted(role, requireNotNull(role.updatedAt).toInstant()),
         )
         return true
     }
 
-    internal suspend fun synchronizeMembershipPolicies(client: SqlClient, event: TeamMemberEvent) {
+    internal suspend fun synchronizeMembershipPolicies(event: TeamMemberEvent) {
         for (owner in listOf(false, true)) {
-            repository.ensureManagedPolicy(client, event.teamId, owner)?.let { role ->
-                outboxRepository.enqueue(
-                    client,
+            teamRoleRepository.ensureManagedPolicy(event.teamId, owner)?.let { role ->
+                preferenceOutboxRepository.enqueue(
                     TeamRoleEvents.roleUpserted(role, requireNotNull(role.updatedAt).toInstant()),
                 )
             }
         }
-        val owner = repository.findManagedPolicy(client, event.teamId, true) ?: return
-        val assignment = repository.findAssignment(client, event.userId, event.teamId, owner.id)
+        val owner = teamRoleRepository.findManagedPolicy(event.teamId, true) ?: return
+        val assignment = teamRoleAssignmentRepository.findAssignment(event.userId, event.teamId, owner.id)
         // The membership owner flag is a source fact used to bind the root policy, never an authorization bypass.
         if (event.role == "OWNER") {
-            if (assignment == null) grantManagedPolicy(client, event, owner.id)
+            if (assignment == null) grantManagedPolicy(event, owner.id)
         } else if (assignment != null) {
-            val tombstone = repository.deleteAssignment(client, event.userId, event.teamId, owner.id, event.occurredAt)
-            outboxRepository.enqueue(client, TeamRoleEvents.assignmentDeleted(assignment, tombstone.stateOccurredAt))
-            repository.findManagedPolicy(client, event.teamId, false)?.let { grantManagedPolicy(client, event, it.id) }
+            val tombstone = teamRoleAssignmentRepository.deleteAssignment(
+                event.userId,
+                event.teamId,
+                owner.id,
+                event.occurredAt,
+            )
+            preferenceOutboxRepository.enqueue(
+                TeamRoleEvents.assignmentDeleted(assignment, tombstone.stateOccurredAt),
+            )
+            teamRoleRepository.findManagedPolicy(event.teamId, false)?.let {
+                grantManagedPolicy(event, it.id)
+            }
         }
     }
 
-    private suspend fun grantManagedPolicy(client: SqlClient, event: TeamMemberEvent, roleId: Long) {
-        repository.assignRole(client, event.userId, event.teamId, roleId, event.occurredAt)
-        val assignment = requireNotNull(repository.findAssignment(client, event.userId, event.teamId, roleId))
-        outboxRepository.enqueue(
-            client,
+    private suspend fun grantManagedPolicy(event: TeamMemberEvent, roleId: Long) {
+        teamRoleAssignmentRepository.assignRole(event.userId, event.teamId, roleId, event.occurredAt)
+        val assignment = requireNotNull(teamRoleAssignmentRepository.findAssignment(event.userId, event.teamId, roleId))
+        preferenceOutboxRepository.enqueue(
             TeamRoleEvents.assignmentUpserted(assignment, requireNotNull(assignment.updatedAt).toInstant()),
         )
     }
 
     internal suspend fun removeMemberRolesAtOrBefore(
-        client: SqlClient,
         accountId: Long,
         teamId: Long,
         occurredAt: Instant,
         publishMemberFence: Boolean = true,
     ) {
-        val removedAssignments = repository.removeMemberRolesAtOrBefore(client, accountId, teamId, occurredAt)
+        val removedAssignments = teamRoleAssignmentRepository.removeMemberRolesAtOrBefore(accountId, teamId, occurredAt)
         val tombstoneVersion = nextProjectionVersion(
             sequenceOf(occurredAt) + removedAssignments.asSequence().mapNotNull { it.updatedAt?.toInstant() },
         )
         // A delayed leave must not fence assignments granted after the member rejoined.
         val memberFence = if (publishMemberFence) {
-            repository.upsertMemberFence(
-                client,
+            teamRoleAssignmentRepository.upsertMemberFence(
                 teamId,
                 accountId,
                 tombstoneVersion,
@@ -80,16 +87,14 @@ class TeamRoleService(
             null
         }
         val assignmentTombstones = removedAssignments.map { assignment ->
-            repository.deleteAssignment(
-                client,
+            teamRoleAssignmentRepository.deleteAssignment(
                 assignment.accountId,
                 assignment.teamId,
                 assignment.roleId,
                 memberFence?.stateOccurredAt ?: tombstoneVersion,
             )
         }
-        outboxRepository.enqueueAll(
-            client,
+        preferenceOutboxRepository.enqueueAll(
             assignmentTombstones.map { tombstone ->
                 TeamRoleEvents.assignmentDeleted(
                     AccountTeamRole(tombstone.accountId, tombstone.teamId, tombstone.roleId),
@@ -104,20 +109,19 @@ class TeamRoleService(
         )
     }
 
-    internal suspend fun deleteTeamRoles(client: SqlClient, teamId: Long, occurredAt: Instant) {
-        repository.markTeamDeleted(client, teamId, occurredAt)
-        val assignments = repository.findMemberRoles(client, teamId)
-        val roles = repository.findRoles(client, teamId)
-        val policyEvents = deleteChannelRolePoliciesForTeam(client, teamId)
+    internal suspend fun deleteTeamRoles(teamId: Long, occurredAt: Instant) {
+        teamRoleRepository.markTeamDeleted(teamId, occurredAt)
+        val assignments = teamRoleAssignmentRepository.findMemberRoles(teamId)
+        val roles = teamRoleRepository.findRoles(teamId)
+        val policyEvents = deleteChannelRolePoliciesForTeam(teamId)
         val memberFences = assignments.groupBy(AccountTeamRole::accountId).mapValues { (accountId, memberAssignments) ->
             val minimum = nextProjectionVersion(
                 sequenceOf(occurredAt) + memberAssignments.asSequence().mapNotNull { it.updatedAt?.toInstant() },
             )
-            repository.upsertMemberFence(client, teamId, accountId, minimum)
+            teamRoleAssignmentRepository.upsertMemberFence(teamId, accountId, minimum)
         }
         val assignmentTombstones = assignments.map { assignment ->
-            repository.deleteAssignment(
-                client,
+            teamRoleAssignmentRepository.deleteAssignment(
                 assignment.accountId,
                 assignment.teamId,
                 assignment.roleId,
@@ -125,10 +129,9 @@ class TeamRoleService(
             )
         }
         val roleTombstones = roles.map { role ->
-            repository.deleteRoleWithTombstone(client, teamId, role.id, occurredAt)
+            teamRoleRepository.deleteRoleWithTombstone(teamId, role.id, occurredAt)
         }
-        outboxRepository.enqueueAll(
-            client,
+        preferenceOutboxRepository.enqueueAll(
             buildList {
                 addAll(policyEvents)
                 assignmentTombstones.mapTo(this) { tombstone ->
@@ -147,18 +150,13 @@ class TeamRoleService(
         )
     }
 
-    private suspend fun deleteChannelRolePoliciesForTeam(client: SqlClient, teamId: Long) =
-        channelRolePolicyRepository.findPoliciesByTeam(client, teamId).map { policy ->
-            deleteChannelRolePolicy(client, policy.teamId, policy.channelId, policy.roleId)
+    private suspend fun deleteChannelRolePoliciesForTeam(teamId: Long) =
+        channelRolePolicyRepository.findPoliciesByTeam(teamId).map { policy ->
+            deleteChannelRolePolicy(policy.teamId, policy.channelId, policy.roleId)
         }
 
-    private suspend fun deleteChannelRolePolicy(
-        client: SqlClient,
-        teamId: Long,
-        channelId: Long,
-        roleId: Long,
-    ): PreferenceEvent {
-        val tombstone = channelRolePolicyRepository.deletePolicy(client, teamId, channelId, roleId)
+    private suspend fun deleteChannelRolePolicy(teamId: Long, channelId: Long, roleId: Long): PreferenceEvent {
+        val tombstone = channelRolePolicyRepository.deletePolicy(teamId, channelId, roleId)
         return ChannelRolePolicyEvents.channelRolePolicyState(
             teamId = tombstone.teamId,
             channelId = tombstone.channelId,

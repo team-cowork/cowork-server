@@ -5,7 +5,7 @@ import com.cowork.preference.domain.channelrole.model.ChannelRolePolicyPermissio
 import com.cowork.preference.global.messaging.event.PreferenceEvent
 import com.cowork.preference.global.messaging.event.PreferenceEventPayload.basePayload
 import com.cowork.preference.global.messaging.event.PreferenceTopics
-import io.vertx.core.json.JsonObject
+import tools.jackson.databind.node.ObjectNode
 import java.time.Instant
 
 object ChannelRolePolicyEvents {
@@ -13,7 +13,7 @@ object ChannelRolePolicyEvents {
         teamId: Long,
         channelId: Long,
         roleId: Long,
-        permissions: JsonObject?,
+        permissions: ObjectNode?,
         occurredAt: Instant,
         snapshot: Boolean,
     ): PreferenceEvent {
@@ -26,13 +26,13 @@ object ChannelRolePolicyEvents {
                 .put("teamId", teamId)
                 .put("channelId", channelId)
                 .put("roleId", roleId)
-                .put("permissions", canonicalPermissions?.copy())
+                .set("permissions", canonicalPermissions?.deepCopy())
                 .put("snapshot", snapshot),
             occurredAt = occurredAt,
         )
     }
 
-    fun channelRolePolicyCommandResult(operationId: String, result: JsonObject, occurredAt: Instant): PreferenceEvent =
+    fun channelRolePolicyCommandResult(operationId: String, result: ObjectNode, occurredAt: Instant): PreferenceEvent =
         PreferenceEvent(
             topic = PreferenceTopics.CHANNEL_ROLE_POLICY_COMMAND_RESULT_TOPIC,
             key = operationId,

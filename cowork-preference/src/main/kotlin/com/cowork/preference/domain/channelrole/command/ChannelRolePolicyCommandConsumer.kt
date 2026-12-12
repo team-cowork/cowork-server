@@ -6,24 +6,18 @@ import com.cowork.preference.domain.channelrole.command.repository.ChannelRolePo
 import com.cowork.preference.global.messaging.command.CommandConsumer
 import com.cowork.preference.global.messaging.command.model.CommandQuarantineRecord
 import com.cowork.preference.global.messaging.event.PreferenceTopics
-import io.vertx.core.Vertx
-import kotlinx.coroutines.CoroutineScope
+import io.vaxcer.core.Component
+import io.vaxcer.core.Value
 
+@Component
 class ChannelRolePolicyCommandConsumer(
-    vertx: Vertx,
-    bootstrapServers: String,
-    groupId: String,
+    @Value("\${kafka.group.id.channel.role.policy.command:}") groupId: String,
     private val processor: ChannelRolePolicyCommandProcessor,
     private val inboxRepository: ChannelRolePolicyCommandInboxRepository,
-    scope: CoroutineScope,
 ) : CommandConsumer<ChannelRolePolicyCommand, ChannelRolePolicyCommandEnvelope>(
-    vertx,
-    bootstrapServers,
-    groupId,
+    groupId.ifBlank { "cowork-preference-channel-role-policy-command" },
     PreferenceTopics.CHANNEL_ROLE_POLICY_COMMAND_TOPIC,
     "channel role policy command",
-    "channel role policy command",
-    scope,
 ) {
     override fun parse(key: String?, value: String?) = ChannelRolePolicyCommandParser.parse(key, value)
 

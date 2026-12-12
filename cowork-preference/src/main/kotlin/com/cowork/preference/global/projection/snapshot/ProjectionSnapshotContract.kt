@@ -1,7 +1,8 @@
 package com.cowork.preference.global.projection.snapshot
 
+import com.cowork.preference.global.json.jsonMapper
 import com.cowork.preference.global.messaging.event.PreferenceEvent
-import io.vertx.core.json.JsonObject
+import tools.jackson.databind.node.ObjectNode
 import java.time.Instant
 
 object ProjectionSnapshotContract {
@@ -14,7 +15,7 @@ object ProjectionSnapshotContract {
         return PreferenceEvent(
             topic = topic,
             key = "$KEY_PREFIX$partition",
-            payload = JsonObject()
+            payload = jsonMapper.createObjectNode()
                 .put("eventType", EVENT_TYPE)
                 .put("topic", topic)
                 .put("partition", partition)

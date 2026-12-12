@@ -1,6 +1,6 @@
 package com.cowork.preference.domain.access.model
 
-import io.vertx.core.json.JsonObject
+import tools.jackson.databind.node.ObjectNode
 import java.time.Instant
 
 data class InitialProjectReadGrant(
@@ -9,8 +9,8 @@ data class InitialProjectReadGrant(
     val sourceAuthorizationVersion: Instant,
 ) {
     companion object {
-        fun fromJson(payload: JsonObject): InitialProjectReadGrant {
-            val membershipVersion = Instant.parse(payload.getString("sourceMembershipVersion"))
+        fun fromJson(payload: ObjectNode): InitialProjectReadGrant {
+            val membershipVersion = Instant.parse(payload.path("sourceMembershipVersion").stringValue(null))
             return InitialProjectReadGrant(
                 InitialResourceAccessInput.positiveId(payload, "accountId"),
                 membershipVersion,

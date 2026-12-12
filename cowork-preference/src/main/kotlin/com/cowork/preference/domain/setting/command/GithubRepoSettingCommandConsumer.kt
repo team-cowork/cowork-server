@@ -6,24 +6,18 @@ import com.cowork.preference.domain.setting.command.repository.GithubRepoSetting
 import com.cowork.preference.global.messaging.command.CommandConsumer
 import com.cowork.preference.global.messaging.command.model.CommandQuarantineRecord
 import com.cowork.preference.global.messaging.event.PreferenceTopics
-import io.vertx.core.Vertx
-import kotlinx.coroutines.CoroutineScope
+import io.vaxcer.core.Component
+import io.vaxcer.core.Value
 
+@Component
 class GithubRepoSettingCommandConsumer(
-    vertx: Vertx,
-    bootstrapServers: String,
-    groupId: String,
+    @Value("\${kafka.group.id.github.repo.setting.command:}") groupId: String,
     private val processor: GithubRepoSettingCommandProcessor,
     private val inboxRepository: GithubRepoSettingCommandInboxRepository,
-    scope: CoroutineScope,
 ) : CommandConsumer<GithubRepoSettingCommand, GithubRepoSettingCommandEnvelope>(
-    vertx,
-    bootstrapServers,
-    groupId,
+    groupId.ifBlank { "cowork-preference-github-repo-setting-command" },
     PreferenceTopics.GITHUB_REPO_SETTING_COMMAND_TOPIC,
     "GitHub repo setting command",
-    "GitHub repo setting command",
-    scope,
 ) {
     override fun parse(key: String?, value: String?) = GithubRepoSettingCommandParser.parse(key, value)
 

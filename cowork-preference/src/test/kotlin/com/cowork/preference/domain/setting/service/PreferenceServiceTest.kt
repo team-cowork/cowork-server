@@ -11,16 +11,16 @@ import com.cowork.preference.domain.setting.model.ResourceSettingState
 import com.cowork.preference.domain.setting.model.ResourceType
 import com.cowork.preference.domain.setting.model.SettingSchema
 import com.cowork.preference.domain.setting.repository.PreferenceRepository
+import com.cowork.preference.global.database.PreferenceTransactionManager
+import com.cowork.preference.global.json.jsonMapper
 import com.cowork.preference.global.messaging.command.model.ProcessedCommandMatches
 import com.cowork.preference.global.messaging.event.PreferenceEvent
 import com.cowork.preference.global.messaging.event.PreferenceTopics
-import com.cowork.preference.global.outbox.PreferenceOutboxRepository
+import com.cowork.preference.global.outbox.repository.PreferenceOutboxRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import io.mockk.slot
-import io.vertx.core.json.JsonObject
-import io.vertx.sqlclient.SqlConnection
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
@@ -29,6 +29,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.node.ObjectNode
 import java.time.Instant
 import java.util.UUID
 
@@ -37,16 +38,18 @@ class PreferenceServiceTest {
     private lateinit var repository: PreferenceRepository
     private lateinit var cache: PreferenceCache
     private lateinit var outboxRepository: PreferenceOutboxRepository
-    private lateinit var service: PreferenceService
+    private val transactionManager = mockk<PreferenceTransactionManager>()
+    private lateinit var service: PreferenceSettingsStore
 
     @BeforeEach
     fun setUp() {
         repository = mockk()
         cache = mockk(relaxed = true)
         outboxRepository = mockk(relaxed = true)
-        service = PreferenceService(
+        service = PreferenceSettingsStore(
             repository,
             cache,
+            transactionManager,
             outboxRepository,
             mockk<TeamAgentPolicyConfirmation>(relaxed = true),
         )
@@ -55,26 +58,27 @@ class PreferenceServiceTest {
     @Test
     fun `동일한 팀 정책 재시도는 이미 저장한 버전의 적용을 기다린다`() = runBlocking {
         val teamId = 42L
-        val connection = mockk<SqlConnection>()
+
         val confirmation = mockk<TeamAgentPolicyConfirmation>(relaxed = true)
-        val policyService = PreferenceService(repository, cache, outboxRepository, confirmation)
-        val policy = JsonObject().put("agent_access_allowed", false)
+        val policyService =
+            PreferenceSettingsStore(repository, cache, transactionManager, outboxRepository, confirmation)
+        val policy = jsonMapper.createObjectNode().put("agent_access_allowed", false)
         val state = ResourceSettingState(teamId, policy, Instant.parse("2026-12-02T00:00:00Z"))
-        coEvery { repository.findTeamSettingsForUpdate(connection, teamId) } returns state
-        coEvery { outboxRepository.inTransaction<VersionedSettings>(any()) } coAnswers {
-            firstArg<suspend (SqlConnection) -> VersionedSettings>()(connection)
+        coEvery { repository.findTeamSettingsForUpdate(teamId) } returns state
+        coEvery { transactionManager.write<VersionedSettings>(any()) } coAnswers {
+            firstArg<suspend () -> VersionedSettings>()()
         }
 
         val published = mutableListOf<PreferenceEvent>()
-        coEvery { outboxRepository.enqueue(connection, capture(published)) } returns Unit
+        coEvery { outboxRepository.enqueue(capture(published)) } returns Unit
         val response = policyService.updateSettings(ResourceType.TEAM, teamId, policy).getOrThrow()
         policyService.updateSettings(ResourceType.TEAM, teamId, policy).getOrThrow()
 
-        assertEquals(false, response.getBoolean("agent_access_allowed"))
-        assertEquals(true, response.getBoolean("agent_write_allowed"))
-        coVerify(exactly = 0) { repository.upsertSettings(any(), any(), any(), any(), any()) }
+        assertEquals(false, response.get("agent_access_allowed")?.booleanValueOpt()?.orElse(null))
+        assertEquals(true, response.get("agent_write_allowed")?.booleanValueOpt()?.orElse(null))
+        coVerify(exactly = 0) { repository.upsertSettings(any(), any(), any(), any()) }
         assertEquals(listOf(state.stateOccurredAt, state.stateOccurredAt), published.map { it.occurredAt })
-        val attempts = published.map { UUID.fromString(it.payload.getString("agentPolicyAttemptId")) }
+        val attempts = published.map { UUID.fromString(it.payload.get("agentPolicyAttemptId")?.stringValue(null)) }
         assertEquals(2, attempts.toSet().size)
         attempts.forEach { attempt ->
             coVerify(exactly = 1) { confirmation.awaitApplied(teamId, attempt, state.stateOccurredAt) }
@@ -83,20 +87,27 @@ class PreferenceServiceTest {
 
     @Test
     fun `일반 텍스트 채널 조회는 보관 중인 구형 webhook 비밀키를 반환하지 않는다`() = runBlocking {
-        val stored = JsonObject().put("slowmode_seconds", 10)
-            .put("webhook", JsonObject().put("secret_key", "retired-secret").put("is_active", false))
+        val stored = jsonMapper.createObjectNode().put("slowmode_seconds", 10)
+            .set("webhook", jsonMapper.createObjectNode().put("secret_key", "retired-secret").put("is_active", false))
         coEvery { cache.getSettings(ResourceType.TEXT_CHANNEL, 11) } returns stored
-        assertEquals(JsonObject().put("slowmode_seconds", 10), service.getSettings(ResourceType.TEXT_CHANNEL, 11))
-        assertTrue(stored.containsKey("webhook"))
+        assertEquals(
+            jsonMapper.createObjectNode().put("slowmode_seconds", 10),
+            service.getSettings(ResourceType.TEXT_CHANNEL, 11),
+        )
+        assertTrue(stored.has("webhook"))
     }
 
     @Test
     fun `구형 webhook 설정을 보내면 null이어도 저장하지 않는다`() = runBlocking {
-        for (value in listOf(null, JsonObject().put("is_active", true))) {
-            val result = service.updateSettings(ResourceType.TEXT_CHANNEL, 11, JsonObject().put("webhook", value))
+        for (value in listOf(null, jsonMapper.createObjectNode().put("is_active", true))) {
+            val result = service.updateSettings(
+                ResourceType.TEXT_CHANNEL,
+                11,
+                jsonMapper.createObjectNode().set("webhook", value),
+            )
             assertTrue(result.exceptionOrNull() is IllegalArgumentException)
         }
-        coVerify(exactly = 0) { outboxRepository.inTransaction<VersionedSettings>(any()) }
+        coVerify(exactly = 0) { transactionManager.write<VersionedSettings>(any()) }
     }
 
     @Nested
@@ -105,11 +116,11 @@ class PreferenceServiceTest {
         @Test
         fun `GitHub 저장소 설정은 알 수 없는 값을 버리고 label 기본값을 채운다`() = runBlocking {
             coEvery { cache.getSettings(ResourceType.GITHUB_REPO, 77L) } returns
-                JsonObject().put("legacy_setting", true)
+                jsonMapper.createObjectNode().put("legacy_setting", true)
 
             val result = service.getSettings(ResourceType.GITHUB_REPO, 77L)
 
-            assertEquals(JsonObject().put("label_auto_apply", true), result)
+            assertEquals(jsonMapper.createObjectNode().put("label_auto_apply", true), result)
             coVerify(exactly = 0) { repository.findSettings(any(), any()) }
         }
     }
@@ -117,12 +128,11 @@ class PreferenceServiceTest {
     @Nested
     inner class CacheFreshness {
 
-        private val connection = mockk<SqlConnection>()
         private val cached = mutableMapOf<Long, VersionedSettings>()
         private val olderVersion = Instant.parse("2026-10-28T01:00:00Z")
         private val newerVersion = Instant.parse("2026-10-28T01:00:00.000001Z")
-        private val older = JsonObject().put("tag_spam_block", false)
-        private val newer = JsonObject().put("tag_spam_block", true)
+        private val older = jsonMapper.createObjectNode().put("tag_spam_block", false)
+        private val newer = jsonMapper.createObjectNode().put("tag_spam_block", true)
 
         /** PreferenceCache의 계약대로 캐시에 있는 version보다 새로운 기록만 남긴다. 테스트마다 resource id가 다르다. */
         @BeforeEach
@@ -130,12 +140,12 @@ class PreferenceServiceTest {
             coEvery { cache.getSettings(any(), any()) } answers { cached[secondArg()]?.settings }
             coEvery { cache.populateSettings(any(), any(), any()) } answers { keepNewest(secondArg(), thirdArg()) }
             coEvery { cache.setSettings(any(), any(), any()) } answers { keepNewest(secondArg(), thirdArg()) }
-            coEvery { outboxRepository.inTransaction<Any?>(any()) } coAnswers {
-                firstArg<suspend (SqlConnection) -> Any?>().invoke(connection)
+            coEvery { transactionManager.write<Any?>(any()) } coAnswers {
+                firstArg<suspend () -> Any?>().invoke()
             }
-            coEvery { repository.upsertSettings(connection, 3L, ResourceType.TEAM, older, false) } returns
+            coEvery { repository.upsertSettings(3L, ResourceType.TEAM, older, false) } returns
                 PreferenceSettingsUpdate(older, null, olderVersion, olderVersion)
-            coEvery { repository.upsertSettings(connection, 3L, ResourceType.TEAM, newer, false) } returns
+            coEvery { repository.upsertSettings(3L, ResourceType.TEAM, newer, false) } returns
                 PreferenceSettingsUpdate(newer, null, newerVersion, newerVersion)
         }
 
@@ -166,8 +176,8 @@ class PreferenceServiceTest {
             val olderCommitted = CompletableDeferred<Unit>()
             val resumeOlder = CompletableDeferred<Unit>()
             var transactions = 0
-            coEvery { outboxRepository.inTransaction<VersionedSettings>(any()) } coAnswers {
-                val committed = firstArg<suspend (SqlConnection) -> VersionedSettings>().invoke(connection)
+            coEvery { transactionManager.write<VersionedSettings>(any()) } coAnswers {
+                val committed = firstArg<suspend () -> VersionedSettings>().invoke()
                 if (transactions++ == 0) {
                     olderCommitted.complete(Unit)
                     resumeOlder.await()
@@ -211,8 +221,8 @@ class PreferenceServiceTest {
 
         @Test
         fun `만료 전 값을 읽은 조회가 늦게 채워도 만료된 상태를 반환하지 않는다`() = runBlocking {
-            val beforeExpiry = JsonObject().put("status", "AWAY").put("timezone", "Asia/Seoul")
-            val afterExpiry = JsonObject().put("timezone", "Asia/Seoul")
+            val beforeExpiry = jsonMapper.createObjectNode().put("status", "AWAY").put("timezone", "Asia/Seoul")
+            val afterExpiry = jsonMapper.createObjectNode().put("timezone", "Asia/Seoul")
             val readDone = CompletableDeferred<Unit>()
             val resumeRead = CompletableDeferred<Unit>()
             coEvery { repository.findSettings(19L, ResourceType.ACCOUNT) } coAnswers {
@@ -220,8 +230,8 @@ class PreferenceServiceTest {
                 resumeRead.await()
                 ResourceSettingState(19L, beforeExpiry, olderVersion)
             }
-            coEvery { repository.findExpiredAccountStatuses(connection) } returns listOf(19L to "AWAY")
-            coEvery { repository.clearExpiredStatuses(connection, listOf(19L)) } returns
+            coEvery { repository.findExpiredAccountStatuses() } returns listOf(19L to "AWAY")
+            coEvery { repository.clearExpiredStatuses(listOf(19L)) } returns
                 listOf(ResourceSettingState(19L, afterExpiry, newerVersion))
 
             val lateRead = async { service.getSettings(ResourceType.ACCOUNT, 19L) }
@@ -236,8 +246,15 @@ class PreferenceServiceTest {
         @Test
         fun `삭제 전 값을 읽은 조회가 늦게 채워도 삭제 결과를 반환하고 다시 만든 설정은 반영한다`() = runBlocking {
             val inboxRepository = mockk<GithubRepoSettingCommandInboxRepository>(relaxed = true)
-            val processor = GithubRepoSettingCommandProcessor(repository, inboxRepository, outboxRepository, cache)
-            val beforeDelete = JsonObject().put("label_auto_apply", false)
+            val processor =
+                GithubRepoSettingCommandProcessor(
+                    repository,
+                    inboxRepository,
+                    transactionManager,
+                    outboxRepository,
+                    cache,
+                )
+            val beforeDelete = jsonMapper.createObjectNode().put("label_auto_apply", false)
             val recreatedVersion = Instant.parse("2026-10-28T01:00:00.000002Z")
             val readDone = CompletableDeferred<Unit>()
             val resumeRead = CompletableDeferred<Unit>()
@@ -246,10 +263,10 @@ class PreferenceServiceTest {
                 resumeRead.await()
                 ResourceSettingState(77L, beforeDelete, olderVersion)
             }
-            coEvery { inboxRepository.findMatches(connection, any()) } returns
+            coEvery { inboxRepository.findMatches(any()) } returns
                 ProcessedCommandMatches(null, null)
-            coEvery { repository.deleteGithubRepoSettings(connection, 77L) } returns newerVersion
-            coEvery { repository.upsertGithubRepoSettings(connection, 77L, beforeDelete) } returns
+            coEvery { repository.deleteGithubRepoSettings(77L) } returns newerVersion
+            coEvery { repository.upsertGithubRepoSettings(77L, beforeDelete) } returns
                 PreferenceSettingsUpdate(beforeDelete, null, recreatedVersion, recreatedVersion)
 
             val lateRead = async { service.getSettings(ResourceType.GITHUB_REPO, 77L) }
@@ -258,7 +275,10 @@ class PreferenceServiceTest {
             resumeRead.complete(Unit)
             lateRead.await()
 
-            assertEquals(JsonObject().put("label_auto_apply", true), service.getSettings(ResourceType.GITHUB_REPO, 77L))
+            assertEquals(
+                jsonMapper.createObjectNode().put("label_auto_apply", true),
+                service.getSettings(ResourceType.GITHUB_REPO, 77L),
+            )
             processor.process(githubRepoCommand("recreate", GithubRepoSettingCommandType.UPDATE, false))
             assertEquals(beforeDelete, service.getSettings(ResourceType.GITHUB_REPO, 77L))
         }
@@ -277,28 +297,31 @@ class PreferenceServiceTest {
 
         @Test
         fun `선언한 타입과 다른 값은 저장 전에 실패 결과로 반환한다`() = runBlocking {
-            val result = service.updateSettings(ResourceType.ACCOUNT, 19L, JsonObject().put("theme", 1))
+            val result = service.updateSettings(
+                ResourceType.ACCOUNT,
+                19L,
+                jsonMapper.createObjectNode().put("theme", 1),
+            )
 
             assertTrue(result.exceptionOrNull() is IllegalArgumentException)
-            coVerify(exactly = 0) { outboxRepository.inTransaction<VersionedSettings>(any()) }
+            coVerify(exactly = 0) { transactionManager.write<VersionedSettings>(any()) }
         }
 
         @Test
         fun `부분 수정에서 누락한 항목에 기본값을 저장하지 않는다`() = runBlocking {
-            val connection = mockk<SqlConnection>()
-            val persisted = JsonObject().put("label_auto_apply", false)
+            val persisted = jsonMapper.createObjectNode().put("label_auto_apply", false)
             val now = Instant.parse("2026-11-12T00:00:00Z")
-            coEvery { outboxRepository.inTransaction<VersionedSettings>(any()) } coAnswers {
-                firstArg<suspend (SqlConnection) -> VersionedSettings>().invoke(connection)
+            coEvery { transactionManager.write<VersionedSettings>(any()) } coAnswers {
+                firstArg<suspend () -> VersionedSettings>().invoke()
             }
             coEvery {
-                repository.upsertSettings(connection, 77L, ResourceType.GITHUB_REPO, JsonObject(), false)
+                repository.upsertSettings(77L, ResourceType.GITHUB_REPO, jsonMapper.createObjectNode(), false)
             } returns PreferenceSettingsUpdate(persisted, null, now, now)
 
-            val result = service.updateSettings(ResourceType.GITHUB_REPO, 77L, JsonObject())
+            val result = service.updateSettings(ResourceType.GITHUB_REPO, 77L, jsonMapper.createObjectNode())
 
             assertEquals(persisted, result.getOrThrow())
-            coVerify { repository.upsertSettings(connection, 77L, ResourceType.GITHUB_REPO, JsonObject(), false) }
+            coVerify { repository.upsertSettings(77L, ResourceType.GITHUB_REPO, jsonMapper.createObjectNode(), false) }
         }
 
         @Test
@@ -306,26 +329,25 @@ class PreferenceServiceTest {
             val result = service.updateSettings(
                 ResourceType.ACCOUNT,
                 19L,
-                JsonObject().put("status", "BUSY"),
+                jsonMapper.createObjectNode().put("status", "BUSY"),
             )
 
             assertTrue(result.exceptionOrNull() is IllegalArgumentException)
-            coVerify(exactly = 0) { outboxRepository.inTransaction<VersionedSettings>(any()) }
+            coVerify(exactly = 0) { transactionManager.write<VersionedSettings>(any()) }
         }
 
         @Test
         fun `팀 닉네임 형식 적용 여부만 바꾸면 현재 예시와 합쳐 검증한다`() = runBlocking {
-            val connection = mockk<SqlConnection>()
-            val current = JsonObject().put("nickname_format_example", "2학년 홍길동")
-            val requested = JsonObject().put("nickname_format_enforced", true)
-            val persisted = current.copy().mergeIn(requested)
+            val current = jsonMapper.createObjectNode().put("nickname_format_example", "2학년 홍길동")
+            val requested = jsonMapper.createObjectNode().put("nickname_format_enforced", true)
+            val persisted = current.deepCopy().setAll(requested)
             val now = Instant.parse("2026-08-30T01:02:03Z")
             coEvery { cache.getSettings(ResourceType.TEAM, 3L) } returns current
-            coEvery { outboxRepository.inTransaction<VersionedSettings>(any()) } coAnswers {
-                firstArg<suspend (SqlConnection) -> VersionedSettings>().invoke(connection)
+            coEvery { transactionManager.write<VersionedSettings>(any()) } coAnswers {
+                firstArg<suspend () -> VersionedSettings>().invoke()
             }
             coEvery {
-                repository.upsertSettings(connection, 3L, ResourceType.TEAM, requested, false)
+                repository.upsertSettings(3L, ResourceType.TEAM, requested, false)
             } returns PreferenceSettingsUpdate(persisted, null, now, now)
 
             val result = service.updateSettings(ResourceType.TEAM, 3L, requested)
@@ -335,40 +357,42 @@ class PreferenceServiceTest {
 
         @Test
         fun `계정 설정을 바꾸면 저장된 전체 설정으로 계정 설정 state를 같은 transaction에 기록한다`() = runBlocking {
-            val connection = mockk<SqlConnection>()
-            val requested = JsonObject().put("notification_level", "MENTIONS")
-            val persisted = JsonObject().put("notification_level", "MENTIONS").put("timezone", "Asia/Seoul")
+            val requested = jsonMapper.createObjectNode().put("notification_level", "MENTIONS")
+            val persisted = jsonMapper.createObjectNode().put(
+                "notification_level",
+                "MENTIONS",
+            ).put("timezone", "Asia/Seoul")
             val updatedAt = Instant.parse("2026-10-23T01:02:03Z")
             val stateOccurredAt = Instant.parse("2026-10-23T01:02:03.000001Z")
             val event = slot<PreferenceEvent>()
-            coEvery { outboxRepository.inTransaction<VersionedSettings>(any()) } coAnswers {
-                firstArg<suspend (SqlConnection) -> VersionedSettings>().invoke(connection)
+            coEvery { transactionManager.write<VersionedSettings>(any()) } coAnswers {
+                firstArg<suspend () -> VersionedSettings>().invoke()
             }
             coEvery {
-                repository.upsertSettings(connection, 19L, ResourceType.ACCOUNT, requested, false)
+                repository.upsertSettings(19L, ResourceType.ACCOUNT, requested, false)
             } returns PreferenceSettingsUpdate(persisted, null, updatedAt, stateOccurredAt)
-            coEvery { outboxRepository.enqueue(connection, capture(event)) } returns Unit
+            coEvery { outboxRepository.enqueue(capture(event)) } returns Unit
 
             service.updateSettings(ResourceType.ACCOUNT, 19L, requested).getOrThrow()
 
             assertEquals(PreferenceTopics.ACCOUNT_SETTING_STATE_TOPIC, event.captured.topic)
             assertEquals(stateOccurredAt, event.captured.occurredAt)
-            assertEquals("MENTIONS", event.captured.payload.getString("notificationLevel"))
-            assertEquals("Asia/Seoul", event.captured.payload.getString("timezone"))
+            assertEquals("MENTIONS", event.captured.payload.get("notificationLevel")?.stringValue(null))
+            assertEquals("Asia/Seoul", event.captured.payload.get("timezone")?.stringValue(null))
         }
 
         @Test
         fun `닉네임 형식을 적용하지만 예시가 없으면 저장하지 않는다`() = runBlocking {
-            coEvery { cache.getSettings(ResourceType.TEAM, 3L) } returns JsonObject()
+            coEvery { cache.getSettings(ResourceType.TEAM, 3L) } returns jsonMapper.createObjectNode()
 
             val result = service.updateSettings(
                 ResourceType.TEAM,
                 3L,
-                JsonObject().put("nickname_format_enforced", true),
+                jsonMapper.createObjectNode().put("nickname_format_enforced", true),
             )
 
             assertTrue(result.exceptionOrNull() is IllegalArgumentException)
-            coVerify(exactly = 0) { outboxRepository.inTransaction<VersionedSettings>(any()) }
+            coVerify(exactly = 0) { transactionManager.write<VersionedSettings>(any()) }
         }
     }
 }

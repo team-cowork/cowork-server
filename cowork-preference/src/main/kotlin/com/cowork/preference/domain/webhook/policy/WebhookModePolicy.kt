@@ -1,6 +1,6 @@
 package com.cowork.preference.domain.webhook.policy
 
-import com.cowork.preference.domain.webhook.model.Webhook
+import com.cowork.preference.domain.webhook.entity.Webhook
 import java.time.Duration
 import java.time.Instant
 

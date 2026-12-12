@@ -6,7 +6,7 @@ import com.cowork.preference.domain.teamrole.model.TeamRolePermissions
 import com.cowork.preference.global.messaging.event.PreferenceEvent
 import com.cowork.preference.global.messaging.event.PreferenceEventPayload.basePayload
 import com.cowork.preference.global.messaging.event.PreferenceTopics
-import io.vertx.core.json.JsonObject
+import tools.jackson.databind.node.ObjectNode
 import java.time.Instant
 
 object TeamRoleEvents {
@@ -21,7 +21,7 @@ object TeamRoleEvents {
             .put("priority", role.priority)
             .put("mentionable", role.mentionable)
             .put("isDefault", role.isDefault)
-            .put("permissions", TeamRolePermissions.toJson(role.permissions)),
+            .set("permissions", TeamRolePermissions.toJson(role.permissions)),
         occurredAt = occurredAt,
     )
 
@@ -49,7 +49,7 @@ object TeamRoleEvents {
         occurredAt = occurredAt,
     )
 
-    fun teamRoleCommandResult(operationId: String, result: JsonObject, occurredAt: Instant): PreferenceEvent =
+    fun teamRoleCommandResult(operationId: String, result: ObjectNode, occurredAt: Instant): PreferenceEvent =
         PreferenceEvent(
             topic = PreferenceTopics.TEAM_ROLE_COMMAND_RESULT_TOPIC,
             key = operationId,

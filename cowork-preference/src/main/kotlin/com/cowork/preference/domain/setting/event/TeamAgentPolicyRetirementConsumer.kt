@@ -1,34 +1,31 @@
 package com.cowork.preference.domain.setting.event
 
 import com.cowork.preference.domain.setting.repository.TeamAgentPolicyAckRepository
+import com.cowork.preference.global.database.PreferenceTransactionManager
+import com.cowork.preference.global.json.jsonMapper
+import com.cowork.preference.global.json.readJsonObject
 import com.cowork.preference.global.messaging.command.CommandConsumer
 import com.cowork.preference.global.messaging.command.model.CommandDecision
 import com.cowork.preference.global.messaging.command.model.CommandQuarantineRecord
 import com.cowork.preference.global.messaging.event.PreferenceEvent
-import com.cowork.preference.global.outbox.PreferenceOutboxRepository
-import io.vertx.core.Vertx
-import io.vertx.core.json.JsonObject
-import kotlinx.coroutines.CoroutineScope
+import com.cowork.preference.global.outbox.repository.PreferenceOutboxRepository
+import io.vaxcer.core.Component
+import tools.jackson.databind.node.ObjectNode
 import java.time.Instant
 import java.util.UUID
 
+@Component
 internal class TeamAgentPolicyRetirementConsumer(
-    vertx: Vertx,
-    bootstrapServers: String,
-    scope: CoroutineScope,
     private val teamAgentPolicyAckRepository: TeamAgentPolicyAckRepository,
+    private val preferenceTransactionManager: PreferenceTransactionManager,
     private val preferenceOutboxRepository: PreferenceOutboxRepository,
 ) : CommandConsumer<UUID, Nothing>(
-    vertx,
-    bootstrapServers,
     "cowork-preference.agent-policy-generation-retirement",
     "chat.agent-policy-generation-retirement.command.v1",
     "Chat policy generation retirement",
-    "Chat policy generation retirement",
-    scope,
 ) {
     override fun parse(key: String?, value: String?): CommandDecision<UUID, Nothing> = runCatching {
-        val generation = JsonObject(requireNotNull(value)).getString("datasetGeneration")
+        val generation = readJsonObject(requireNotNull(value)).get("datasetGeneration")?.stringValue(null)
         require(generation != null && generation == key)
         UUID.fromString(generation).also { require(it.version() == 4 && it.toString() == generation) }
     }.fold(
@@ -37,14 +34,13 @@ internal class TeamAgentPolicyRetirementConsumer(
     )
 
     override suspend fun applyCommand(command: UUID) {
-        preferenceOutboxRepository.inTransaction { client ->
-            teamAgentPolicyAckRepository.retireChatGeneration(client, command)
+        preferenceTransactionManager.write {
+            teamAgentPolicyAckRepository.retireChatGeneration(command)
             preferenceOutboxRepository.enqueue(
-                client,
                 PreferenceEvent(
                     topic = "preference.agent-policy-generation-retirement.result.v1",
                     key = command.toString(),
-                    payload = JsonObject().put("datasetGeneration", command.toString()),
+                    payload = jsonMapper.createObjectNode().put("datasetGeneration", command.toString()),
                     occurredAt = Instant.now(),
                 ),
             )

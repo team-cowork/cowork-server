@@ -4,18 +4,20 @@ import com.cowork.preference.domain.access.projection.channel.model.ChannelLifec
 import com.cowork.preference.domain.access.projection.channel.parser.ChannelLifecycleEventParser
 import com.cowork.preference.domain.access.service.ChannelLifecycleService
 import com.cowork.preference.global.projection.checkpoint.ProjectionCheckpoint
-import com.cowork.preference.global.projection.checkpoint.ProjectionCheckpointRepository
+import com.cowork.preference.global.projection.checkpoint.repository.ProjectionCheckpointRepository
 import com.cowork.preference.global.projection.consumer.ProjectionRecordHandler
+import io.vaxcer.core.Component
 
+@Component
 class ChannelLifecycleProjectionHandler(
     private val channelLifecycleService: ChannelLifecycleService,
-    private val checkpointRepository: ProjectionCheckpointRepository,
+    private val projectionCheckpointRepository: ProjectionCheckpointRepository,
 ) : ProjectionRecordHandler {
     override suspend fun apply(checkpoint: ProjectionCheckpoint, key: String?, value: String?): String? =
         when (val decision = ChannelLifecycleEventParser.parse(key, value)) {
             is ChannelLifecycleRecordDecision.Apply -> {
-                checkpointRepository.inTransaction(checkpoint) { connection ->
-                    channelLifecycleService.apply(connection, decision.event)
+                projectionCheckpointRepository.applyAndAdvance(checkpoint) {
+                    channelLifecycleService.apply(decision.event)
                 }
                 null
             }

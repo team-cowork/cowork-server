@@ -4,19 +4,19 @@ import com.cowork.preference.domain.access.model.InitialProjectReadGrant
 import com.cowork.preference.domain.access.projection.ProjectionEventInput
 import com.cowork.preference.domain.access.projection.project.model.ProjectLifecycleEvent
 import com.cowork.preference.domain.access.projection.project.model.ProjectLifecycleRecordDecision
-import io.vertx.core.json.JsonObject
+import com.cowork.preference.global.json.readJsonObject
 
 object ProjectLifecycleEventParser {
     fun parse(key: String?, value: String?): ProjectLifecycleRecordDecision = runCatching {
         require(!value.isNullOrBlank()) { "payload is required" }
-        val payload = JsonObject(value)
-        val eventType = payload.getValue("eventType") as? String
+        val payload = readJsonObject(value)
+        val eventType = payload.path("eventType").stringValue(null)
             ?: error("eventType must be a string")
         require(eventType in EVENT_TYPES) { "unsupported eventType '$eventType'" }
 
-        val projectId = ProjectionEventInput.positiveLong(payload.getValue("projectId"), "projectId")
+        val projectId = ProjectionEventInput.positiveLong(payload, "projectId")
         require(key == projectId.toString()) { "record key must equal projectId" }
-        val teamId = ProjectionEventInput.positiveLong(payload.getValue("teamId"), "teamId")
+        val teamId = ProjectionEventInput.positiveLong(payload, "teamId")
         val occurredAt = ProjectionEventInput.occurredAt(payload)
 
         ProjectLifecycleRecordDecision.Apply(
@@ -25,9 +25,12 @@ object ProjectLifecycleEventParser {
                 teamId,
                 eventType == "DELETED",
                 occurredAt,
-                payload.getValue("createdBy")?.let { ProjectionEventInput.positiveLong(it, "createdBy") },
-                payload.getValue("isPrivate") as? Boolean ?: error("isPrivate must be a boolean"),
-                payload.getJsonObject("initialReadGrant")?.let(InitialProjectReadGrant::fromJson),
+                ProjectionEventInput.optionalPositiveLong(payload, "createdBy"),
+                payload.path("isPrivate").booleanValueOpt().orElse(null) ?: error("isPrivate must be a boolean"),
+                ProjectionEventInput.optionalObject(
+                    payload,
+                    "initialReadGrant",
+                )?.let(InitialProjectReadGrant::fromJson),
             ),
         )
     }.getOrElse { error ->

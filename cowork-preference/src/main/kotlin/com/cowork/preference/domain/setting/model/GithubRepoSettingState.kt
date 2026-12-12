@@ -1,6 +1,6 @@
 package com.cowork.preference.domain.setting.model
 
-import io.vertx.core.json.JsonObject
+import tools.jackson.databind.node.ObjectNode
 import java.time.Instant
 
-data class GithubRepoSettingState(val repoId: Long, val settings: JsonObject?, val stateOccurredAt: Instant)
+data class GithubRepoSettingState(val repoId: Long, val settings: ObjectNode?, val stateOccurredAt: Instant)

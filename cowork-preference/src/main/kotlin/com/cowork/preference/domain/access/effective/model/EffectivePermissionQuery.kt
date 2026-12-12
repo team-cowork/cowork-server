@@ -1,7 +1,7 @@
 package com.cowork.preference.domain.access.effective.model
 
 import com.cowork.preference.domain.access.permission.PermissionKeys
-import com.cowork.preference.domain.accountrole.AccountRolePolicy
+import com.cowork.preference.domain.accountrole.policy.AccountRolePolicy
 
 /** 요청자 본인의 유효 권한 조회 조건. */
 data class EffectivePermissionQuery(
@@ -16,32 +16,38 @@ data class EffectivePermissionQuery(
 
     companion object {
         /** 쿼리 파라미터를 검증한다. 잘못된 값이면 [IllegalArgumentException]을 던진다. */
-        fun parse(param: (String) -> String?): EffectivePermissionQuery {
-            val teamId = positiveId(param("teamId"))
-            val channelId = positiveId(param("channelId"))
-            val projectId = positiveId(param("projectId"))
-            require(listOfNotNull(teamId, channelId, projectId).size <= 1) {
+        fun parse(
+            teamId: String?,
+            channelId: String?,
+            projectId: String?,
+            permissions: String?,
+            explain: String?,
+        ): EffectivePermissionQuery {
+            val team = positiveId(teamId)
+            val channel = positiveId(channelId)
+            val project = positiveId(projectId)
+            require(listOfNotNull(team, channel, project).size <= 1) {
                 "teamId, channelId, projectId 중 하나만 지정할 수 있습니다."
             }
             val scope = when {
-                teamId != null -> PermissionScope.Team(teamId)
-                channelId != null -> PermissionScope.Channel(channelId)
-                projectId != null -> PermissionScope.Project(projectId)
+                team != null -> PermissionScope.Team(team)
+                channel != null -> PermissionScope.Channel(channel)
+                project != null -> PermissionScope.Project(project)
                 else -> PermissionScope.Account
             }
-            val permissions = param("permissions")
+            val keys = permissions
                 ?.split(',')
                 ?.map { it.trim() }
                 ?.filter { it.isNotEmpty() }
                 ?.toSet()
                 .orEmpty()
-            require(scope.keys.containsAll(permissions)) { "조회 범위에서 지원하지 않는 권한입니다." }
-            val explain = when (param("explain")) {
+            require(scope.keys.containsAll(keys)) { "조회 범위에서 지원하지 않는 권한입니다." }
+            val includeExplanations = when (explain) {
                 null, "false" -> false
                 "true" -> true
                 else -> throw IllegalArgumentException("explain은 true 또는 false여야 합니다.")
             }
-            return EffectivePermissionQuery(scope, permissions, explain)
+            return EffectivePermissionQuery(scope, keys, includeExplanations)
         }
 
         private fun positiveId(value: String?): Long? = value?.let {

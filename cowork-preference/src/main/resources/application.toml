@@ -1,0 +1,55 @@
+[vaxcer.server]
+port = 9001
+
+[vaxcer.metrics]
+enabled = true
+
+[vaxcer.data.datasource]
+url = "r2dbc:postgresql://${postgres.host:localhost}:${postgres.port:5432}/${postgres.database:cowork_preference}?schema=${postgres.schema:preference}"
+username = "cowork"
+password = ""
+
+[vaxcer.data.datasource.pool]
+initial-size = 0
+max-size = 5
+
+[vaxcer.data.redis]
+fail-fast = false
+
+[cache]
+url = "redis://${cache.host:localhost}:${cache.port:6379}"
+
+[vaxcer.data.kafka]
+bootstrap-servers = "localhost:9092"
+
+[vaxcer.data.kafka.producer-properties]
+"delivery.timeout.ms" = "10000"
+"request.timeout.ms" = "5000"
+
+[vaxcer.data.flyway]
+enabled = true
+
+[vaxcer.openapi]
+enabled = true
+path = "/v3/api-docs"
+spec-version = "3.2.1"
+title = "cowork Preference API"
+description = "전역 역할, 프로젝트 역할, 리소스 설정과 웹훅 관리"
+version = "20261209.0"
+servers = ["/api/preference"]
+bearer-auth = true
+
+[vaxcer.env]
+"kafka.topic.team.member.event" = { name = "KAFKA_TOPIC_TEAM_MEMBER_EVENT", literal = true }
+"kafka.group.id.team.member.projection" = { name = "KAFKA_GROUP_ID_TEAM_MEMBER_PROJECTION", literal = true }
+"kafka.topic.channel.event" = { name = "KAFKA_TOPIC_CHANNEL_EVENT", literal = true }
+"kafka.group.id.channel.lifecycle.projection" = { name = "KAFKA_GROUP_ID_CHANNEL_LIFECYCLE_PROJECTION", literal = true }
+"kafka.topic.project.event" = { name = "KAFKA_TOPIC_PROJECT_EVENT", literal = true }
+"kafka.group.id.project.lifecycle.projection" = { name = "KAFKA_GROUP_ID_PROJECT_LIFECYCLE_PROJECTION", literal = true }
+"kafka.topic.dm.participant.state" = { name = "KAFKA_TOPIC_DM_PARTICIPANT_STATE", literal = true }
+"kafka.group.id.dm.participant.projection" = { name = "KAFKA_GROUP_ID_DM_PARTICIPANT_PROJECTION", literal = true }
+"kafka.group.id.team.role.command" = { name = "KAFKA_GROUP_ID_TEAM_ROLE_COMMAND", literal = true }
+"kafka.group.id.github.repo.setting.command" = { name = "KAFKA_GROUP_ID_GITHUB_REPO_SETTING_COMMAND", literal = true }
+"kafka.group.id.channel.role.policy.command" = { name = "KAFKA_GROUP_ID_CHANNEL_ROLE_POLICY_COMMAND", literal = true }
+"webhook.secret.encryption.key" = { name = "WEBHOOK_SECRET_ENCRYPTION_KEY", literal = true }
+"webhook.url.signing.key" = { name = "WEBHOOK_URL_SIGNING_KEY", literal = true }

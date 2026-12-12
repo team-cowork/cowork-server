@@ -14,9 +14,9 @@ object NotificationEvents {
             payload = basePayload("UPSERT", occurredAt)
                 .put("accountId", preference.accountId)
                 .put("channelId", preference.channelId)
-                .put("notification", preference.notification)
-                .put("notificationLevel", preference.notificationLevelName)
-                .put("mutedUntil", preference.mutedUntil?.toString()),
+                .put("notification", preference.settings.notification)
+                .put("notificationLevel", preference.settings.notificationLevelName)
+                .put("mutedUntil", preference.settings.mutedUntil?.toString()),
             occurredAt = occurredAt,
         )
     }

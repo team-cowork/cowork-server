@@ -6,14 +6,14 @@ import com.cowork.preference.domain.teamrole.model.AccountTeamRole
 import com.cowork.preference.domain.teamrole.model.TeamRoleAssignmentState
 import com.cowork.preference.domain.teamrole.model.TeamRoleDefinition
 import com.cowork.preference.domain.teamrole.model.TeamRolePermissions
+import com.cowork.preference.domain.teamrole.repository.TeamRoleAssignmentRepository
 import com.cowork.preference.domain.teamrole.repository.TeamRoleRepository
 import com.cowork.preference.global.messaging.event.PreferenceEvent
-import com.cowork.preference.global.outbox.PreferenceOutboxRepository
+import com.cowork.preference.global.outbox.repository.PreferenceOutboxRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import io.mockk.slot
-import io.vertx.sqlclient.SqlConnection
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
@@ -28,18 +28,21 @@ class TeamRoleServiceTest {
     private val teamId = 3L
     private val roleId = 7L
     private lateinit var repository: TeamRoleRepository
+    private lateinit var assignmentRepository: TeamRoleAssignmentRepository
     private lateinit var outboxRepository: PreferenceOutboxRepository
-    private lateinit var connection: SqlConnection
+
     private lateinit var service: TeamRoleService
 
     @BeforeEach
     fun setUp() {
         repository = mockk()
+        assignmentRepository = mockk()
         outboxRepository = mockk(relaxed = true)
-        connection = mockk()
+
         service =
             TeamRoleService(
                 repository,
+                assignmentRepository,
                 outboxRepository,
                 mockk<ChannelRolePolicyRepository>(relaxed = true),
             )
@@ -52,14 +55,13 @@ class TeamRoleServiceTest {
             val defaultRole = role(
                 "@everyone",
             ).copy(isDefault = true, updatedAt = OffsetDateTime.parse("2026-10-25T00:00:00Z"))
-            coEvery { repository.ensureDefaultRole(connection, teamId) } returnsMany listOf(defaultRole, null)
-            service.ensureDefaultRole(connection, teamId)
-            service.ensureDefaultRole(connection, teamId)
+            coEvery { repository.ensureDefaultRole(teamId) } returnsMany listOf(defaultRole, null)
+            service.ensureDefaultRole(teamId)
+            service.ensureDefaultRole(teamId)
             coVerify(exactly = 1) {
                 outboxRepository.enqueue(
-                    connection,
                     match {
-                        it.payload.getBoolean("isDefault") ==
+                        it.payload.get("isDefault")?.booleanValueOpt()?.orElse(null) ==
                             true
                     },
                 )
@@ -74,17 +76,22 @@ class TeamRoleServiceTest {
             AccountTeamRole(11L, teamId, roleId, leaveVersion.minusSeconds(1), leaveVersion.atOffset(ZoneOffset.UTC))
         val deleted = TeamRoleAssignmentState(teamId, 11L, roleId, null, leaveVersion.plusSeconds(1))
         val events = slot<Iterable<PreferenceEvent>>()
-        coEvery { repository.removeMemberRolesAtOrBefore(connection, 11L, teamId, leaveVersion) } returns
+        coEvery { assignmentRepository.removeMemberRolesAtOrBefore(11L, teamId, leaveVersion) } returns
             listOf(oldAssignment)
-        coEvery { repository.deleteAssignment(connection, 11L, teamId, roleId, any()) } returns deleted
-        coEvery { outboxRepository.enqueueAll(connection, capture(events)) } returns Unit
+        coEvery { assignmentRepository.deleteAssignment(11L, teamId, roleId, any()) } returns deleted
+        coEvery { outboxRepository.enqueueAll(capture(events)) } returns Unit
 
-        service.removeMemberRolesAtOrBefore(connection, 11L, teamId, leaveVersion, publishMemberFence = false)
+        service.removeMemberRolesAtOrBefore(11L, teamId, leaveVersion, publishMemberFence = false)
 
-        assertEquals(listOf("ASSIGNMENT_DELETED"), events.captured.map { it.payload.getString("eventType") })
-        coVerify(exactly = 0) { repository.upsertMemberFence(any(), any(), any(), any()) }
-        coVerify(exactly = 1) { repository.deleteAssignment(connection, 11L, teamId, roleId, any()) }
-        coVerify(exactly = 0) { repository.deleteAssignment(connection, 11L, teamId, roleId + 1, any()) }
+        assertEquals(
+            listOf("ASSIGNMENT_DELETED"),
+            events.captured.map {
+                it.payload.get("eventType")?.stringValue(null)
+            },
+        )
+        coVerify(exactly = 0) { assignmentRepository.upsertMemberFence(any(), any(), any()) }
+        coVerify(exactly = 1) { assignmentRepository.deleteAssignment(11L, teamId, roleId, any()) }
+        coVerify(exactly = 0) { assignmentRepository.deleteAssignment(11L, teamId, roleId + 1, any()) }
     }
 
     private fun role(name: String = "Backend") = TeamRoleDefinition(

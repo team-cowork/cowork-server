@@ -2,7 +2,7 @@
 
 Follow [AGENTS.md](AGENTS.md) and the matching [.claude/rules](.claude/rules); their explicit rules take precedence over this guide. Follow the owning module's patterns, keep code clear and type-safe, and comment only non-obvious logic or required contracts. Existing code does not override an explicit rule.
 
-Spring MVC/JPA conventions apply to `cowork-team`, `cowork-channel`, `cowork-project`, and the Java-based `cowork-roadmap`. `cowork-preference` uses Kotlin, Vert.x, and PostgreSQL clients: do not add Spring/JPA annotations or blocking repository calls to its event loops. Go, C#, and TypeScript modules follow their own build files and documentation.
+Spring MVC/JPA conventions apply to `cowork-team`, `cowork-channel`, `cowork-project`, and the Java-based `cowork-roadmap`. `cowork-preference` uses Kotlin, vaxcer, and PostgreSQL over R2DBC: do not add Spring/JPA annotations or blocking repository calls to its event loops. Go, C#, and TypeScript modules follow their own build files and documentation.
 
 ## Naming
 
@@ -35,7 +35,7 @@ Name query DTO parameters `queryReq`, or `searchReq` for searches. Preserve quer
 | Response Swagger schema | `@field:Schema` |
 | Bean Validation constraints | `@field:`, with `@Valid` at the controller boundary |
 
-These are project conventions; they do not describe every target Jackson supports. Java records and fields use ordinary annotations. Kotlin use-site targets do not apply to Vert.x `JsonObject` payloads. See [JVM conventions](.claude/rules/jvm-conventions.md).
+These are project conventions; they do not describe every target Jackson supports. Java records and fields use ordinary annotations. Kotlin use-site targets do not apply to Jackson `ObjectNode` payloads in Preference. See [JVM conventions](.claude/rules/jvm-conventions.md).
 
 ## Architecture and transactions
 
@@ -61,7 +61,7 @@ Gateway reads error bodies up to `gateway.response-wrapper.max-error-body-size` 
 - Write state changes and their outbox records in one transaction. Projection processors, checkpoint stores, and outbox writers may use method-level transactions for their own persistence units.
 - Provider-only and cache-only methods do not need database transactions.
 - Roadmap uses JPA for domain and projection storage, with native queries for MySQL-specific projection SQL. Projection data and checkpoints share the processor's transaction. Flush temporary node positions before saving the final order, and load entities after acquiring the roadmap lock.
-- Preference uses explicit Vert.x SQL transactions.
+- Preference uses explicit R2DBC transactions.
 
 ## Injection and Kotlin style
 
@@ -107,7 +107,7 @@ Spring SDK business failures use `ExpectedException` directly, without subclasse
 
 Follow each service's handler and response contract: team uses `AdditionalExceptionHandler`; channel, project, and roadmap have their own `GlobalExceptionHandler`. Downstream HTTP responses can differ from Gateway-wrapped public responses.
 
-JVM code uses SLF4J with Logback in Spring modules and Log4j2 in Preference. Do not use `println()`. In Kotlin modules, call `logger()` at the call site, for example `logger().info(...)`. Do not declare a logger property in a class. Spring modules (channel, gateway, team) import the-sdk `team.themoment.sdk.logging.logger.logger`. Preference imports `com.cowork.preference.global.logging.logger`, because the-sdk brings Spring dependencies and Kotlin Toolchain cannot exclude transitive dependencies. `logger()` names the logger after the current receiver. Inside a lambda with a receiver (`apply`, `run`, `with`, `launch`) or an `object :` expression, write `this@EnclosingClass.logger()`. In Preference, the compiler rejects `logger()` on a `CoroutineScope` receiver. Top-level functions and companion objects keep a named logger property, as in `CoworkPreferenceMain.kt`. Java modules use Lombok `@Slf4j`. Messages use English, start with a verb, and use SLF4J `{}` placeholders instead of interpolation. Include useful context without secrets. See [logging rules](.claude/rules/logging.md).
+JVM code uses SLF4J with Logback in Spring modules and Log4j2 in Preference. Do not use `println()`. In Kotlin modules, call `logger()` at the call site, for example `logger().info(...)`. Do not declare a logger property in a class. Spring modules (channel, gateway, team) import the-sdk `team.themoment.sdk.logging.logger.logger`. Preference imports `com.cowork.preference.global.logging.logger`, because the-sdk brings Spring dependencies and Kotlin Toolchain cannot exclude transitive dependencies. `logger()` names the logger after the current receiver. Inside a lambda with a receiver (`apply`, `run`, `with`, `launch`) or an `object :` expression, write `this@EnclosingClass.logger()`. In Preference, the compiler rejects `logger()` on a `CoroutineScope` receiver. Top-level functions and companion objects keep a named logger property. Java modules use Lombok `@Slf4j`. Messages use English, start with a verb, and use SLF4J `{}` placeholders instead of interpolation. Include useful context without secrets. See [logging rules](.claude/rules/logging.md).
 
 | Level | Use |
 |-------|-----|
@@ -129,7 +129,7 @@ Use the module's configured runner and dependencies:
 |---------|------------|
 | Kotlin Spring | Kotest and MockK |
 | Roadmap | JUnit 5, Mockito, and AssertJ |
-| Preference | JUnit 5/Vert.x test support and MockK |
+| Preference | JUnit 5, Kotest, and MockK |
 | Applet | MUnit |
 | Other runtimes | Their configured native tools |
 
@@ -160,5 +160,5 @@ Applet uses Scala 3 and Play on Java 25, the newest Java that Play 3.0 supports.
 - Gateway validates access JWTs for HTTP requests and Chat WebSocket handshakes. Services identify the requester by `X-User-Id`. Roadmap and Chat evaluate synchronized Preference policies on each protected request. See the [security rules](.claude/rules/security.md).
 - Before the platform-role cutover, verify that operators have explicit Preference account-role assignments. Update policy consumers before publishing the new keys.
 - To preserve pending Chat messages, pause sends and let the current Chat version drain `chat.message.v2` and finish required quarantine retries before applying the new Kafka policy. Resume sends when the `chat.message.event.v3` consumer is ready.
-- Use derived repository queries or bound parameters in JPA, JDBC, and Vert.x SQL. Never interpolate request values into SQL/JPQL.
+- Use derived repository queries or bound parameters in JPA, JDBC, and R2DBC. Never interpolate request values into SQL/JPQL.
 - Run `bun audit` in both `cowork-chat` and `cowork-github`; use `bun audit --production` to check only runtime dependencies.
