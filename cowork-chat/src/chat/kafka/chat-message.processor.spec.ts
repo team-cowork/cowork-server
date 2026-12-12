@@ -36,6 +36,20 @@ describe('ChatMessageProcessor', () => {
 	});
 
 	describe('process', () => {
+		it.each([
+			{teamId: null, threadId: undefined, dmAuthorId: 3},
+			{teamId: null, threadId: 4, dmAuthorId: undefined},
+			{teamId: 1, threadId: undefined, dmAuthorId: undefined},
+		])('DM 본문만 상대의 개인 방에 전달한다 (teamId=$teamId, threadId=$threadId)', async ({teamId, threadId, dmAuthorId}) => {
+			messages.createMessage.mockResolvedValue(storedMessage({teamId, threadId}));
+
+			await processor.process({...event, teamId, threadId});
+
+			expect(readAccess.emitToReadableChannelUsers).toHaveBeenCalledWith(
+				expect.anything(), 2, expect.objectContaining({event: 'message', dmAuthorId}),
+			);
+		});
+
 		it('저장 뒤 브로드캐스트가 실패해 재전달되면 기존 메시지를 다시 브로드캐스트한다', async () => {
 			const saved = storedMessage();
 			messages.createMessage.mockRejectedValue(Object.assign(new Error('dup'), {code: 11_000}));

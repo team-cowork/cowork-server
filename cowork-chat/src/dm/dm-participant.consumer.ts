@@ -14,7 +14,6 @@ import {isSafePositiveInteger} from '../common/util/safe-integer.util.js';
 import {CHANNEL_PERMISSION_STREAMS, PROJECTION_STREAMS, ProjectionReadinessService} from '../common/kafka/projection-readiness.service.js';
 import {ProjectionContractError} from '../common/kafka/projection-message.processor.js';
 import {
-	activeProjectionCondition,
 	deletedProjectionCondition,
 	isProjectionUpdateApplied,
 	projectionSourceVersion,
@@ -61,7 +60,9 @@ export class DmParticipantConsumer implements OnModuleInit, OnModuleDestroy {
 		const {eventType, channelId, teamId, userId, role, channelType} = event;
 		try {
 			if (eventType === 'JOIN') {
-				const applyCondition = activeProjectionCondition(sourceVersion);
+				// A visibility change also writes updatedAt. Reapplying an equal version would look like a new join. (Codex, 2026-12-12T14:51:02Z)
+				const applyCondition = {$lt: [projectionSourceVersion, sourceVersion]};
+				const isLiveJoin = event.snapshot !== true && this.isLive();
 				const result = await this.memberModel.updateOne(
 					{channelId, userId},
 					[{
@@ -80,6 +81,7 @@ export class DmParticipantConsumer implements OnModuleInit, OnModuleDestroy {
 								],
 							},
 							isHidden: {$ifNull: ['$isHidden', false]},
+							joinNotificationPending: {$cond: [applyCondition, isLiveJoin, '$joinNotificationPending']},
 							lastReadMessageId: {$ifNull: ['$lastReadMessageId', null]},
 							deleted: {$cond: [applyCondition, false, {$ifNull: ['$deleted', false]}]},
 							sourceOccurredAt: {
@@ -95,13 +97,17 @@ export class DmParticipantConsumer implements OnModuleInit, OnModuleDestroy {
 					}],
 					{upsert: true, timestamps: false, updatePipeline: true},
 				);
-				if (!isProjectionUpdateApplied(result) || (event.snapshot === true)) {
+				if (!isLiveJoin) {
 					return;
 				}
 
-				await this.broadcast(channelId, 'member:joined', {
-					channelId, teamId, userId, role,
-				});
+				if (isProjectionUpdateApplied(result)) {
+					await this.broadcast(channelId, 'member:joined', {
+						channelId, teamId, userId, role,
+					});
+				}
+
+				await this.notifyVisibleJoins(channelId);
 			} else if (eventType === 'LEAVE') {
 				const applyCondition = deletedProjectionCondition(sourceVersion);
 				const result = await this.memberModel.updateOne(
@@ -116,6 +122,7 @@ export class DmParticipantConsumer implements OnModuleInit, OnModuleDestroy {
 							isHidden: {$ifNull: ['$isHidden', false]},
 							lastReadMessageId: {$ifNull: ['$lastReadMessageId', null]},
 							deleted: {$cond: [applyCondition, true, {$ifNull: ['$deleted', false]}]},
+							joinNotificationPending: {$cond: [applyCondition, false, '$joinNotificationPending']},
 							sourceOccurredAt: {
 								$cond: [
 									applyCondition,
@@ -213,6 +220,38 @@ export class DmParticipantConsumer implements OnModuleInit, OnModuleDestroy {
 
 	setReadableEmitter(emitter: (channelId: number, event: string, payload: unknown) => Promise<void>): void {
 		this.readableEmitter = emitter;
+	}
+
+	// The channel and the two participants can arrive in any order. Claim each live join once the list can show its peer. (Codex, 2026-12-12T14:43:30Z)
+	async notifyVisibleJoins(channelId: number): Promise<void> {
+		const {io, readAccessEvaluator} = this;
+		if (!io || !readAccessEvaluator || !this.projectionReadiness.areReady(CHANNEL_PERMISSION_STREAMS)) {
+			return;
+		}
+
+		const members = await this.memberModel.find({channelId, channelType: 'DM', deleted: false}).lean();
+		if (members.length !== 2) {
+			return;
+		}
+
+		await Promise.all(members.map(async ({userId, role, sourceVersion, isHidden, joinNotificationPending}) => {
+			if (!joinNotificationPending || isHidden || !await readAccessEvaluator(channelId, userId)) {
+				return;
+			}
+
+			const claim = await this.memberModel.updateOne(
+				{
+					channelId, userId, sourceVersion, deleted: false, isHidden: false, joinNotificationPending: true,
+				},
+				{$set: {joinNotificationPending: false}},
+				{timestamps: false},
+			);
+			if (claim.modifiedCount > 0 && this.projectionReadiness.areReady(CHANNEL_PERMISSION_STREAMS)) {
+				io.to(`user:${userId}`).except(`chat:${channelId}`).emit('member:joined', {
+					channelId, teamId: null, userId, role,
+				});
+			}
+		}));
 	}
 
 	async onModuleInit() {
