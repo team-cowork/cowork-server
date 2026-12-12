@@ -14,8 +14,10 @@ initial-size = 0
 max-size = 5
 
 [vaxcer.data.redis]
-url = "redis://${cache.host:localhost}:${cache.port:6379}"
 fail-fast = false
+
+[cache]
+url = "redis://${cache.host:localhost}:${cache.port:6379}"
 
 [vaxcer.data.kafka]
 bootstrap-servers = "localhost:9092"
