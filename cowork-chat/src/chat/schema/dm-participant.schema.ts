@@ -12,6 +12,7 @@ export class DmParticipant {
 	@prop({type: Number, default: null}) teamId!: Nullable<number>;
 	@prop({default: 'DM'}) channelType!: string;
 	@prop({default: false}) isHidden!: boolean;
+	@prop({default: false}) joinNotificationPending!: boolean;
 	@prop({type: Types.ObjectId, default: null}) lastReadMessageId!: Nullable<Types.ObjectId>;
 	@prop({default: 'MEMBER'}) role!: string;
 	@prop({required: true, default: false}) deleted!: boolean;

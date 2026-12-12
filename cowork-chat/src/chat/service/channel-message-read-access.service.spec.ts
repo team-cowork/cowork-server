@@ -68,7 +68,7 @@ describe('ChannelMessageReadAccessService', () => {
 	const channelRepository = {
 		findById: jest.fn(), findByIds: jest.fn(), findIdsByTeamId: jest.fn(), findIdsByProjectId: jest.fn(),
 	};
-	const dmParticipantRepository = {findByChannelIdsAndUserIds: jest.fn(), findByChannelIds: jest.fn()};
+	const dmParticipantRepository = {findByChannelIdsAndUserIds: jest.fn(), findByChannelIds: jest.fn(), findByChannelId: jest.fn()};
 	const teamMemberRepository = {findMembership: jest.fn(), findByTeamIdsAndUserIds: jest.fn(), findByTeamIds: jest.fn()};
 	const channelAccessRepository = {findByChannelUserPairs: jest.fn()};
 	const projectionReadiness = {areReady: jest.fn()};
@@ -387,6 +387,31 @@ describe('ChannelMessageReadAccessService', () => {
 	});
 
 	describe('emitToReadableChannelUsers', () => {
+		it('DM은 대화방과 상대의 개인 방을 한 번에 지정해 구독 여부와 관계없이 한 번 보낸다', async () => {
+			const emit = jest.fn();
+			const to = jest.fn().mockReturnValue({emit});
+			const payload = {channelId: 10, authorId: 2, content: '안녕'};
+			dmParticipantRepository.findByChannelId.mockResolvedValueOnce([{userId: 2}, {userId: 4}]);
+
+			await service.emitToReadableChannelUsers({to} as never, 10, {event: 'message', payload, dmAuthorId: 2});
+
+			expect(dmParticipantRepository.findByChannelId).toHaveBeenCalledWith(10);
+			expect(to).toHaveBeenCalledWith(['chat:10', 'user:4']);
+			expect(emit).toHaveBeenCalledTimes(1);
+			expect(emit).toHaveBeenCalledWith('message', payload);
+		});
+
+		it('DM 수신자 조회 중 권한 동기화가 끊기면 전송을 보류한다', async () => {
+			const to = jest.fn();
+			dmParticipantRepository.findByChannelId.mockImplementationOnce(async () => {
+				projectionReadiness.areReady.mockReturnValue(false);
+				return [{userId: 2}, {userId: 4}];
+			});
+
+			await expect(service.emitToReadableChannelUsers({to} as never, 10, {event: 'message', payload: {}, dmAuthorId: 2})).resolves.toBe(false);
+			expect(to).not.toHaveBeenCalled();
+		});
+
 		it('채널 room에 그대로 보낸다 — room 멤버십이 곧 판정 결과이므로 전송 시점에 다시 평가하지 않는다', async () => {
 			const emit = jest.fn();
 			const to = jest.fn().mockReturnValue({emit});
