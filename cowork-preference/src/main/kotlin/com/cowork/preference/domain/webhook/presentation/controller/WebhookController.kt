@@ -15,6 +15,7 @@ import io.vaxcer.openapi.ApiHeader
 import io.vaxcer.openapi.ApiOperation
 import io.vaxcer.openapi.ApiResponse
 import io.vaxcer.openapi.Schema
+import io.vaxcer.web.annotation.Controller
 import io.vaxcer.web.annotation.DeleteMapping
 import io.vaxcer.web.annotation.ExceptionHandler
 import io.vaxcer.web.annotation.GetMapping
@@ -26,7 +27,6 @@ import io.vaxcer.web.annotation.RequestBody
 import io.vaxcer.web.annotation.RequestHeader
 import io.vaxcer.web.annotation.RequestMapping
 import io.vaxcer.web.annotation.ResponseStatus
-import io.vaxcer.web.annotation.RestController
 import io.vaxcer.web.error.BindingException
 import io.vaxcer.web.http.HttpRequest
 import io.vaxcer.web.http.HttpStatus
@@ -37,7 +37,7 @@ import kotlinx.coroutines.CancellationException
 import tools.jackson.databind.node.ObjectNode
 import java.math.BigInteger
 
-@RestController
+@Controller
 @RequestMapping("/channels/{channelId}/webhooks")
 class WebhookController(
     private val queryWebhooksService: QueryWebhooksService,
@@ -67,7 +67,7 @@ class WebhookController(
         description = "수신 요청은 executionPath, 관리 요청은 id 사용. 보안 모드에서는 X-Webhook-Secret 헤더에 token 지정. 공개 모드는 비밀키 없음",
         tags = ["webhook"],
     )
-    @ApiResponse(status = 201, description = "생성된 웹훅과 서명된 수신 경로")
+    @ApiResponse(status = 201, description = "생성된 웹훅과 서명된 수신 경로", ref = "#/components/schemas/Webhook")
     @ApiResponse(status = 400, description = "잘못된 입력")
     @ApiResponse(status = 401, description = "액세스 토큰이 없거나 유효하지 않음")
     @ApiResponse(status = 403, description = "채널에 접근할 수 없거나 웹훅 관리 권한 없음")
@@ -93,7 +93,7 @@ class WebhookController(
         description = "avatarUrl이 null이면 아바타 제거. isSecure 변경은 전용 API 사용",
         tags = ["webhook"],
     )
-    @ApiResponse(status = 200, description = "수정된 웹훅. token은 null")
+    @ApiResponse(status = 200, description = "수정된 웹훅. token은 null", ref = "#/components/schemas/Webhook")
     @ApiResponse(status = 400, description = "잘못된 입력 또는 isSecure 사용")
     @ApiResponse(status = 401, description = "액세스 토큰이 없거나 유효하지 않음")
     @ApiResponse(status = 403, description = "채널에 접근할 수 없거나 웹훅 관리 권한 없음")
@@ -138,7 +138,7 @@ class WebhookController(
             "무효화되며 진행 중인 요청은 완료 가능",
         tags = ["webhook"],
     )
-    @ApiResponse(status = 200, description = "재발급된 웹훅. token은 null")
+    @ApiResponse(status = 200, description = "재발급된 웹훅. token은 null", ref = "#/components/schemas/Webhook")
     @ApiResponse(status = 400, description = "잘못된 입력")
     @ApiResponse(status = 401, description = "액세스 토큰이 없거나 유효하지 않음")
     @ApiResponse(status = 403, description = "채널에 접근할 수 없거나 웹훅 관리 권한 없음")
@@ -164,7 +164,7 @@ class WebhookController(
             "Idempotency-Key 필요",
         tags = ["webhook"],
     )
-    @ApiResponse(status = 200, description = "변경된 웹훅. 보안 모드 활성화 시 token 반환")
+    @ApiResponse(status = 200, description = "변경된 웹훅. 보안 모드 활성화 시 token 반환", ref = "#/components/schemas/Webhook")
     @ApiResponse(status = 400, description = "잘못된 입력")
     @ApiResponse(status = 401, description = "액세스 토큰이 없거나 유효하지 않음")
     @ApiResponse(status = 403, description = "채널에 접근할 수 없거나 웹훅 관리 권한 없음")

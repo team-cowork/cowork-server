@@ -13,13 +13,11 @@
 
 ## 스택
 
-- Kotlin / Java 26 / vaxcer 1.4.0-SNAPSHOT (검증한 빌드 `1.4.0-20261211.175141-4`)
+- Kotlin / Java 26 / vaxcer 1.4.0
 - Kotlin Toolchain / vaxcer-ksp (의존성 주입, HTTP 핸들러 호출, `@Select` 저장소 구현 생성)
 - Jakarta Validation / Hibernate Validator
 - vaxcer-data / R2DBC / PostgreSQL / Flyway
 - vaxcer-data-redis / vaxcer-data-kafka / vaxcer-data-flyway / vaxcer-openapi
-
-같은 버전의 이전 스냅샷이 로컬에 캐시되어 새 API를 찾지 못하면, 모듈 디렉터리에서 `./kotlin --shared-cache-dir="$PWD/build/kotlin-cache" package`로 새 캐시를 사용해 빌드합니다.
 
 ## 포트
 

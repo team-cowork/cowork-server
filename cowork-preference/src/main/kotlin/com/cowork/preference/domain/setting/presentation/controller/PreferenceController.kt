@@ -23,6 +23,7 @@ import com.cowork.preference.global.security.RequesterContext
 import io.vaxcer.openapi.ApiOperation
 import io.vaxcer.openapi.ApiResponse
 import io.vaxcer.openapi.Schema
+import io.vaxcer.web.annotation.Controller
 import io.vaxcer.web.annotation.ExceptionHandler
 import io.vaxcer.web.annotation.GetMapping
 import io.vaxcer.web.annotation.PathVariable
@@ -30,14 +31,13 @@ import io.vaxcer.web.annotation.PutMapping
 import io.vaxcer.web.annotation.RequestBody
 import io.vaxcer.web.annotation.RequestMapping
 import io.vaxcer.web.annotation.RequestParam
-import io.vaxcer.web.annotation.RestController
 import io.vaxcer.web.error.BindingException
 import io.vaxcer.web.http.HttpRequest
 import io.vaxcer.web.http.HttpStatus
 import io.vaxcer.web.http.ResponseEntity
 import tools.jackson.databind.node.ObjectNode
 
-@RestController
+@Controller
 @RequestMapping("/preferences")
 class PreferenceController(
     private val queryAccountSettingsService: QueryAccountSettingsService,
@@ -56,7 +56,6 @@ class PreferenceController(
 
     @GetMapping("/definitions")
     @ApiOperation(summary = "일반 설정 항목 목록 조회", description = "리소스별 설정 항목", tags = ["preference"])
-    @ApiResponse(status = 200, description = "리소스별 설정 항목 목록")
     @ApiResponse(status = 400, description = "잘못된 요청")
     @ApiResponse(status = 401, description = "액세스 토큰이 없거나 유효하지 않음")
     @ApiResponse(status = 503, description = "서비스를 일시적으로 사용할 수 없음")
@@ -64,7 +63,6 @@ class PreferenceController(
 
     @GetMapping("/role-permissions")
     @ApiOperation(summary = "역할 권한 목록 조회", description = "배열 순서가 화면 표시 순서", tags = ["preference"])
-    @ApiResponse(status = 200, description = "그룹별 역할 권한 목록")
     @ApiResponse(status = 400, description = "잘못된 요청")
     @ApiResponse(status = 401, description = "액세스 토큰이 없거나 유효하지 않음")
     @ApiResponse(status = 429, description = "요청 한도 초과")
@@ -77,32 +75,37 @@ class PreferenceController(
         @RequestParam(strict = true) channelType: RolePermissionChannelType?,
     ) = queryRolePermissionsService.execute(query, channelType)
 
-    @GetMapping("/account/{accountId}")
+    @GetMapping("/account/{id}")
     @ApiOperation(summary = "계정 설정 조회", description = "본인 계정만 조회 가능", tags = ["preference"])
-    @ApiResponse(status = 200, description = "계정 설정")
+    @ApiResponse(status = 200, description = "계정 설정", ref = "#/components/schemas/AccountSettings")
     @ApiResponse(status = 400, description = "잘못된 요청")
     @ApiResponse(status = 401, description = "액세스 토큰이 없거나 유효하지 않음")
     @ApiResponse(status = 403, description = "접근 권한 없음")
     @ApiResponse(status = 500, description = "서버 오류")
-    suspend fun getAccountSettings(@PathVariable accountId: String, requester: RequesterContext?) =
+    suspend fun getAccountSettings(@PathVariable("id") accountId: String, requester: RequesterContext?) =
         getSettings(ResourceType.ACCOUNT, accountId, requester, queryAccountSettingsService::execute)
 
-    @PutMapping("/account/{accountId}")
-    @ApiOperation(summary = "계정 설정 수정", description = "본인 계정만 수정 가능. 생략한 항목은 유지하고 지원하지 않는 키는 무시", tags = ["preference"])
-    @ApiResponse(status = 200, description = "계정 설정 수정 결과")
+    @PutMapping("/account/{id}")
+    @ApiOperation(
+        summary = "계정 설정 수정",
+        description = "본인 계정만 수정 가능. 생략한 항목은 유지하고 지원하지 않는 키는 무시",
+        tags = ["preference"],
+        requestBodyRef = "#/components/schemas/AccountSettings",
+    )
+    @ApiResponse(status = 200, description = "계정 설정 수정 결과", ref = "#/components/schemas/AccountSettings")
     @ApiResponse(status = 400, description = "잘못된 요청")
     @ApiResponse(status = 401, description = "액세스 토큰이 없거나 유효하지 않음")
     @ApiResponse(status = 403, description = "접근 권한 없음")
     @ApiResponse(status = 500, description = "서버 오류")
     suspend fun updateAccountSettings(
-        @PathVariable accountId: String,
+        @PathVariable("id") accountId: String,
         requester: RequesterContext?,
         @RequestBody body: ObjectNode?,
     ) = updateSettings(ResourceType.ACCOUNT, accountId, requester, body, updateAccountSettingsService::execute)
 
     @GetMapping("/team/{id}")
     @ApiOperation(summary = "팀 설정 조회", description = "팀 멤버만 조회 가능", tags = ["preference"])
-    @ApiResponse(status = 200, description = "팀 설정")
+    @ApiResponse(status = 200, description = "팀 설정", ref = "#/components/schemas/TeamSettings")
     @ApiResponse(status = 400, description = "잘못된 요청")
     @ApiResponse(status = 401, description = "액세스 토큰이 없거나 유효하지 않음")
     @ApiResponse(status = 403, description = "접근 권한 없음")
@@ -116,8 +119,9 @@ class PreferenceController(
         summary = "팀 설정 수정",
         description = "manage_team 권한 필요. 닉네임 형식만 수정하면 manage_nickname_format 권한으로 허용. 생략한 항목은 유지하고 지원하지 않는 키는 무시",
         tags = ["preference"],
+        requestBodyRef = "#/components/schemas/TeamSettings",
     )
-    @ApiResponse(status = 200, description = "팀 설정 수정 결과")
+    @ApiResponse(status = 200, description = "팀 설정 수정 결과", ref = "#/components/schemas/TeamSettings")
     @ApiResponse(status = 400, description = "잘못된 요청")
     @ApiResponse(status = 401, description = "액세스 토큰이 없거나 유효하지 않음")
     @ApiResponse(status = 403, description = "접근 권한 없음")
@@ -129,27 +133,27 @@ class PreferenceController(
         @RequestBody body: ObjectNode?,
     ) = updateSettings(ResourceType.TEAM, teamId, requester, body, updateTeamSettingsService::execute)
 
-    @GetMapping("/project/{projectId}")
+    @GetMapping("/project/{id}")
     @ApiOperation(summary = "프로젝트 설정 조회", description = "팀 멤버의 프로젝트 read 권한 필요. 지원하는 일반 설정 없음", tags = ["preference"])
-    @ApiResponse(status = 200, description = "프로젝트 설정")
+    @ApiResponse(status = 200, description = "프로젝트 설정", type = ObjectNode::class)
     @ApiResponse(status = 400, description = "잘못된 요청")
     @ApiResponse(status = 401, description = "액세스 토큰이 없거나 유효하지 않음")
     @ApiResponse(status = 403, description = "접근 권한 없음")
     @ApiResponse(status = 500, description = "서버 오류")
     @ApiResponse(status = 503, description = "권한 정보 동기화 중")
-    suspend fun getProjectSettings(@PathVariable projectId: String, requester: RequesterContext?) =
+    suspend fun getProjectSettings(@PathVariable("id") projectId: String, requester: RequesterContext?) =
         getSettings(ResourceType.PROJECT, projectId, requester, queryProjectSettingsService::execute)
 
-    @PutMapping("/project/{projectId}")
+    @PutMapping("/project/{id}")
     @ApiOperation(summary = "프로젝트 설정 수정", description = "팀 멤버의 프로젝트 manage 권한 필요. 지원하는 일반 설정 없음", tags = ["preference"])
-    @ApiResponse(status = 200, description = "프로젝트 설정 수정 결과")
+    @ApiResponse(status = 200, description = "프로젝트 설정 수정 결과", type = ObjectNode::class)
     @ApiResponse(status = 400, description = "잘못된 요청")
     @ApiResponse(status = 401, description = "액세스 토큰이 없거나 유효하지 않음")
     @ApiResponse(status = 403, description = "접근 권한 없음")
     @ApiResponse(status = 500, description = "서버 오류")
     @ApiResponse(status = 503, description = "권한 정보 동기화 중")
     suspend fun updateProjectSettings(
-        @PathVariable projectId: String,
+        @PathVariable("id") projectId: String,
         requester: RequesterContext?,
         @RequestBody body: ObjectNode?,
     ) = updateSettings(ResourceType.PROJECT, projectId, requester, body, updateProjectSettingsService::execute)
@@ -160,7 +164,7 @@ class PreferenceController(
         description = "팀 멤버의 message_read 또는 voice_connect 권한 필요. DM은 참여자만 조회 가능",
         tags = ["preference"],
     )
-    @ApiResponse(status = 200, description = "음성 채널 설정")
+    @ApiResponse(status = 200, description = "음성 채널 설정", ref = "#/components/schemas/VoiceChannelSettings")
     @ApiResponse(status = 400, description = "잘못된 요청")
     @ApiResponse(status = 401, description = "액세스 토큰이 없거나 유효하지 않음")
     @ApiResponse(status = 403, description = "접근 권한 없음")
@@ -174,8 +178,9 @@ class PreferenceController(
         summary = "음성 채널 설정 수정",
         description = "채널 접근과 channel_manage 권한 필요. 생략한 항목은 유지하고 지원하지 않는 키는 무시. 보관된 채널은 수정 불가",
         tags = ["preference"],
+        requestBodyRef = "#/components/schemas/VoiceChannelSettings",
     )
-    @ApiResponse(status = 200, description = "음성 채널 설정 수정 결과")
+    @ApiResponse(status = 200, description = "음성 채널 설정 수정 결과", ref = "#/components/schemas/VoiceChannelSettings")
     @ApiResponse(status = 400, description = "잘못된 요청")
     @ApiResponse(status = 401, description = "액세스 토큰이 없거나 유효하지 않음")
     @ApiResponse(status = 403, description = "접근 권한 없음")
@@ -200,7 +205,7 @@ class PreferenceController(
         description = "팀 멤버의 message_read 또는 voice_connect 권한 필요. DM은 참여자만 조회 가능",
         tags = ["preference"],
     )
-    @ApiResponse(status = 200, description = "텍스트 채널 설정")
+    @ApiResponse(status = 200, description = "텍스트 채널 설정", ref = "#/components/schemas/TextChannelSettings")
     @ApiResponse(status = 400, description = "잘못된 요청")
     @ApiResponse(status = 401, description = "액세스 토큰이 없거나 유효하지 않음")
     @ApiResponse(status = 403, description = "접근 권한 없음")
@@ -214,8 +219,9 @@ class PreferenceController(
         summary = "텍스트 채널 설정 수정",
         description = "채널 접근과 channel_manage 권한 필요. 생략한 항목은 유지하고 지원하지 않는 키는 무시. 웹훅은 전용 API로 관리. 보관된 채널은 수정 불가",
         tags = ["preference"],
+        requestBodyRef = "#/components/schemas/TextChannelSettings",
     )
-    @ApiResponse(status = 200, description = "텍스트 채널 설정 수정 결과")
+    @ApiResponse(status = 200, description = "텍스트 채널 설정 수정 결과", ref = "#/components/schemas/TextChannelSettings")
     @ApiResponse(status = 400, description = "잘못된 요청 또는 webhook 키 사용")
     @ApiResponse(status = 401, description = "액세스 토큰이 없거나 유효하지 않음")
     @ApiResponse(status = 403, description = "접근 권한 없음")

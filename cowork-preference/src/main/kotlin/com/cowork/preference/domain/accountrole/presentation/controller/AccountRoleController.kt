@@ -15,6 +15,7 @@ import com.cowork.preference.global.logging.logger
 import com.cowork.preference.global.security.RequesterContext
 import io.vaxcer.openapi.ApiOperation
 import io.vaxcer.openapi.ApiResponse
+import io.vaxcer.web.annotation.Controller
 import io.vaxcer.web.annotation.DeleteMapping
 import io.vaxcer.web.annotation.ExceptionHandler
 import io.vaxcer.web.annotation.GetMapping
@@ -24,7 +25,6 @@ import io.vaxcer.web.annotation.PutMapping
 import io.vaxcer.web.annotation.RequestBody
 import io.vaxcer.web.annotation.RequestMapping
 import io.vaxcer.web.annotation.ResponseStatus
-import io.vaxcer.web.annotation.RestController
 import io.vaxcer.web.error.BindingException
 import io.vaxcer.web.http.HttpHeader
 import io.vaxcer.web.http.HttpRequest
@@ -36,7 +36,7 @@ import jakarta.validation.constraints.Positive
 import kotlinx.coroutines.CancellationException
 import tools.jackson.databind.node.ObjectNode
 
-@RestController
+@Controller
 @RequestMapping("/preferences/account-roles")
 class AccountRoleController(
     private val queryAccountRolesService: QueryAccountRolesService,
@@ -50,7 +50,6 @@ class AccountRoleController(
 ) {
     @GetMapping
     @ApiOperation(summary = "전역 역할 목록 조회", tags = ["account-role"])
-    @ApiResponse(status = 200, description = "성공")
     @ApiResponse(status = 400, description = "잘못된 입력")
     @ApiResponse(status = 401, description = "인증 필요")
     @ApiResponse(status = 403, description = "권한 없음")
@@ -60,7 +59,6 @@ class AccountRoleController(
 
     @GetMapping("/me")
     @ApiOperation(summary = "내 부여 역할 ID 조회", tags = ["account-role"])
-    @ApiResponse(status = 200, description = "성공")
     @ApiResponse(status = 400, description = "잘못된 입력")
     @ApiResponse(status = 401, description = "인증 필요")
     @ApiResponse(status = 403, description = "권한 없음")
@@ -74,7 +72,6 @@ class AccountRoleController(
         description = "본인 조회 또는 manage_account_roles 권한 필요",
         tags = ["account-role"],
     )
-    @ApiResponse(status = 200, description = "성공")
     @ApiResponse(status = 400, description = "잘못된 입력")
     @ApiResponse(status = 401, description = "인증 필요")
     @ApiResponse(status = 403, description = "권한 없음")
@@ -89,8 +86,9 @@ class AccountRoleController(
         summary = "전역 역할 생성",
         description = "manage_account_roles 권한 필요. 보유한 권한만 부여 가능",
         tags = ["account-role"],
+        requestBodyRef = "#/components/schemas/AccountRoleRequest",
     )
-    @ApiResponse(status = 201, description = "성공")
+    @ApiResponse(status = 201, description = "성공", ref = "#/components/schemas/AccountRole")
     @ApiResponse(status = 400, description = "잘못된 입력")
     @ApiResponse(status = 401, description = "인증 필요")
     @ApiResponse(status = 403, description = "권한 없음")
@@ -104,8 +102,9 @@ class AccountRoleController(
         summary = "전역 역할 수정",
         description = "manage_account_roles 권한 필요. 보유한 권한만 부여 가능. 이름과 권한 전체 교체",
         tags = ["account-role"],
+        requestBodyRef = "#/components/schemas/AccountRoleRequest",
     )
-    @ApiResponse(status = 200, description = "성공")
+    @ApiResponse(status = 200, description = "성공", ref = "#/components/schemas/AccountRole")
     @ApiResponse(status = 400, description = "잘못된 입력 또는 기본 역할 이름 변경")
     @ApiResponse(status = 401, description = "인증 필요")
     @ApiResponse(status = 403, description = "권한 없음")

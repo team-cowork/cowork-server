@@ -59,13 +59,11 @@ internal fun OpenApiDocument.configureGatewayParameters() {
     )
 }
 
-internal fun gatewayParametersFor(path: String, operationId: String, parameters: List<*>): List<*> {
+internal fun gatewayParametersFor(operationId: String, parameters: List<*>): List<*> {
     val fields = gatewayParameters[operationId.substringBefore('.')] ?: return parameters
     return parameters.map { entry ->
         val parameter = entry as Map<*, *>
-        val name = parameter["name"]
-        val publicName = if (parameter["in"] == "path" && "{$name}" !in path && "{id}" in path) "id" else name
-        val override = fields[parameter["in"] to publicName] ?: return@map parameter
+        val override = fields[parameter["in"] to parameter["name"]] ?: return@map parameter
         if ("\$ref" in override) override else parameter + override
     }
 }

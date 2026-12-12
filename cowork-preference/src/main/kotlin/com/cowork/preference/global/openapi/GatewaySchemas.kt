@@ -29,6 +29,17 @@ private val gatewaySchemaNames = mapOf(
     SettingMetadata::class to "SettingDefinition",
 )
 
+private val gatewaySchemaRefs = gatewaySchemaNames.entries.associate { (model, name) ->
+    schemaRef(requireNotNull(model.simpleName)) to schemaRef(name)
+}
+
+internal fun gatewayResponseData(schema: Map<*, *>): Map<*, *> {
+    gatewaySchemaRefs[schema]?.let { return it }
+    val items = schema["items"] as? Map<*, *> ?: return schema
+    val publicItems = gatewaySchemaRefs[items] ?: return schema
+    return schema + ("items" to publicItems)
+}
+
 internal fun OpenApiDocument.configureGatewaySchemas() {
     for ((model, publicName) in gatewaySchemaNames) {
         val generatedName = requireNotNull(model.simpleName)
