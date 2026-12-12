@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import {ConfigService} from '@nestjs/config';
 import {Server} from 'socket.io';
+import {DmParticipantConsumer} from '../../dm/dm-participant.consumer.js';
 import {parseEventTime, type ParsedEventTime} from '../../common/util/event-time.util.js';
 import {isSafePositiveInteger} from '../../common/util/safe-integer.util.js';
 import {PROJECTION_STREAMS, ProjectionReadinessService} from '../../common/kafka/projection-readiness.service.js';
@@ -63,6 +64,9 @@ export class ChannelEventConsumer implements OnModuleInit, OnModuleDestroy {
 
 	@inject()
 	private readonly channelMessageReadAccess!: ChannelMessageReadAccessService;
+
+	@inject()
+	private readonly dmParticipantConsumer!: DmParticipantConsumer;
 
 	private async handleEvent(payload: unknown, messageKey?: string): Promise<void> {
 		if (!this.isChannelEvent(payload)) {
@@ -154,6 +158,10 @@ export class ChannelEventConsumer implements OnModuleInit, OnModuleDestroy {
 		}
 
 		if (event.teamId === null) {
+			if (eventType === 'CREATED' && event.type === 'DM') {
+				await this.dmParticipantConsumer.notifyVisibleJoins(event.channelId);
+			}
+
 			return;
 		}
 

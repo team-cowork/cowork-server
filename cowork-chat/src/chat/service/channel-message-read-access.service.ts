@@ -580,6 +580,7 @@ export class ChannelMessageReadAccessService {
 			event: string;
 			payload: unknown;
 			excludedSocketId?: string;
+			dmAuthorId?: number;
 		},
 
 	): Promise<boolean> {
@@ -608,12 +609,22 @@ export class ChannelMessageReadAccessService {
 			}
 		}
 
+		let rooms: string | string[] = `chat:${channelId}`;
+		if (event === 'message' && message.dmAuthorId !== undefined) {
+			const participants = await this.dmParticipantRepository.findByChannelId(channelId);
+			if (!this.projectionReadiness.areReady(CHANNEL_PERMISSION_STREAMS)) {
+				return false;
+			}
+
+			// A single room union covers the gap before the recipient subscribes without duplicating a message after join. (Codex, 2026-12-12T14:44:10Z)
+			const recipients = participants.filter(member => member.userId !== message.dmAuthorId && !member.isHidden);
+			rooms = [rooms, ...recipients.map(member => `user:${member.userId}`)];
+		}
+
 		// `chat:{channelId}` room의 멤버십 자체가 message_read 판정 결과다. 입장할 때 판정하고
 		// 권한 회수 시 room에서 제거하므로, 메시지마다 다시 평가하지 않는다. 그 덕분에 메시지마다
 		// room의 소켓 목록을 조회하고 판정하는 비용이 생기지 않는다.
-		const target = excludedSocketId === undefined
-			? io.to(`chat:${channelId}`)
-			: io.to(`chat:${channelId}`).except(excludedSocketId);
+		const target = excludedSocketId === undefined ? io.to(rooms) : io.to(rooms).except(excludedSocketId);
 		target.emit(event, payload);
 		return true;
 	}

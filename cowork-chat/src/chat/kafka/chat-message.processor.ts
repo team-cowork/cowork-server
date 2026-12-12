@@ -42,7 +42,11 @@ export class ChatMessageProcessor {
 
 	private async broadcast(event: ChatMessageEvent, saved: MessageDocument): Promise<void> {
 		const messageId = saved._id.toString();
-		const wasSent = await this.channelMessageReadAccess.emitToReadableChannelUsers(this.io, event.channelId, {event: 'message', payload: toMessageBroadcastPayload(saved)});
+		const wasSent = await this.channelMessageReadAccess.emitToReadableChannelUsers(this.io, event.channelId, {
+			event: 'message',
+			payload: toMessageBroadcastPayload(saved),
+			dmAuthorId: event.teamId === null && event.threadId === undefined ? event.authorId : undefined,
+		});
 		if (wasSent) {
 			// 기록이 실패해도 전송은 끝났으므로 다시 던지지 않는다. 다시 던지면 재전달로 같은 메시지를 한 번 더 보낸다.
 			await this.messageRepository.markBroadcasted(saved._id).catch((error: unknown) => {
