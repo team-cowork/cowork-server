@@ -68,6 +68,42 @@ describe('DmParticipantConsumer', () => {
 		expect(to).not.toHaveBeenCalled();
 	});
 
+	it('읽기 권한을 확인하는 동안 동기화가 끊기면 참여 알림을 대기 상태로 둔다', async () => {
+		canRead.mockImplementationOnce(async () => {
+			readiness.areReady.mockReturnValue(false);
+			return true;
+		});
+
+		await consumer.notifyVisibleJoins(7);
+
+		expect(updateOne).not.toHaveBeenCalled();
+		expect(to).not.toHaveBeenCalled();
+	});
+
+	it('참여 알림을 확보하는 동안 권한 동기화가 끊기면 같은 참여의 알림만 복구한다', async () => {
+		lean.mockResolvedValue([{...participant(1), joinNotificationPending: false}, participant(2)]);
+		updateOne.mockImplementationOnce(async () => {
+			readiness.areReady.mockReturnValue(false);
+			return {modifiedCount: 1};
+		});
+
+		await expect(consumer.notifyVisibleJoins(7)).rejects.toThrow('Lost permission readiness');
+
+		expect(to).not.toHaveBeenCalled();
+		expect(updateOne).toHaveBeenLastCalledWith(
+			{
+				channelId: 7, userId: 2, sourceVersion: 10n, deleted: false, joinNotificationPending: false,
+			},
+			{$set: {joinNotificationPending: true}},
+			{timestamps: false},
+		);
+
+		readiness.areReady.mockReturnValue(true);
+		await consumer.notifyVisibleJoins(7);
+		expect(to.mock.calls).toEqual([['user:2']]);
+		expect(emit).toHaveBeenCalledTimes(1);
+	});
+
 	it('다른 처리 경로가 먼저 보냈거나 참여 상태가 변경되면 중복 전송하지 않는다', async () => {
 		updateOne.mockResolvedValue({modifiedCount: 0});
 		await handleJoin();

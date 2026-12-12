@@ -235,21 +235,39 @@ export class DmParticipantConsumer implements OnModuleInit, OnModuleDestroy {
 		}
 
 		await Promise.all(members.map(async ({userId, role, sourceVersion, isHidden, joinNotificationPending}) => {
-			if (!joinNotificationPending || isHidden || !await readAccessEvaluator(channelId, userId)) {
+			if (!joinNotificationPending || isHidden
+				|| !await readAccessEvaluator(channelId, userId)
+				|| !this.projectionReadiness.areReady(CHANNEL_PERMISSION_STREAMS)) {
 				return;
 			}
 
+			const membership = {
+				channelId, userId, sourceVersion, deleted: false,
+			};
 			const claim = await this.memberModel.updateOne(
-				{
-					channelId, userId, sourceVersion, deleted: false, isHidden: false, joinNotificationPending: true,
-				},
+				{...membership, isHidden: false, joinNotificationPending: true},
 				{$set: {joinNotificationPending: false}},
 				{timestamps: false},
 			);
-			if (claim.modifiedCount > 0 && this.projectionReadiness.areReady(CHANNEL_PERMISSION_STREAMS)) {
+			if (claim.modifiedCount !== 1) {
+				return;
+			}
+
+			try {
+				if (!this.projectionReadiness.areReady(CHANNEL_PERMISSION_STREAMS)) {
+					throw new Error(`Lost permission readiness before DM join notification [channelId=${channelId}]`);
+				}
+
 				io.to(`user:${userId}`).except(`chat:${channelId}`).emit('member:joined', {
 					channelId, teamId: null, userId, role,
 				});
+			} catch (error) {
+				await this.memberModel.updateOne(
+					{...membership, joinNotificationPending: false},
+					{$set: {joinNotificationPending: true}},
+					{timestamps: false},
+				);
+				throw error;
 			}
 		}));
 	}
