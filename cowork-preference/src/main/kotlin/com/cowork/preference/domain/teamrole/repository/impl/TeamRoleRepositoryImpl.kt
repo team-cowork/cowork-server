@@ -110,30 +110,21 @@ internal class TeamRoleRepositoryImpl(private val databaseClient: DatabaseClient
         where(TeamRoleDefinition::id, roleId)
     }.singleOrNull()
 
-    override suspend fun findRoleByName(teamId: Long, name: String): TeamRoleDefinition? = databaseClient.sql(
-        """
-            SELECT id, team_id, name, color_hex, priority, mentionable, permissions, created_at, updated_at, is_default
-            FROM tb_team_role_definitions
-            WHERE team_id = $1 AND name = $2
-            """,
-    )
-        .bind(0, teamId)
-        .bind(1, name)
-        .map(roles.rowMapper).oneOrNull()
+    override suspend fun existsByTeamIdAndName(teamId: Long, name: String): Boolean = databaseClient.sql(
+        "SELECT EXISTS (SELECT 1 FROM tb_team_role_definitions WHERE team_id = $1 AND name = $2)",
+    ).bind(0, teamId).bind(1, name).mapTo<Boolean>().one()
 
-    override suspend fun findRoleByNameExceptId(teamId: Long, name: String, roleId: Long): TeamRoleDefinition? =
+    override suspend fun existsByTeamIdAndNameExceptId(teamId: Long, name: String, roleId: Long): Boolean =
         databaseClient.sql(
             """
-            SELECT id, team_id, name, color_hex, priority, mentionable, permissions, created_at, updated_at, is_default
-            FROM tb_team_role_definitions
-            WHERE team_id = $1 AND name = $2 AND id <> $3
-              AND is_default = (SELECT is_default FROM tb_team_role_definitions WHERE id = $3)
-            """,
-        )
-            .bind(0, teamId)
-            .bind(1, name)
-            .bind(2, roleId)
-            .map(roles.rowMapper).oneOrNull()
+            SELECT EXISTS (
+                SELECT 1
+                FROM tb_team_role_definitions
+                WHERE team_id = $1 AND name = $2 AND id <> $3
+                  AND is_default = (SELECT is_default FROM tb_team_role_definitions WHERE id = $3)
+            )
+            """.trimIndent(),
+        ).bind(0, teamId).bind(1, name).bind(2, roleId).mapTo<Boolean>().one()
 
     override suspend fun insertRole(
         teamId: Long,

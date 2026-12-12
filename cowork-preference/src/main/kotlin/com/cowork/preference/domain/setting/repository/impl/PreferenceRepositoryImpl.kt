@@ -187,10 +187,10 @@ internal class PreferenceRepositoryImpl(private val databaseClient: DatabaseClie
             """
             UPDATE resource_setting
             SET settings = settings - 'status' - 'status_expires_at'
-            WHERE resource_id IN (:resourceIds) AND resource_type = 'ACCOUNT'
+            WHERE resource_id = ANY($1) AND resource_type = 'ACCOUNT'
             RETURNING resource_id, settings, state_occurred_at
             """.trimIndent(),
-        ).bind("resourceIds", resourceIds).map { it.toResourceSettingState() }.list()
+        ).bind(0, resourceIds.toTypedArray()).map { it.toResourceSettingState() }.list()
     }
 
     override suspend fun findSettingStatePage(

@@ -21,9 +21,9 @@ interface TeamRoleRepository {
 
     suspend fun findRole(teamId: Long, roleId: Long): TeamRoleDefinition?
 
-    suspend fun findRoleByName(teamId: Long, name: String): TeamRoleDefinition?
+    suspend fun existsByTeamIdAndName(teamId: Long, name: String): Boolean
 
-    suspend fun findRoleByNameExceptId(teamId: Long, name: String, roleId: Long): TeamRoleDefinition?
+    suspend fun existsByTeamIdAndNameExceptId(teamId: Long, name: String, roleId: Long): Boolean
 
     suspend fun insertRole(
         teamId: Long,

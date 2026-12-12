@@ -161,7 +161,7 @@ class TeamRoleCommandProcessor(
         if (!actor.administrator && priority >= actor.maxPriority) {
             reject("FORBIDDEN", "자신의 최상위 역할보다 높거나 같은 역할은 만들 수 없습니다.")
         }
-        if (teamRoleRepository.findRoleByName(command.teamId, name) != null) {
+        if (teamRoleRepository.existsByTeamIdAndName(command.teamId, name)) {
             reject("DUPLICATE_ROLE_NAME", "같은 이름의 역할이 이미 존재합니다.")
         }
         requireGrantable(actor, requireNotNull(input.permissions))
@@ -199,7 +199,7 @@ class TeamRoleCommandProcessor(
         if (nextPriority == Int.MAX_VALUE) reject("RESERVED_PRIORITY", "최상위 우선순위는 소유자 정책에 예약되어 있습니다.")
         validateRole(nextName, nextColor)
         requireManageable(actor, nextPriority)
-        if (teamRoleRepository.findRoleByNameExceptId(command.teamId, nextName, roleId) != null) {
+        if (teamRoleRepository.existsByTeamIdAndNameExceptId(command.teamId, nextName, roleId)) {
             reject("DUPLICATE_ROLE_NAME", "같은 이름의 역할이 이미 존재합니다.")
         }
         requireGrantable(

@@ -50,8 +50,8 @@ class TeamRoleCommandProcessorTest {
         fun `팀 OWNER가 유효하고 중복되지 않은 역할을 만들면 역할을 생성한다`() = runBlocking {
             fixture.stubCommand(createCommand, actorRole = "OWNER")
             coEvery {
-                fixture.roleRepository.findRoleByName(createCommand.teamId, "Reviewer")
-            } returns null
+                fixture.roleRepository.existsByTeamIdAndName(createCommand.teamId, "Reviewer")
+            } returns false
             coEvery {
                 fixture.roleRepository.insertRole(
                     createCommand.teamId,
@@ -121,8 +121,7 @@ class TeamRoleCommandProcessorTest {
                 listOf(AccountTeamRole(command.actorId, command.teamId, 20L))
             coEvery { fixture.roleRepository.findRoles(command.teamId) } returns
                 listOf(role(20L, priority = 20, permissions = mapOf(PermissionKeys.MANAGE_ROLES to true)))
-            coEvery { fixture.roleRepository.findRoleByName(command.teamId, "Reviewer") } returns
-                null
+            coEvery { fixture.roleRepository.existsByTeamIdAndName(command.teamId, "Reviewer") } returns false
             coEvery { fixture.inboxRepository.insert(command, capture(result)) } returns Unit
             fixture.processor.process(command)
             assertEquals("FORBIDDEN", result.captured.at("/error/code").stringValue())
@@ -134,8 +133,8 @@ class TeamRoleCommandProcessorTest {
             val result = slot<ObjectNode>()
             fixture.stubCommand(createCommand, actorRole = "OWNER")
             coEvery {
-                fixture.roleRepository.findRoleByName(createCommand.teamId, "Reviewer")
-            } returns role(30L)
+                fixture.roleRepository.existsByTeamIdAndName(createCommand.teamId, "Reviewer")
+            } returns true
             coEvery { fixture.inboxRepository.insert(createCommand, capture(result)) } returns Unit
 
             fixture.processor.process(createCommand)
@@ -223,7 +222,7 @@ class TeamRoleCommandProcessorTest {
         )
         fixture.stubCommand(command, actorRole = "OWNER")
         coEvery { fixture.roleRepository.findRole(command.teamId, 9L) } returns role(9L)
-        coEvery { fixture.roleRepository.findRoleByNameExceptId(any(), any(), any()) } returns null
+        coEvery { fixture.roleRepository.existsByTeamIdAndNameExceptId(any(), any(), any()) } returns false
         coEvery { fixture.roleRepository.updateRole(any(), any(), any(), any(), any(), any()) } returns
             role(9L, permissions = mapOf("project_read" to true))
 
