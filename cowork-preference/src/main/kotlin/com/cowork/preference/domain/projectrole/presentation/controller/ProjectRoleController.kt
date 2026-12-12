@@ -18,6 +18,7 @@ import com.cowork.preference.global.security.RequesterContext
 import io.vaxcer.openapi.ApiOperation
 import io.vaxcer.openapi.ApiResponse
 import io.vaxcer.openapi.Schema
+import io.vaxcer.web.annotation.Controller
 import io.vaxcer.web.annotation.DeleteMapping
 import io.vaxcer.web.annotation.ExceptionHandler
 import io.vaxcer.web.annotation.GetMapping
@@ -26,14 +27,13 @@ import io.vaxcer.web.annotation.PostMapping
 import io.vaxcer.web.annotation.RequestBody
 import io.vaxcer.web.annotation.RequestMapping
 import io.vaxcer.web.annotation.ResponseStatus
-import io.vaxcer.web.annotation.RestController
 import io.vaxcer.web.http.HttpRequest
 import io.vaxcer.web.http.HttpStatus
 import io.vaxcer.web.http.ResponseEntity
 import kotlinx.coroutines.CancellationException
 import tools.jackson.databind.node.ObjectNode
 
-@RestController
+@Controller
 @RequestMapping("/preferences/project/{projectId}/roles")
 class ProjectRoleController(
     private val queryProjectRolesService: QueryProjectRolesService,
@@ -46,7 +46,6 @@ class ProjectRoleController(
 
     @GetMapping
     @ApiOperation(summary = "프로젝트 역할 목록 조회", description = "팀 멤버의 프로젝트 read 권한 필요", tags = ["project-role"])
-    @ApiResponse(status = 200, description = "프로젝트 역할 목록")
     @ApiResponse(status = 400, description = "잘못된 요청")
     @ApiResponse(status = 401, description = "액세스 토큰이 없거나 유효하지 않음")
     @ApiResponse(status = 403, description = "접근 권한 없음")
@@ -65,8 +64,9 @@ class ProjectRoleController(
         summary = "프로젝트 역할 생성",
         description = "프로젝트 read와 manage_roles 권한 필요. administrator 권한이 없으면 보유한 프로젝트 권한만 부여 가능",
         tags = ["project-role"],
+        requestBodyRef = "#/components/schemas/CreateRoleRequest",
     )
-    @ApiResponse(status = 201, description = "프로젝트 역할 생성 결과")
+    @ApiResponse(status = 201, description = "프로젝트 역할 생성 결과", ref = "#/components/schemas/ProjectRole")
     @ApiResponse(status = 400, description = "잘못된 요청")
     @ApiResponse(status = 401, description = "액세스 토큰이 없거나 유효하지 않음")
     @ApiResponse(status = 403, description = "접근 권한 없음")
@@ -109,7 +109,6 @@ class ProjectRoleController(
 
     @GetMapping("/members")
     @ApiOperation(summary = "프로젝트 멤버 역할 목록 조회", description = "팀 멤버의 프로젝트 read 권한 필요", tags = ["project-role"])
-    @ApiResponse(status = 200, description = "프로젝트 멤버 역할 목록")
     @ApiResponse(status = 400, description = "잘못된 요청")
     @ApiResponse(status = 401, description = "액세스 토큰이 없거나 유효하지 않음")
     @ApiResponse(status = 403, description = "접근 권한 없음")
@@ -129,6 +128,7 @@ class ProjectRoleController(
         description = "프로젝트 read와 manage_roles 권한 필요. 대상은 팀 멤버로 제한. administrator 권한이 없으면 보유한 권한만 부여 가능하며 대상의 최상위 " +
             "역할은 본인보다 낮아야 하고 관리자 역할 변경 불가",
         tags = ["project-role"],
+        requestBodyRef = "#/components/schemas/AssignRoleRequest",
     )
     @ApiResponse(status = 204, description = "부여 성공")
     @ApiResponse(status = 400, description = "잘못된 요청")

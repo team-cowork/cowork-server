@@ -1,6 +1,7 @@
 package com.cowork.preference.global.openapi
 
 import com.cowork.preference.domain.setting.presentation.controller.PreferenceController
+import com.cowork.preference.domain.webhook.presentation.controller.WebhookController
 import io.vaxcer.core.Service
 import io.vaxcer.openapi.OpenApiDocument
 import io.vaxcer.openapi.OpenApiDocumentCustomizer
@@ -8,10 +9,6 @@ import io.vaxcer.openapi.OpenApiDocumentCustomizer
 @Service
 class PreferenceOpenApiCustomizer : OpenApiDocumentCustomizer {
     override fun customize(document: OpenApiDocument) {
-        // TODO(Codex, 2026-12-11T18:15:54Z) Replace these exclusions with configuration when vaxcer/vaxcer#37 ships.
-        for (path in listOf("/health", "/health/live", "/health/ready", "/metrics")) {
-            document.remove("paths", path)
-        }
         document.replace("servers", "0", "description", value = "Gateway")
         val bearer = document["components", "securitySchemes", "bearerAuth"]
         document.replace("components", "securitySchemes", "BearerAuth", value = bearer)
@@ -31,14 +28,9 @@ class PreferenceOpenApiCustomizer : OpenApiDocumentCustomizer {
         document.configureGatewaySchemas()
         for ((path, item) in document["paths"] as Map<*, *>) {
             if (path !is String || item !is Map<*, *>) continue
-            val gatewayPath = publicSettingPaths[path] ?: path
-            if (gatewayPath != path) {
-                document.replace("paths", gatewayPath, value = item)
-                document.remove("paths", path)
-            }
             for ((method, operation) in item) {
                 if (method is String && operation is Map<*, *>) {
-                    document.configureOperation(gatewayPath, method, operation)
+                    document.configureOperation(path, method, operation)
                 }
             }
         }
@@ -51,22 +43,14 @@ class PreferenceOpenApiCustomizer : OpenApiDocumentCustomizer {
         if (tag == "webhook") replace("paths", path, "servers", value = listOf(mapOf("url" to "/api/channel")))
         val parameters = operation["parameters"] as? List<*>
         if (parameters != null) {
-            val updated = gatewayParametersFor(path, id, parameters)
+            val updated = gatewayParametersFor(id, parameters)
             if (updated != parameters) replace("paths", path, method, "parameters", value = updated)
         }
-        val payload = gatewayPayloads[id]
-        if (payload?.request != null) {
+        if ("requestBody" in operation) {
             replace("paths", path, method, "requestBody", "required", value = true)
-            replace(
-                "paths",
-                path,
-                method,
-                "requestBody",
-                "content",
-                "application/json",
-                "schema",
-                value = payload.request,
-            )
+        }
+        webhookRequests[id]?.let { schema ->
+            replace("paths", path, method, "requestBody", "content", "application/json", "schema", value = schema)
         }
         for ((status, response) in operation["responses"] as Map<*, *>) {
             if (status !is String || response !is Map<*, *>) continue
@@ -77,7 +61,14 @@ class PreferenceOpenApiCustomizer : OpenApiDocumentCustomizer {
             val schema = when (status) {
                 "200", "201" -> {
                     val media = (response["content"] as? Map<*, *>)?.get("application/json") as? Map<*, *>
-                    val data = payload?.data ?: media?.get("schema") ?: continue
+                    listResponseDescriptions[id]?.let { description ->
+                        replace("paths", path, method, "responses", status, "description", value = description)
+                    }
+                    val data = if (id == WebhookController::getWebhooks.operationId) {
+                        mapOf("type" to "array", "items" to schemaRef("Webhook"))
+                    } else {
+                        gatewayResponseData(media?.get("schema") as? Map<*, *> ?: continue)
+                    }
                     successBody(status, data)
                 }
 
@@ -103,12 +94,6 @@ class PreferenceOpenApiCustomizer : OpenApiDocumentCustomizer {
         val body = mapOf("type" to "object", "required" to listOf("data"), "properties" to mapOf("data" to data))
         return mapOf("allOf" to listOf(envelope, body))
     }
-
-    // Vaxcer requires one variable name per router segment. Keep the published setting URLs' {id} parameter. (Codex, 2026-12-11T18:19:20Z)
-    private val publicSettingPaths = mapOf(
-        "/preferences/account/{accountId}" to "/preferences/account/{id}",
-        "/preferences/project/{projectId}" to "/preferences/project/{id}",
-    )
 
     private val catalogOperations =
         setOf(

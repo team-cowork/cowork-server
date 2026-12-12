@@ -10,20 +10,20 @@ import com.cowork.preference.global.security.RequesterContext
 import io.vaxcer.openapi.ApiOperation
 import io.vaxcer.openapi.ApiResponse
 import io.vaxcer.openapi.Schema
+import io.vaxcer.web.annotation.Controller
 import io.vaxcer.web.annotation.ExceptionHandler
 import io.vaxcer.web.annotation.GetMapping
 import io.vaxcer.web.annotation.PathVariable
 import io.vaxcer.web.annotation.PutMapping
 import io.vaxcer.web.annotation.RequestBody
 import io.vaxcer.web.annotation.RequestMapping
-import io.vaxcer.web.annotation.RestController
 import io.vaxcer.web.http.HttpRequest
 import io.vaxcer.web.http.HttpStatus
 import io.vaxcer.web.http.ResponseEntity
 import kotlinx.coroutines.CancellationException
 import tools.jackson.databind.node.ObjectNode
 
-@RestController
+@Controller
 @RequestMapping("/preferences/account/{accountId}/channels/{channelId}/notification")
 class NotificationController(
     private val queryChannelNotificationService: QueryChannelNotificationService,
@@ -32,7 +32,7 @@ class NotificationController(
 
     @GetMapping
     @ApiOperation(summary = "채널 알림 설정 조회", description = "채널 접근 권한 필요. 본인 알림 설정만 조회 가능", tags = ["notification"])
-    @ApiResponse(status = 200, description = "채널 알림 설정")
+    @ApiResponse(status = 200, description = "채널 알림 설정", ref = "#/components/schemas/NotificationSettingsResponse")
     @ApiResponse(status = 400, description = "잘못된 요청")
     @ApiResponse(status = 401, description = "액세스 토큰이 없거나 유효하지 않음")
     @ApiResponse(status = 403, description = "접근 권한 없음")
@@ -51,8 +51,17 @@ class NotificationController(
     ).toJson()
 
     @PutMapping
-    @ApiOperation(summary = "채널 알림 설정 수정", description = "채널 접근 권한 필요. 본인 알림 설정 전체 교체", tags = ["notification"])
-    @ApiResponse(status = 200, description = "채널 알림 설정 수정 결과")
+    @ApiOperation(
+        summary = "채널 알림 설정 수정",
+        description = "채널 접근 권한 필요. 본인 알림 설정 전체 교체",
+        tags = ["notification"],
+        requestBodyRef = "#/components/schemas/NotificationSettings",
+    )
+    @ApiResponse(
+        status = 200,
+        description = "채널 알림 설정 수정 결과",
+        ref = "#/components/schemas/NotificationSettingsResponse",
+    )
     @ApiResponse(status = 400, description = "잘못된 요청")
     @ApiResponse(status = 401, description = "액세스 토큰이 없거나 유효하지 않음")
     @ApiResponse(status = 403, description = "접근 권한 없음")

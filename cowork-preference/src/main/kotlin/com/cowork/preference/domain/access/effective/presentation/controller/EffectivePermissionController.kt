@@ -12,14 +12,14 @@ import com.cowork.preference.global.security.RequesterContext
 import io.vaxcer.openapi.ApiOperation
 import io.vaxcer.openapi.ApiResponse
 import io.vaxcer.openapi.Schema
+import io.vaxcer.web.annotation.Controller
 import io.vaxcer.web.annotation.GetMapping
 import io.vaxcer.web.annotation.RequestMapping
 import io.vaxcer.web.annotation.RequestParam
-import io.vaxcer.web.annotation.RestController
 import io.vaxcer.web.http.HttpStatus
 import io.vaxcer.web.http.ResponseEntity
 
-@RestController
+@Controller
 @RequestMapping("/preferences/permissions")
 class EffectivePermissionController(private val queryEffectivePermissionsService: QueryEffectivePermissionsService) {
 
