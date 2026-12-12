@@ -1,7 +1,6 @@
 package com.cowork.preference.global.projection.snapshot
 
 import com.cowork.preference.global.json.readJsonObject
-import tools.jackson.databind.node.ObjectNode
 import java.time.Instant
 import java.util.UUID
 
@@ -28,7 +27,10 @@ object ProjectionSnapshotCompletion {
         ) {
             return "projection snapshot marker topic does not match the record"
         }
-        if (payload.get("partition")?.takeIf { it.isNumber }?.intValue() != partition) {
+        val markerPartition = payload.get("partition")
+        if (markerPartition == null || !markerPartition.isIntegralNumber || !markerPartition.canConvertToInt() ||
+            markerPartition.intValue() != partition
+        ) {
             return "projection snapshot marker partition does not match the record"
         }
         if (runCatching { UUID.fromString(payload.get("snapshotId")?.stringValue(null)) }.isFailure) {

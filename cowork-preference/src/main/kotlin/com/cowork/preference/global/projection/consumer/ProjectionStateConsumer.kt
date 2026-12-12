@@ -3,6 +3,7 @@ package com.cowork.preference.global.projection.consumer
 import com.cowork.preference.global.logging.logger
 import com.cowork.preference.global.projection.broker.inspectProjectionTopic
 import com.cowork.preference.global.projection.checkpoint.ProjectionAssignmentResult
+import com.cowork.preference.global.projection.checkpoint.ProjectionBarrier
 import com.cowork.preference.global.projection.checkpoint.ProjectionCheckpoint
 import com.cowork.preference.global.projection.checkpoint.ProjectionPartitionRange
 import com.cowork.preference.global.projection.checkpoint.QuarantinedProjectionRecord
@@ -23,6 +24,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.apache.kafka.clients.consumer.ConsumerRebalanceListener
 import org.apache.kafka.clients.consumer.ConsumerRecord
 import org.apache.kafka.common.TopicPartition
@@ -44,12 +47,20 @@ class ProjectionStateConsumer(
     override val commitOffsetsToKafka = true
     override val rebalanceListener: ConsumerRebalanceListener get() = this
 
+    private data class Progress(
+        val checkpoints: MutableMap<Int, ProjectionCheckpoint>,
+        val barriers: Map<Int, ProjectionBarrier>,
+        val state: KafkaTopicState,
+    )
+
     private class Assignment {
         val brokerTopicId = CompletableDeferred<Uuid?>()
         val initialized = CompletableDeferred<ProjectionAssignmentResult>()
         var topicId: Uuid? = null
         val failedPartitions = mutableSetOf<Int>()
         var invalid = false
+        val progressLock = Mutex()
+        var progress: Progress? = null
     }
 
     @Volatile
@@ -94,7 +105,7 @@ class ProjectionStateConsumer(
             while (isActive) {
                 try {
                     if (!current.initialized.isCompleted) initialize(current, assigned)
-                    refresh(current)
+                    refresh(current, reloadBarriers = true)
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
@@ -165,7 +176,7 @@ class ProjectionStateConsumer(
         val current = checkNotNull(assignment)
         current.initialized.await()
         try {
-            refresh(current)
+            refresh(current, reloadBarriers = false)
             val topicId = synchronized(this) {
                 check(current === assignment && !current.invalid) { "Invalid partition assignment for $topic" }
                 checkNotNull(current.topicId)
@@ -174,7 +185,8 @@ class ProjectionStateConsumer(
                 ProjectionCheckpoint(group, topic, record.partition(), record.offset() + 1, topicId.toString())
             val key = record.key()?.decodeToString()
             val payload = record.value()?.decodeToString()
-            val reason = if (ProjectionSnapshotCompletion.isReserved(key)) {
+            val marker = ProjectionSnapshotCompletion.isReserved(key)
+            val reason = if (marker) {
                 ProjectionSnapshotCompletion.violation(key, payload, topic, record.partition(), expectedSnapshotSource)
                     .also { if (it == null) checkpointRepository.completeSnapshot(checkpoint, record.offset()) }
             } else {
@@ -193,8 +205,9 @@ class ProjectionStateConsumer(
                     record.offset(),
                     reason,
                 )
+            } else {
+                recordCommitted(current, checkpoint, if (marker) record.offset() else null)
             }
-            synchronized(this) { current.failedPartitions.remove(record.partition()) }
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
             synchronized(this) {
@@ -205,18 +218,47 @@ class ProjectionStateConsumer(
         }
     }
 
-    private suspend fun refresh(current: Assignment) {
+    private suspend fun recordCommitted(current: Assignment, checkpoint: ProjectionCheckpoint, markerOffset: Long?) {
+        current.progressLock.withLock {
+            synchronized(this) {
+                if (assignment !== current || current.invalid) return
+                current.failedPartitions.remove(checkpoint.partition)
+                val progress = current.progress ?: return
+                val stored = progress.checkpoints.getValue(checkpoint.partition)
+                progress.checkpoints[checkpoint.partition] = stored.copy(
+                    nextOffset = maxOf(stored.nextOffset, checkpoint.nextOffset),
+                    snapshotCompletedOffset = markerOffset?.let { maxOf(stored.snapshotCompletedOffset ?: -1, it) }
+                        ?: stored.snapshotCompletedOffset,
+                )
+                evaluate(current, progress)
+            }
+        }
+    }
+
+    private suspend fun refresh(current: Assignment, reloadBarriers: Boolean) = current.progressLock.withLock {
+        val cachedBarriers = current.progress?.barriers
+        current.progress = null
         val checkpoints = checkpointRepository.load(group, topic)
-        val barriers = checkpointRepository.loadBarriers(group, topic)
+        val barriers = if (reloadBarriers || cachedBarriers == null) {
+            checkpointRepository.loadBarriers(group, topic)
+        } else {
+            cachedBarriers
+        }
         val state = kafkaTopicInspector.inspectProjectionTopic(topic)
         synchronized(this) {
-            if (assignment !== current) return
+            if (assignment !== current) return@withLock
             if (hasRangeViolation(checkpoints, state) || current.topicId != state.topicId) current.invalid = true
-            if (current.invalid || current.failedPartitions.isNotEmpty()) {
-                readiness.markUnavailable("$topic consumer is not ready to apply records")
-            } else {
-                readiness.evaluate(barriers, checkpoints, state)
-            }
+            val progress = Progress(checkpoints.toMutableMap(), barriers, state)
+            current.progress = progress
+            evaluate(current, progress)
+        }
+    }
+
+    private fun evaluate(current: Assignment, progress: Progress) {
+        if (current.invalid || current.failedPartitions.isNotEmpty()) {
+            readiness.markUnavailable("$topic consumer is not ready to apply records")
+        } else {
+            readiness.evaluate(progress.barriers, progress.checkpoints, progress.state)
         }
     }
 
