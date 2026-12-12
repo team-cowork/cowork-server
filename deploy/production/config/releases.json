@@ -1,82 +1,82 @@
 {
   "applications": {
     "applet": {
-      "image": "ghcr.io/team-cowork/cowork-applet@sha256:7f6bbc87bc036def8e9abd1d8c177db152ac29a284b873e80065ab07033c4925",
-      "image_source_sha": "a02e587620027b2ad4614e05daccd91140860bb1",
+      "image": "ghcr.io/team-cowork/cowork-applet@sha256:f12569b9bb8712671629e3a3cee9bfbb37c60c722bf21e66ef345ce150532bb6",
+      "image_source_sha": "b52e80c75e9453077349c72b68fd39e2df848ac3",
       "secret_version": 2,
-      "version": "20261209.0"
+      "version": "20261213.0"
     },
     "authorization": {
-      "image": "ghcr.io/team-cowork/cowork-authorization@sha256:0f65bc6f16ecec9b375d9ad4e95c17ecd83d9037904b36a7373bfbdd1277d53c",
-      "image_source_sha": "a02e587620027b2ad4614e05daccd91140860bb1",
+      "image": "ghcr.io/team-cowork/cowork-authorization@sha256:427646c1b793c9de22a2dbe7613e59a31696067fd69334cbe96c0b9666b48578",
+      "image_source_sha": "b52e80c75e9453077349c72b68fd39e2df848ac3",
       "secret_version": 6,
-      "version": "20261209.0"
+      "version": "20261213.0"
     },
     "channel": {
-      "image": "ghcr.io/team-cowork/cowork-channel@sha256:ed3f119a4d2f6314a3db5cfbc3da450582e9f9842a08f715d445231d2407bf05",
-      "image_source_sha": "a02e587620027b2ad4614e05daccd91140860bb1",
+      "image": "ghcr.io/team-cowork/cowork-channel@sha256:da38c614c051700edab396011323c6fbf2d14b17417eed768ddfcfd378d565c3",
+      "image_source_sha": "b52e80c75e9453077349c72b68fd39e2df848ac3",
       "secret_version": 5,
-      "version": "20261209.0"
+      "version": "20261213.0"
     },
     "chat": {
-      "image": "ghcr.io/team-cowork/cowork-chat@sha256:cebdd757bfcae643a53b43fdc2b8c414c30f486482a291c9c23a20fd2f7b3658",
-      "image_source_sha": "a02e587620027b2ad4614e05daccd91140860bb1",
+      "image": "ghcr.io/team-cowork/cowork-chat@sha256:d986b9c1c51c58b5bee3df6aec5eabc592d637ff214473d5df29c218922cb3f7",
+      "image_source_sha": "b52e80c75e9453077349c72b68fd39e2df848ac3",
       "secret_version": 4,
-      "version": "20261209.0"
+      "version": "20261213.0"
     },
     "gateway": {
-      "image": "ghcr.io/team-cowork/cowork-gateway@sha256:eeef789ab0c2d0051530dff4218fac330f73d7bfbef55415782160af7a0964b7",
-      "image_source_sha": "a02e587620027b2ad4614e05daccd91140860bb1",
+      "image": "ghcr.io/team-cowork/cowork-gateway@sha256:d8431cd6ae492ae95aac981d8cc58b6a1117e3f4ad9c2392de64e208a457e035",
+      "image_source_sha": "b52e80c75e9453077349c72b68fd39e2df848ac3",
       "secret_version": 4,
-      "version": "20261209.0"
+      "version": "20261213.0"
     },
     "github": {
-      "image": "ghcr.io/team-cowork/cowork-github@sha256:c5c501daa51dc1b6812db27d37fa44e1a1e19db42830038cc54446ec2e86100a",
-      "image_source_sha": "a02e587620027b2ad4614e05daccd91140860bb1",
+      "image": "ghcr.io/team-cowork/cowork-github@sha256:18e7e1a95790bb9110ddbe9fdfb4ec6366fd4bc503c7597ad35ca140bb0e0014",
+      "image_source_sha": "b52e80c75e9453077349c72b68fd39e2df848ac3",
       "secret_version": 3,
-      "version": "20261209.0"
+      "version": "20261213.0"
     },
     "notification": {
-      "image": "ghcr.io/team-cowork/cowork-notification@sha256:746deb7c77a4bd89848d21d2e4cf4e46931615ab4f9e58a707bc02852cc3bf9a",
-      "image_source_sha": "a02e587620027b2ad4614e05daccd91140860bb1",
+      "image": "ghcr.io/team-cowork/cowork-notification@sha256:1dfa448df0933edfc0b0f025ebb1c7645c1e5fe802280ce3ed6f9133651322f1",
+      "image_source_sha": "b52e80c75e9453077349c72b68fd39e2df848ac3",
       "secret_version": 2,
-      "version": "20261209.0"
+      "version": "20261213.0"
     },
     "preference": {
-      "image": "ghcr.io/team-cowork/cowork-preference@sha256:6b0fe0e9406a928e0535dd7a5ea20de2aff4f53ddc43f41b26fe86e653414078",
-      "image_source_sha": "a02e587620027b2ad4614e05daccd91140860bb1",
+      "image": "ghcr.io/team-cowork/cowork-preference@sha256:9b9bfa916843227b26e6b7855994f06280c4e459c93ce4a2b8dfb08e46658b93",
+      "image_source_sha": "b52e80c75e9453077349c72b68fd39e2df848ac3",
       "secret_version": 2,
-      "version": "20261209.0"
+      "version": "20261213.0"
     },
     "project": {
-      "image": "ghcr.io/team-cowork/cowork-project@sha256:5bb5c603787469d548b05b99bd20a36a4e2f04ee008480ddb5265ee939580d69",
-      "image_source_sha": "a02e587620027b2ad4614e05daccd91140860bb1",
+      "image": "ghcr.io/team-cowork/cowork-project@sha256:dcd1448e7f55d27dad90ef32455eb4e939d513a93f50ca9e361569ac7f70eedc",
+      "image_source_sha": "b52e80c75e9453077349c72b68fd39e2df848ac3",
       "secret_version": 2,
-      "version": "20261209.0"
+      "version": "20261213.0"
     },
     "roadmap": {
-      "image": "ghcr.io/team-cowork/cowork-roadmap@sha256:5373486c317e5a80e4582ca846368097b34d6954d69a1406e542680049a04576",
-      "image_source_sha": "a02e587620027b2ad4614e05daccd91140860bb1",
+      "image": "ghcr.io/team-cowork/cowork-roadmap@sha256:d6be79338ec7f5e31359a92394a432e9442b058f95b3c7a37ec35727dc560b07",
+      "image_source_sha": "b52e80c75e9453077349c72b68fd39e2df848ac3",
       "secret_version": 2,
-      "version": "20261209.0"
+      "version": "20261213.0"
     },
     "team": {
-      "image": "ghcr.io/team-cowork/cowork-team@sha256:e7a2e4981acc3f5d43926aaf6493fbb43ccc37c69784760644e98f7d75026d37",
-      "image_source_sha": "a02e587620027b2ad4614e05daccd91140860bb1",
+      "image": "ghcr.io/team-cowork/cowork-team@sha256:224bee73d08a0f17526070078d8f79e35b4c00f3cd68fa4baadcae7d408c71af",
+      "image_source_sha": "b52e80c75e9453077349c72b68fd39e2df848ac3",
       "secret_version": 3,
-      "version": "20261209.0"
+      "version": "20261213.0"
     },
     "user": {
-      "image": "ghcr.io/team-cowork/cowork-user@sha256:c03b0ce26c139fd2dac84d742fa14a80590ec345944cd0bbfcd98c413a110495",
-      "image_source_sha": "a02e587620027b2ad4614e05daccd91140860bb1",
+      "image": "ghcr.io/team-cowork/cowork-user@sha256:c81f34bbde4dd0397649e1b597b0d07c1aa29532bd988a2300f759a16ce54815",
+      "image_source_sha": "b52e80c75e9453077349c72b68fd39e2df848ac3",
       "secret_version": 2,
-      "version": "20261209.0"
+      "version": "20261213.0"
     },
     "voice": {
-      "image": "ghcr.io/team-cowork/cowork-voice@sha256:951f9d71e350bc204845146e46d8d7866da47c222d8e1e0cd8209e9d07789b85",
-      "image_source_sha": "a02e587620027b2ad4614e05daccd91140860bb1",
+      "image": "ghcr.io/team-cowork/cowork-voice@sha256:83c9241ec16b7dbef48787d3b66c0236cc78ad7666cfab5f0fc528c85a6ee398",
+      "image_source_sha": "b52e80c75e9453077349c72b68fd39e2df848ac3",
       "secret_version": 2,
-      "version": "20261209.0"
+      "version": "20261213.0"
     }
   },
   "data_secret_versions": {
@@ -108,7 +108,7 @@
   "platform_secret_versions": {
     "monitoring": 4
   },
-  "release_version": "20261209.0",
+  "release_version": "20261213.0",
   "schema_version": 1,
-  "source_sha": "a02e587620027b2ad4614e05daccd91140860bb1"
+  "source_sha": "b52e80c75e9453077349c72b68fd39e2df848ac3"
 }
