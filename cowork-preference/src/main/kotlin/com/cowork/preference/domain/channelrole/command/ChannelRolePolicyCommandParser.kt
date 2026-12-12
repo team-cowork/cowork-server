@@ -4,8 +4,10 @@ import com.cowork.preference.domain.channelrole.command.model.ChannelRolePolicyC
 import com.cowork.preference.domain.channelrole.command.model.ChannelRolePolicyCommandEnvelope
 import com.cowork.preference.domain.channelrole.command.model.ChannelRolePolicyCommandType
 import com.cowork.preference.domain.channelrole.model.ChannelRolePolicyPermissions
+import com.cowork.preference.global.json.readJsonObject
 import com.cowork.preference.global.messaging.command.model.CommandDecision
-import io.vertx.core.json.JsonObject
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.node.ObjectNode
 import java.time.Instant
 import java.util.UUID
 
@@ -16,7 +18,7 @@ object ChannelRolePolicyCommandParser {
     ): CommandDecision<ChannelRolePolicyCommand, ChannelRolePolicyCommandEnvelope> {
         val json = runCatching {
             require(!value.isNullOrBlank()) { "payload is required" }
-            JsonObject(value)
+            readJsonObject(value)
         }.getOrElse {
             return CommandDecision.Quarantine(
                 it.message ?: "invalid channel role policy command",
@@ -39,7 +41,7 @@ object ChannelRolePolicyCommandParser {
             )
     }
 
-    private fun envelope(json: JsonObject): ChannelRolePolicyCommandEnvelope {
+    private fun envelope(json: ObjectNode): ChannelRolePolicyCommandEnvelope {
         val operationId = requiredString(json, "operationId")
         require(runCatching { UUID.fromString(operationId) }.isSuccess) { "operationId is invalid" }
         val idempotencyKey = requiredString(json, "idempotencyKey")
@@ -54,18 +56,21 @@ object ChannelRolePolicyCommandParser {
             idempotencyKey = idempotencyKey,
             requestHash = requestHash,
             commandType = commandType,
-            teamId = positiveLong(json.getValue("teamId"), "teamId"),
-            channelId = positiveLong(json.getValue("channelId"), "channelId"),
-            roleId = positiveLong(json.getValue("roleId"), "roleId"),
+            teamId = positiveLong(json.get("teamId"), "teamId"),
+            channelId = positiveLong(json.get("channelId"), "channelId"),
+            roleId = positiveLong(json.get("roleId"), "roleId"),
         )
     }
 
     private fun command(
         key: String?,
-        json: JsonObject,
+        json: ObjectNode,
         envelope: ChannelRolePolicyCommandEnvelope,
     ): ChannelRolePolicyCommand {
-        require(json.getInteger("schemaVersion") == ChannelRolePolicyCommandContract.SCHEMA_VERSION) {
+        require(
+            json.get("schemaVersion")?.takeIf { it.isNumber }?.intValue() ==
+                ChannelRolePolicyCommandContract.SCHEMA_VERSION,
+        ) {
             "unsupported schemaVersion"
         }
         require(
@@ -73,7 +78,7 @@ object ChannelRolePolicyCommandParser {
         ) {
             "record key must equal policy:{teamId}:{channelId}:{roleId}"
         }
-        val permissionsValue = json.getValue("permissions")
+        val permissionsValue = json.get("permissions")?.takeUnless { it.isNull }
         val permissions = when (envelope.commandType) {
             ChannelRolePolicyCommandType.UPSERT -> parsePermissions(permissionsValue)
 
@@ -90,30 +95,30 @@ object ChannelRolePolicyCommandParser {
             teamId = envelope.teamId,
             channelId = envelope.channelId,
             roleId = envelope.roleId,
-            actorId = positiveLong(json.getValue("actorId"), "actorId"),
+            actorId = positiveLong(json.get("actorId"), "actorId"),
             actorMembershipVersion = instant(json, "actorMembershipVersion"),
             permissions = permissions,
             submittedAt = instant(json, "submittedAt"),
         )
     }
 
-    private fun parsePermissions(value: Any?): JsonObject {
-        val permissions = value as? JsonObject ?: error("UPSERT permissions must be an object")
+    private fun parsePermissions(value: JsonNode?): ObjectNode {
+        val permissions = value as? ObjectNode ?: error("UPSERT permissions must be an object")
         return ChannelRolePolicyPermissions.canonicalize(permissions)
     }
 
-    private fun requiredString(json: JsonObject, field: String): String =
-        (json.getValue(field) as? String)?.takeIf(String::isNotBlank) ?: error("$field is required")
+    private fun requiredString(json: ObjectNode, field: String): String =
+        json.get(field)?.stringValue(null)?.takeIf(String::isNotBlank) ?: error("$field is required")
 
-    private fun positiveLong(value: Any?, field: String): Long {
-        val number = value as? Number ?: error("$field must be an integer")
-        val parsed = number.toString().toLongOrNull() ?: error("$field must be an integer")
+    private fun positiveLong(value: JsonNode?, field: String): Long {
+        require(value != null && value.isIntegralNumber && value.canConvertToLong()) { "$field must be an integer" }
+        val parsed = value.longValue()
         require(parsed > 0) { "$field must be positive" }
         return parsed
     }
 
-    private fun instant(json: JsonObject, field: String): Instant {
-        val text = json.getValue(field) as? String ?: error("$field must be an RFC3339 string")
+    private fun instant(json: ObjectNode, field: String): Instant {
+        val text = json.get(field)?.stringValue(null) ?: error("$field must be an RFC3339 string")
         return runCatching { Instant.parse(text) }.getOrElse { error("$field must be an RFC3339 instant") }
     }
 

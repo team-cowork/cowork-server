@@ -27,7 +27,7 @@ describe('canBypassSlowmode', () => {
 describe('SlowmodeService.reserve', () => {
 	const settingRepository = {findSlowmodeSeconds: jest.fn()};
 	const teamMemberRepository = {findByTeamIdsAndUserIds: jest.fn()};
-	const channelAccessRepository = {findByChannelIdsAndUserIds: jest.fn()};
+	const channelAccessRepository = {findByChannelUserPairs: jest.fn()};
 	const rateLimiter = {tryReserve: jest.fn(), release: jest.fn()};
 	const service = Object.assign<SlowmodeService, Record<string, unknown>>(new SlowmodeService(), {
 		settingRepository,
@@ -39,7 +39,7 @@ describe('SlowmodeService.reserve', () => {
 	beforeEach(() => {
 		jest.resetAllMocks();
 		teamMemberRepository.findByTeamIdsAndUserIds.mockResolvedValue([{...member, userId: 42, role: 'MEMBER'}]);
-		channelAccessRepository.findByChannelIdsAndUserIds.mockResolvedValue([decision(['message_read'])]);
+		channelAccessRepository.findByChannelUserPairs.mockResolvedValue([decision(['message_read'])]);
 	});
 
 	it('슬로우 모드가 꺼져 있거나 DM이면 예약하지 않는다', async () => {
@@ -69,10 +69,10 @@ describe('SlowmodeService.reserve', () => {
 
 	it('판정 결과가 slowmode_bypass를 허용하면 예약하지 않는다', async () => {
 		settingRepository.findSlowmodeSeconds.mockResolvedValue(30);
-		channelAccessRepository.findByChannelIdsAndUserIds.mockResolvedValue([decision(['message_read', 'slowmode_bypass'])]);
+		channelAccessRepository.findByChannelUserPairs.mockResolvedValue([decision(['message_read', 'slowmode_bypass'])]);
 
 		await expect(service.reserve(1, 10, 42, 'client-1')).resolves.toBeUndefined();
-		expect(channelAccessRepository.findByChannelIdsAndUserIds).toHaveBeenCalledWith([1], [42]);
+		expect(channelAccessRepository.findByChannelUserPairs).toHaveBeenCalledWith([{channelId: 1, userId: 42}]);
 		expect(rateLimiter.tryReserve).not.toHaveBeenCalled();
 	});
 });

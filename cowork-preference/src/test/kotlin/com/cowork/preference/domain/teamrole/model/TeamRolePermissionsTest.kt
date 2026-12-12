@@ -1,12 +1,13 @@
 package com.cowork.preference.domain.teamrole.model
 
 import com.cowork.preference.domain.access.permission.PermissionKeys
-import io.vertx.core.json.JsonObject
+import com.cowork.preference.global.json.jsonMapper
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import tools.jackson.databind.node.ObjectNode
 
 class TeamRolePermissionsTest {
 
@@ -33,7 +34,7 @@ class TeamRolePermissionsTest {
 
     @Test
     fun `저장된 권한에서 알 수 없는 키는 버리고 누락된 키는 false로 읽는다`() {
-        val stored = JsonObject().put(PermissionKeys.FILE_ATTACH, true).put("removed_permission", true)
+        val stored = jsonMapper.createObjectNode().put(PermissionKeys.FILE_ATTACH, true).put("removed_permission", true)
 
         val permissions = TeamRolePermissions.fromStored(stored)
 
@@ -45,8 +46,12 @@ class TeamRolePermissionsTest {
     @Test
     fun `알 수 없는 키나 boolean이 아닌 값은 거부한다`() {
         listOf("MANAGE_ROLES", "channel_member_manage").forEach { key ->
-            assertThrows<IllegalArgumentException> { TeamRolePermissions.validate(mapOf(key to true)) }
+            assertThrows<IllegalArgumentException> {
+                TeamRolePermissions.fromRequest(jsonMapper.createObjectNode().put(key, true))
+            }
         }
-        assertThrows<IllegalArgumentException> { TeamRolePermissions.validate(mapOf(PermissionKeys.MANAGE_ROLES to 1)) }
+        assertThrows<IllegalArgumentException> {
+            TeamRolePermissions.fromRequest(jsonMapper.createObjectNode().put(PermissionKeys.MANAGE_ROLES, 1))
+        }
     }
 }

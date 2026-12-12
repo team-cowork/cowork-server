@@ -1,22 +1,24 @@
 package com.cowork.preference.domain.setting.cache
 
 import com.cowork.preference.domain.setting.model.ResourceType
+import com.cowork.preference.global.json.readJsonObject
 import com.cowork.preference.global.logging.logger
+import io.lettuce.core.ExperimentalLettuceCoroutinesApi
+import io.lettuce.core.ScriptOutputType
 import io.micrometer.core.instrument.Counter
 import io.micrometer.core.instrument.MeterRegistry
-import io.vertx.core.json.JsonObject
-import io.vertx.kotlin.coroutines.coAwait
-import io.vertx.redis.client.Command
-import io.vertx.redis.client.Redis
-import io.vertx.redis.client.RedisAPI
-import io.vertx.redis.client.Request
+import io.vaxcer.core.Component
+import io.vaxcer.data.redis.Redis
+import io.vaxcer.data.redis.RedisOperations
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
+import tools.jackson.databind.node.ObjectNode
 import java.time.Duration
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 private const val TTL_SECONDS = 300L
 private const val EXPIRY_LOCK_KEY = "status:expiry:lock"
@@ -43,9 +45,12 @@ return 1
  * 삭제·만료도 key를 지우지 않고 그 결과를 새 version으로 기록하므로, version을 비교할 대상이 사라지지 않는다.
  * 따라서 늦게 도착한 조회 결과나 이전 변경의 기록은 TTL 안에서 최신 설정을 되돌리지 않는다.
  */
-class PreferenceCache(private val redis: Redis, meterRegistry: MeterRegistry) {
-
-    private val redisApi = RedisAPI.api(redis)
+@Component
+class PreferenceCache(
+    private val redis: Redis,
+    private val redisOperations: RedisOperations,
+    meterRegistry: MeterRegistry,
+) {
     private val repairQueue = CacheRepairQueue(Duration.ofSeconds(TTL_SECONDS), meterRegistry)
     private val circuitBreaker = CacheCircuitBreaker(meterRegistry)
     private val failureCounters = CacheOperation.entries.associateWith { operation ->
@@ -54,11 +59,11 @@ class PreferenceCache(private val redis: Redis, meterRegistry: MeterRegistry) {
             .register(meterRegistry)
     }
 
-    suspend fun getSettings(resourceType: ResourceType, resourceId: Long): JsonObject? {
+    suspend fun getSettings(resourceType: ResourceType, resourceId: Long): ObjectNode? {
         val key = settingKey(resourceType, resourceId)
         if (repairQueue.contains(key)) return null
         return attempt(CacheOperation.GET, key) {
-            redisApi.hget(key, "settings").coAwait()?.toString()?.let { JsonObject(it) }
+            redisOperations.hashGet(key, "settings")?.let(::readJsonObject)
         }.getOrNull()
     }
 
@@ -93,16 +98,19 @@ class PreferenceCache(private val redis: Redis, meterRegistry: MeterRegistry) {
      * 겹친 만료 실행은 outbox advisory lock과 `FOR UPDATE` 조회가 직렬화한다.
      */
     suspend fun acquireExpiryLock(): Boolean = attempt(CacheOperation.EXPIRY_LOCK, EXPIRY_LOCK_KEY) {
-        redisApi.set(listOf(EXPIRY_LOCK_KEY, "1", "NX", "EX", LOCK_TTL_SECONDS.toString())).coAwait()
-            ?.toString() == "OK"
+        redisOperations.setIfAbsent(EXPIRY_LOCK_KEY, "1", LOCK_TTL_SECONDS.seconds)
     }.getOrDefault(true)
 
+    @OptIn(ExperimentalLettuceCoroutinesApi::class)
     private suspend fun writeIfNewer(key: String, settings: VersionedSettings) {
-        val request = Request.cmd(Command.EVAL).arg(WRITE_IF_NEWER_SCRIPT).arg(1).arg(key)
-            .arg(ChronoUnit.MICROS.between(Instant.EPOCH, settings.version))
-            .arg(settings.settings.encode())
-            .arg(TTL_SECONDS)
-        redis.send(request).coAwait()
+        redis.awaitCommands().eval<Long>(
+            WRITE_IF_NEWER_SCRIPT,
+            ScriptOutputType.INTEGER,
+            arrayOf(key),
+            ChronoUnit.MICROS.between(Instant.EPOCH, settings.version).toString(),
+            settings.settings.toString(),
+            TTL_SECONDS.toString(),
+        )
     }
 
     private suspend fun <T> attempt(operation: CacheOperation, target: String, block: suspend () -> T): Result<T> {

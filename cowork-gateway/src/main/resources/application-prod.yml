@@ -694,7 +694,7 @@ spring:
             - Path=/api/preference/health
             - Method=GET
           filters:
-            - StripPrefix=2
+            - SetPath=/health/live
             - name: CircuitBreaker
               args:
                 name: preferenceCB

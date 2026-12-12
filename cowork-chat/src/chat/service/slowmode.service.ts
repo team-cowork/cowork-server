@@ -50,7 +50,7 @@ export class SlowmodeService {
 	private async canBypass(teamId: number, channelId: number, userId: number): Promise<boolean> {
 		const [[member], [decision]] = await Promise.all([
 			this.teamMemberRepository.findByTeamIdsAndUserIds([teamId], [userId]),
-			this.channelAccessRepository.findByChannelIdsAndUserIds([channelId], [userId]),
+			this.channelAccessRepository.findByChannelUserPairs([{channelId, userId}]),
 		]);
 		return canBypassSlowmode(decision, member);
 	}

@@ -1,14 +1,14 @@
 package com.cowork.preference.domain.access.projection.dm.parser
 
 import com.cowork.preference.domain.access.projection.dm.model.DmParticipantRecordDecision
+import com.cowork.preference.global.json.jsonMapper
 import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
-import io.vertx.core.json.JsonObject
 
 private const val OCCURRED_AT = "2026-10-13T01:00:00Z"
 
-private fun json(vararg fields: Pair<String, Any?>): String = JsonObject(mapOf(*fields)).encode()
+private fun json(vararg fields: Pair<String, Any?>): String = jsonMapper.writeValueAsString(mapOf(*fields))
 
 class DmParticipantEventParserTest :
     DescribeSpec({
@@ -53,6 +53,7 @@ class DmParticipantEventParserTest :
                 it("다른 채널의 DM 참여을 바꾸지 못하도록 격리한다") {
                     val value = json(
                         "eventType" to "JOIN",
+                        "channelType" to "DM",
                         "channelId" to 11,
                         "userId" to 100,
                         "occurredAt" to OCCURRED_AT,
@@ -60,6 +61,7 @@ class DmParticipantEventParserTest :
 
                     DmParticipantEventParser.parse("12:100", value)
                         .shouldBeInstanceOf<DmParticipantRecordDecision.Quarantine>()
+                        .reason shouldBe "record key must equal channelId:userId"
                 }
             }
         }

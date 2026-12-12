@@ -1,6 +1,7 @@
 package com.cowork.preference.domain.webhook.security
 
 import com.cowork.preference.domain.webhook.exception.WebhookRequestException
+import tools.jackson.databind.node.ObjectNode
 import java.nio.charset.StandardCharsets
 import java.util.Base64
 import java.util.UUID
@@ -24,6 +25,14 @@ class WebhookUrlSigner(encodedKey: String?) {
         }
         val signature = hmacSha256(checkNotNull(key), "cowork:webhook:execute:v1:$executionId")
         return "/api/chat/chat/webhooks/$executionId/$signature/messages"
+    }
+
+    fun withExecutionPath(response: ObjectNode): ObjectNode {
+        if (response.has("operationFailure")) return response
+        return response.deepCopy().put(
+            "executionPath",
+            executionPath(requireNotNull(response.get("executionId")?.stringValue(null))),
+        )
     }
 
     companion object {

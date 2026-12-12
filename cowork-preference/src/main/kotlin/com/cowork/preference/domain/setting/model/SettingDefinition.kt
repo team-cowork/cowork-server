@@ -1,6 +1,7 @@
 package com.cowork.preference.domain.setting.model
 
-import io.vertx.core.json.JsonObject
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.node.ObjectNode
 import kotlin.reflect.KClass
 
 data class SettingDefinition<T : Any>(
@@ -10,32 +11,23 @@ data class SettingDefinition<T : Any>(
     val defaultValue: T? = null,
     val nullable: Boolean = false,
     val objectKeys: Set<String> = emptySet(),
-    val validator: (T, JsonObject) -> String? = { _, _ -> null },
+    val validator: (T, ObjectNode) -> String? = { _, _ -> null },
 ) {
 
-    fun metadata(key: String): JsonObject = JsonObject()
-        .put("key", key)
-        .put("title", title)
-        .put("description", description)
-        .put("type", typeName)
-        .put("defaultValue", resolve(null))
-        .put("nullable", nullable)
+    fun metadata(key: String): SettingMetadata =
+        SettingMetadata(key, title, description, typeName, resolve(null), nullable)
 
-    fun validate(key: String, value: Any?, settings: JsonObject): String? {
+    fun validate(key: String, value: Any?, settings: ObjectNode): String? {
         if (value == null && nullable) return null
         if (!type.javaObjectType.isInstance(value)) return "$key must be a $typeName"
         return validator(type.javaObjectType.cast(value), settings)?.let { "$key $it" }
     }
 
-    fun filter(value: Any?): Any? {
-        if (value !is JsonObject || objectKeys.isEmpty()) return value
-        return JsonObject().apply {
-            objectKeys.forEach { key -> if (value.containsKey(key)) put(key, value.getValue(key)) }
-        }
-    }
+    fun filter(value: JsonNode): JsonNode =
+        if (value is ObjectNode && objectKeys.isNotEmpty()) value.deepCopy().retain(objectKeys) else value
 
     fun resolve(value: Any?): Any? = value ?: when (val default = defaultValue) {
-        is JsonObject -> default.copy()
+        is ObjectNode -> default.deepCopy()
         else -> default
     }
 
@@ -44,7 +36,7 @@ data class SettingDefinition<T : Any>(
             Boolean::class -> "boolean"
             Int::class -> "integer"
             String::class -> "string"
-            JsonObject::class -> "object"
+            ObjectNode::class -> "object"
             else -> type.simpleName ?: "${type.javaObjectType}"
         }
 }

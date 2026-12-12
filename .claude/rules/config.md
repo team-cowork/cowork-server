@@ -5,7 +5,7 @@ paths:
   - "cowork-*/internal/config/**"
   - "cowork-chat/src/common/config/**"
   - "cowork-github/src/config/**"
-  - "cowork-preference/src/main/kotlin/com/cowork/preference/{global/config/**,CoworkPreferenceMain.kt}"
+  - "cowork-preference/src/main/kotlin/com/cowork/preference/{global/config/**,CoworkPreferenceApplication.kt}"
   - "cowork-user/src/Config/**"
   - ".github/workflows/cowork-prod-cd.yml"
   - "deploy/{production/**,ansible/**,nomad/**,tofu/**,runtime/**}"

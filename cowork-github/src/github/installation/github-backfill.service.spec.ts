@@ -13,7 +13,7 @@ describe('GithubBackfillService', () => {
 	let labelHttpService: {listLabels: jest.Mock};
 	let issueHttpService: {listIssues: jest.Mock; commentPages: jest.Mock};
 	let timeline: {sync: jest.Mock};
-	let redis: Record<'get' | 'set' | 'eval' | 'pttl' | 'hget' | 'hdel', jest.Mock>;
+	let redis: Record<'get' | 'set' | 'eval' | 'pttl' | 'hget' | 'hgetall' | 'hdel', jest.Mock>;
 	let pullRequestService: {listPullRequests: jest.Mock; getPullRequestDetail: jest.Mock; listPullRequestFiles: jest.Mock};
 	let service: GithubBackfillService;
 
@@ -29,6 +29,7 @@ describe('GithubBackfillService', () => {
 			eval: jest.fn(),
 			pttl: jest.fn().mockResolvedValue(1000),
 			hget: jest.fn().mockResolvedValue(null),
+			hgetall: jest.fn().mockResolvedValue({}),
 			hdel: jest.fn(),
 		};
 		issueHttpService = {
@@ -112,6 +113,17 @@ describe('GithubBackfillService', () => {
 
 		expect(labelHttpService.listLabels).not.toHaveBeenCalled();
 		expect(producers.label.sendSyncCompleted).not.toHaveBeenCalled();
+	});
+
+	it('기동 시 손상된 작업 레코드는 건너뛰고 나머지 작업을 다시 넣는다', async () => {
+		const target = {type: 'REPOSITORY', owner: 'my-org', repo: 'my-repo'} as const;
+		redis.hgetall.mockResolvedValue({broken: '{', 'repo:my-org/my-repo': JSON.stringify(target)});
+		const enqueue = jest.spyOn(service, 'enqueue').mockResolvedValue();
+
+		await expect(service.onApplicationBootstrap()).resolves.toBeUndefined();
+
+		expect(enqueue).toHaveBeenCalledTimes(1);
+		expect(enqueue).toHaveBeenCalledWith(target);
 	});
 
 	it('PR 목록 응답만으로 PR 상태를 보내고 상세 조회를 하지 않는다', async () => {

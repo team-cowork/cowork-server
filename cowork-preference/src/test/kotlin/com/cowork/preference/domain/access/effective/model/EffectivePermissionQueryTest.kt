@@ -7,7 +7,16 @@ import io.kotest.matchers.shouldBe
 
 class EffectivePermissionQueryTest :
     DescribeSpec({
-        fun parse(vararg params: Pair<String, String>) = EffectivePermissionQuery.parse(mapOf(*params)::get)
+        fun parse(vararg params: Pair<String, String>): EffectivePermissionQuery {
+            val values = params.toMap()
+            return EffectivePermissionQuery.parse(
+                values["teamId"],
+                values["channelId"],
+                values["projectId"],
+                values["permissions"],
+                values["explain"],
+            )
+        }
 
         describe("EffectivePermissionQuery 클래스의 parse 메서드는") {
             it("범위 파라미터가 없으면 계정 범위의 모든 권한을 조회한다") {

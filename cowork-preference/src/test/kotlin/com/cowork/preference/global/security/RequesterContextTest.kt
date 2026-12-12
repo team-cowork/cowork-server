@@ -5,15 +5,11 @@ import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
-import io.vertx.core.http.HttpServerRequest
-import io.vertx.ext.web.RoutingContext
+import io.vaxcer.web.http.HttpHeaders
+import io.vaxcer.web.http.HttpRequest
 
-private fun requestWithHeaders(userId: String?): RoutingContext {
-    val request = mockk<HttpServerRequest>()
-    every { request.getHeader("X-User-Id") } returns userId
-    val ctx = mockk<RoutingContext>()
-    every { ctx.request() } returns request
-    return ctx
+private fun requestWithHeaders(userId: String?): HttpRequest = mockk {
+    every { headers } returns HttpHeaders().apply { userId?.let { set("X-User-Id", it) } }
 }
 
 class RequesterContextTest :

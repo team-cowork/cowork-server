@@ -2,15 +2,15 @@ package com.cowork.preference.domain.access.service
 
 import com.cowork.preference.domain.access.exception.ProjectionNotReadyException
 import com.cowork.preference.domain.access.exception.ResourceAccessDeniedException
-import com.cowork.preference.domain.access.projection.channel.model.ChannelLifecycleProjection
+import com.cowork.preference.domain.access.projection.channel.entity.ChannelLifecycleProjection
 import com.cowork.preference.domain.access.projection.channel.repository.ChannelLifecycleProjectionRepository
 import com.cowork.preference.domain.access.projection.dm.repository.DmParticipantProjectionRepository
 import com.cowork.preference.domain.access.projection.team.repository.TeamMemberProjectionRepository
 import com.cowork.preference.domain.channelrole.repository.ChannelRolePolicyRepository
 import com.cowork.preference.global.projection.readiness.ProjectionReadinessView
 import com.cowork.preference.global.security.RequesterContext
-import io.vertx.sqlclient.Pool
-import io.vertx.sqlclient.SqlClient
+import io.vaxcer.core.Component
+import io.vaxcer.core.Qualifier
 
 /**
  * 채널 범위 Preference API의 접근 권한을 cowork-channel의 `ChannelPermissionSupport` 기준으로 검증한다.
@@ -18,35 +18,32 @@ import io.vertx.sqlclient.SqlClient
  * DM 참여자는 `channel.dm-participant.state.v1`, 활성 팀 멤버십은 `team.member.event` projection을 읽는다.
  * 채널 권한은 로컬 역할·채널 역할 정책 테이블로 판단한다.
  */
+@Component
 class ChannelAccessGuard(
-    private val pool: Pool,
-    private val channelRepository: ChannelLifecycleProjectionRepository,
-    private val dmParticipantRepository: DmParticipantProjectionRepository,
-    private val teamMemberRepository: TeamMemberProjectionRepository,
-    private val policyRepository: ChannelRolePolicyRepository,
+    private val channelLifecycleProjectionRepository: ChannelLifecycleProjectionRepository,
+    private val dmParticipantProjectionRepository: DmParticipantProjectionRepository,
+    private val teamMemberProjectionRepository: TeamMemberProjectionRepository,
+    private val channelRolePolicyRepository: ChannelRolePolicyRepository,
     /** 팀 멤버·채널 lifecycle·채널 멤버 projection이 모두 준비되었을 때만 열린다. */
-    private val accessReadiness: ProjectionReadinessView,
+    @Qualifier("channelAccessReadiness") private val accessReadiness: ProjectionReadinessView,
     /** 팀 멤버·채널 lifecycle projection이 모두 준비되었을 때만 열린다. */
-    private val managerReadiness: ProjectionReadinessView,
+    @Qualifier("channelRolePolicyReadiness") private val managerReadiness: ProjectionReadinessView,
 ) {
     /** 팀 채널은 역할 권한, DM은 대화 참여자로 접근을 판단한다. */
-    suspend fun requireChannelAccess(channelId: Long, accountId: Long) =
-        requireChannelAccess(pool, channelId, accountId)
-
-    suspend fun requireChannelAccess(client: SqlClient, channelId: Long, accountId: Long) {
+    suspend fun requireChannelAccess(channelId: Long, accountId: Long) {
         if (!accessReadiness.isReady) {
             throw ProjectionNotReadyException("channel or team member projection is not ready")
         }
-        val channel = channelRepository.findForRead(client, channelId)?.takeUnless { it.deleted }
+        val channel = channelLifecycleProjectionRepository.findById(channelId)?.takeUnless { it.deleted }
             ?: throw ResourceAccessDeniedException(CHANNEL_ACCESS_DENIED)
         val teamId = channel.teamId
         if (teamId == null) {
-            requireDmParticipant(client, channelId, accountId)
+            requireDmParticipant(channelId, accountId)
             return
         }
-        val teamMember = teamMemberRepository.findForRead(client, teamId, accountId)
+        val teamMember = teamMemberProjectionRepository.findByTeamIdAndAccountId(teamId, accountId)
         if (teamMember == null || teamMember.deleted) throw ResourceAccessDeniedException(CHANNEL_ACCESS_DENIED)
-        requireChannelPermission(client, channel, teamId, accountId)
+        requireChannelPermission(channel, teamId, accountId)
     }
 
     /**
@@ -57,14 +54,14 @@ class ChannelAccessGuard(
         if (!accessReadiness.isReady) {
             throw ProjectionNotReadyException("channel or team member projection is not ready")
         }
-        val channel = channelRepository.findForRead(pool, channelId)?.takeUnless { it.deleted }
+        val channel = channelLifecycleProjectionRepository.findById(channelId)?.takeUnless { it.deleted }
             ?: throw ResourceAccessDeniedException(CHANNEL_ACCESS_DENIED)
         val teamId = channel.teamId
         if (teamId == null) {
-            requireDmParticipant(pool, channelId, accountId)
+            requireDmParticipant(channelId, accountId)
             return channel
         }
-        val member = teamMemberRepository.findForRead(pool, teamId, accountId)
+        val member = teamMemberProjectionRepository.findByTeamIdAndAccountId(teamId, accountId)
         if (member == null || member.deleted) throw ResourceAccessDeniedException(CHANNEL_ACCESS_DENIED)
         return channel
     }
@@ -74,25 +71,17 @@ class ChannelAccessGuard(
      * 팀 채널만 대상이므로 DM 참여자 projection 준비 여부와 무관하게 [managerReadiness]만 확인한다.
      * 호출자가 보관 여부를 다시 조회하지 않도록 검증한 채널을 반환한다.
      */
-    suspend fun requireSettingsManager(channelId: Long, requester: RequesterContext) =
-        requireSettingsManager(pool, channelId, requester)
-
-    suspend fun requireSettingsManager(
-        client: SqlClient,
-        channelId: Long,
-        requester: RequesterContext,
-    ): ChannelLifecycleProjection {
+    suspend fun requireSettingsManager(channelId: Long, requester: RequesterContext): ChannelLifecycleProjection {
         if (!managerReadiness.isReady) {
             throw ProjectionNotReadyException("channel lifecycle or team member projection is not ready")
         }
-        val channel = channelRepository.findForRead(client, channelId)?.takeUnless { it.deleted }
+        val channel = channelLifecycleProjectionRepository.findById(channelId)?.takeUnless { it.deleted }
             ?: throw ResourceAccessDeniedException(MANAGER_DENIED)
         val teamId = channel.teamId ?: throw ResourceAccessDeniedException(MANAGER_DENIED)
-        val member = teamMemberRepository.findForRead(client, teamId, requester.userId)
+        val member = teamMemberProjectionRepository.findByTeamIdAndAccountId(teamId, requester.userId)
         if (member == null || member.deleted) throw ResourceAccessDeniedException(MANAGER_DENIED)
-        requireChannelPermission(client, channel, teamId, requester.userId)
-        if (!policyRepository.canAccess(
-                client,
+        requireChannelPermission(channel, teamId, requester.userId)
+        if (!channelRolePolicyRepository.canAccess(
                 teamId,
                 requester.userId,
                 channelId,
@@ -105,24 +94,26 @@ class ChannelAccessGuard(
         return channel
     }
 
-    private suspend fun requireChannelPermission(
-        client: SqlClient,
-        channel: ChannelLifecycleProjection,
-        teamId: Long,
-        accountId: Long,
-    ) {
+    private suspend fun requireChannelPermission(channel: ChannelLifecycleProjection, teamId: Long, accountId: Long) {
         val permission = when (channel.channelType) {
             "VOICE" -> "voice_connect"
             "TEXT" -> "message_read"
             else -> throw ResourceAccessDeniedException(CHANNEL_ACCESS_DENIED)
         }
-        if (!policyRepository.canAccess(client, teamId, accountId, channel.channelId, permission, channel.isPrivate)) {
+        if (!channelRolePolicyRepository.canAccess(
+                teamId,
+                accountId,
+                channel.channelId,
+                permission,
+                channel.isPrivate,
+            )
+        ) {
             throw ResourceAccessDeniedException(CHANNEL_ACCESS_DENIED)
         }
     }
 
-    private suspend fun requireDmParticipant(client: SqlClient, channelId: Long, accountId: Long) {
-        if (!dmParticipantRepository.isActiveParticipant(client, channelId, accountId)) {
+    private suspend fun requireDmParticipant(channelId: Long, accountId: Long) {
+        if (!dmParticipantProjectionRepository.isActiveParticipant(channelId, accountId)) {
             throw ResourceAccessDeniedException(CHANNEL_ACCESS_DENIED)
         }
     }

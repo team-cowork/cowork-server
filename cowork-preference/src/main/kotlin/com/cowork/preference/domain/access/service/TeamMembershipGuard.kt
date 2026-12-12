@@ -9,17 +9,18 @@ import com.cowork.preference.domain.access.projection.team.repository.TeamMember
 import com.cowork.preference.domain.teamrole.repository.TeamRoleRepository
 import com.cowork.preference.global.projection.readiness.ProjectionReadinessView
 import com.cowork.preference.global.security.RequesterContext
-import io.vertx.sqlclient.Pool
+import io.vaxcer.core.Component
+import io.vaxcer.core.Qualifier
 
 /**
  * 팀 범위 Preference API 호출자가 대상 팀에 접근할 권한이 있는지 [TeamMemberProjectionRepository] projection으로 검증한다.
  * 활성 팀 멤버십을 먼저 확인한 뒤 기본 역할과 사용자 정의 역할의 권한을 합산한다.
  */
+@Component
 class TeamMembershipGuard(
-    private val pool: Pool,
-    private val memberRepository: TeamMemberProjectionRepository,
-    private val readiness: ProjectionReadinessView,
-    private val roleRepository: TeamRoleRepository,
+    private val teamMemberProjectionRepository: TeamMemberProjectionRepository,
+    @Qualifier("teamReadiness") private val readiness: ProjectionReadinessView,
+    private val teamRoleRepository: TeamRoleRepository,
 ) {
     /** 팀 조회 최소 권한: 활성 팀 멤버. */
     suspend fun requireMember(teamId: Long, requester: RequesterContext) {
@@ -36,7 +37,7 @@ class TeamMembershipGuard(
     /** 팀 설정은 manage_team, 닉네임 형식 키만 수정할 때는 manage_nickname_format도 허용한다. */
     suspend fun requireSettingsManager(teamId: Long, requester: RequesterContext, settingKeys: Set<String>) {
         val member = requireActiveMember(teamId, requester.userId)
-        val roles = roleRepository.findAccountRoles(pool, teamId, member.accountId)
+        val roles = teamRoleRepository.findAccountRoles(teamId, member.accountId)
         if (roles.any { RolePolicy.allows(it.permissions, PermissionKeys.MANAGE_TEAM) }) return
         if (settingKeys.isNotEmpty() &&
             NICKNAME_FORMAT_KEYS.containsAll(settingKeys) &&
@@ -49,7 +50,7 @@ class TeamMembershipGuard(
 
     private suspend fun requireActiveMember(teamId: Long, accountId: Long): TeamMemberProjection {
         requireProjectionReady()
-        val member = memberRepository.findForRead(pool, teamId, accountId)
+        val member = teamMemberProjectionRepository.findByTeamIdAndAccountId(teamId, accountId)
         if (member == null || member.deleted) {
             throw TeamMembershipDeniedException("팀 멤버만 접근할 수 있습니다.")
         }

@@ -2,6 +2,7 @@ package com.cowork.preference.domain.accountrole
 
 import com.cowork.preference.domain.access.permission.PermissionDecisionReason
 import com.cowork.preference.domain.access.permission.PolicyRole
+import com.cowork.preference.domain.accountrole.policy.AccountRolePolicy
 import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.shouldBe
 

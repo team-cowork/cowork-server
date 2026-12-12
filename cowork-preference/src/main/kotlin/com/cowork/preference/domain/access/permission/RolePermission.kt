@@ -2,8 +2,6 @@ package com.cowork.preference.domain.access.permission
 
 import com.cowork.preference.domain.access.permission.RolePermissionChannelType.TEXT
 import com.cowork.preference.domain.access.permission.RolePermissionChannelType.VOICE
-import io.vertx.core.json.JsonArray
-import io.vertx.core.json.JsonObject
 import java.util.Locale
 
 /**
@@ -319,34 +317,25 @@ enum class RolePermission(
          * 그룹 제목이 일치하면 그 그룹의 권한을 모두 넣는다. [channelType]이 있으면 그 채널에 적용되는 권한만 남긴다.
          * 일치하는 권한이 없는 그룹은 뺀다.
          */
-        fun catalog(query: String? = null, channelType: RolePermissionChannelType? = null): JsonArray {
+        fun catalog(
+            query: String? = null,
+            channelType: RolePermissionChannelType? = null,
+        ): List<RolePermissionCatalogGroup> {
             val term = query?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
-            return JsonArray(
-                RolePermissionGroup.entries.mapNotNull { group ->
-                    val groupMatched = term == null || group.title.lowercase(Locale.ROOT).contains(term)
-                    val permissions = entries.filter { permission ->
-                        permission.group == group &&
-                            (groupMatched || (term != null && permission.matches(term))) &&
-                            (channelType == null || channelType in permission.channelTypes)
-                    }
-                    if (permissions.isEmpty()) return@mapNotNull null
-                    JsonObject()
-                        .put("key", group.name)
-                        .put("title", group.title)
-                        .put(
-                            "permissions",
-                            JsonArray(
-                                permissions.map { permission ->
-                                    JsonObject()
-                                        .put("key", permission.key)
-                                        .put("title", permission.title)
-                                        .put("description", permission.description)
-                                        .put("channelTypes", JsonArray(permission.channelTypes.map { it.name }))
-                                },
-                            ),
-                        )
-                },
-            )
+            return RolePermissionGroup.entries.mapNotNull { group ->
+                val groupMatched = term == null || group.title.lowercase(Locale.ROOT).contains(term)
+                val permissions = entries.filter { permission ->
+                    permission.group == group &&
+                        (groupMatched || permission.matches(term)) &&
+                        (channelType == null || channelType in permission.channelTypes)
+                }
+                if (permissions.isEmpty()) return@mapNotNull null
+                RolePermissionCatalogGroup(
+                    group.name,
+                    group.title,
+                    permissions.map { RolePermissionCatalogEntry(it.key, it.title, it.description, it.channelTypes) },
+                )
+            }
         }
 
         private fun RolePermission.matches(term: String): Boolean =

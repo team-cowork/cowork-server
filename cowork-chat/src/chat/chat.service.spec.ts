@@ -663,27 +663,25 @@ describe('ChatService', () => {
 			await expect(service.getMyDms(42)).rejects.toBeInstanceOf(ServiceUnavailableException);
 		});
 
-		it('숨기지 않은 DM을 마지막 메시지 시각 내림차순으로 반환한다', async () => {
-			mockDmParticipantRepository.findDmMemberships.mockResolvedValue([
-				{channelId: 1, lastReadMessageId: null},
-				{channelId: 2, lastReadMessageId: null},
-			]);
-			mockDmParticipantRepository.findOtherDmMembers.mockResolvedValue(new Map([[1, 7], [2, 9]]));
+		it('DM을 최신순으로 정렬하고 첫 메시지가 조회된 대화부터 실제 읽음 위치로 안 읽은 개수를 센다', async () => {
+			const channels = [1, 2, 3];
+			mockDmParticipantRepository.findDmMemberships.mockResolvedValue(channels.map(channelId => ({channelId, lastReadMessageId: new Types.ObjectId()})));
+			mockDmParticipantRepository.findOtherDmMembers.mockResolvedValue(new Map([[1, 7], [2, 9], [3, 11]]));
 			mockMessageRepository.findLastMessages.mockResolvedValue(new Map([
-				[1, {
-					messageId: 'a', authorId: 7, content: '예전', type: 'TEXT', createdAt: new Date('2026-01-01'),
-				}],
-				[2, {
-					messageId: 'b', authorId: 9, content: '최신', type: 'TEXT', createdAt: new Date('2026-06-01'),
-				}],
+				[1, {content: '예전', createdAt: new Date('2026-01-01')}],
+				[2, {content: '첫 메시지', createdAt: new Date('2026-06-01')}],
 			]));
-			mockMessageRepository.countUnreadForChannels.mockResolvedValue(new Map([[1, 3]]));
+			mockMessageRepository.countUnreadForChannels.mockResolvedValue(new Map([[1, 3], [2, 1]]));
 
 			const result = await service.getMyDms(42);
 
-			expect(result.map(dm => dm.channelId)).toEqual([2, 1]);
-			expect(result[1].unreadCount).toBe(3);
+			expect(result.map(dm => dm.channelId)).toEqual([2, 1, 3]);
+			expect(result.map(dm => dm.unreadCount)).toEqual([1, 3, 0]);
 			expect(result[0].otherUserId).toBe(9);
+			expect(result[0].lastMessage?.content).toBe('첫 메시지');
+			expect(result[2].lastMessage).toBeNull();
+			expect(mockMessageRepository.countUnreadForChannels).toHaveBeenCalledWith([1, 2].map(channelId => ({channelId, lastReadMessageId: null})));
+			expect(mockUnreadCounterService.getMany).not.toHaveBeenCalled();
 		});
 
 		it('DM이 없으면 빈 배열을 반환한다', async () => {

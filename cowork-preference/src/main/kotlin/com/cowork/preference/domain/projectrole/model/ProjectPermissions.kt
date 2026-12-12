@@ -7,7 +7,7 @@ import com.cowork.preference.domain.access.permission.PermissionSource
 import com.cowork.preference.domain.access.permission.PermissionSourceKind
 import com.cowork.preference.domain.access.permission.PolicyRole
 import com.cowork.preference.domain.access.permission.administratorSource
-import io.vertx.core.json.JsonObject
+import tools.jackson.databind.node.ObjectNode
 
 data class ProjectPermissions(
     val read: Boolean = false,
@@ -44,8 +44,8 @@ data class ProjectPermissions(
         fun scopedKey(roleKey: String): String = "project_$roleKey"
 
         fun resolve(
-            teamRoles: List<JsonObject>,
-            projectRoles: List<JsonObject>,
+            teamRoles: List<ObjectNode>,
+            projectRoles: List<ObjectNode>,
             manager: Boolean = false,
             isPrivate: Boolean = false,
         ): ProjectPermissions {
@@ -161,7 +161,7 @@ data class ProjectPermissions(
             return ROLE_KEYS.associate { scopedKey(it) to decisions.getValue(scopedKey(it)) }
         }
 
-        private fun JsonObject.booleanValues(): Map<String, Boolean> =
-            map.filterValues { it is Boolean }.mapValues { it.value as Boolean }
+        private fun ObjectNode.booleanValues(): Map<String, Boolean> =
+            properties().filter { it.value.isBoolean }.associate { (key, value) -> key to value.booleanValue() }
     }
 }

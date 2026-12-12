@@ -21,8 +21,9 @@ def field(path):
         return r'(?m)^(  version: ")[^"]+("[^\S\n]*)$'
     if path == "cowork-chat/src/main.ts":
         return r"(\.setVersion\(')[^']+('\))"
-    if path in {"cowork-preference/src/main/resources/openapi.json",
-                "cowork-chat/public/asyncapi.json"}:
+    if path == "cowork-preference/src/main/resources/application.toml":
+        return r'(?m)^(\[vaxcer\.openapi\]\n(?:(?!\[|version\s*=)[^\n]*\n)*version = ")[^"]+("[^\S\n]*)$'
+    if path == "cowork-chat/public/asyncapi.json":
         return r'(?m)^(    "version": ")[^"]+(",?[^\S\n]*)$'
     if re.fullmatch(r"cowork-[a-z-]+/src/main/(?:kotlin|java)/com/cowork/[a-z]+/global/config/OpenApiConfig\.(?:kt|java)", path):
         return r'(\bversion = ")[^"]+(")'
@@ -68,7 +69,7 @@ def module_files(module):
     if module == "chat":
         candidates += [directory / "src/main.ts", directory / "public/asyncapi.json"]
     if module == "preference":
-        candidates.append(directory / "src/main/resources/openapi.json")
+        candidates.append(directory / "src/main/resources/application.toml")
     if module == "applet":
         candidates.append(directory / "conf/swagger.yml")
     if module in {"channel", "project", "team", "roadmap", "gateway"}:

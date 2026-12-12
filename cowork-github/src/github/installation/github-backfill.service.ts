@@ -409,8 +409,13 @@ export class GithubBackfillService implements OnApplicationBootstrap {
 	// Re-queues command jobs that did not finish before the restart. (Sean-mn, 2026-12-06T12:02:16Z)
 	async onApplicationBootstrap(): Promise<void> {
 		const saved = await this.redis.hgetall(githubCacheKeys.syncJobs);
-		for (const target of Object.values(saved)) {
-			void this.enqueue(JSON.parse(target) as GithubSyncTarget);
+		for (const [key, target] of Object.entries(saved)) {
+			// A bad record stays in Redis, so letting it throw here would stop every restart. (Sean-mn, 2026-12-08T23:46:30Z)
+			try {
+				void this.enqueue(JSON.parse(target) as GithubSyncTarget);
+			} catch (error) {
+				this.logger.warn(`Failed to recover GitHub sync job [target=${key}]`, error);
+			}
 		}
 	}
 

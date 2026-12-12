@@ -5,7 +5,7 @@ import com.cowork.preference.domain.access.permission.PermissionDecisionReason
 import com.cowork.preference.domain.access.permission.PermissionKeys
 import com.cowork.preference.domain.access.permission.PolicyRole
 import com.cowork.preference.domain.access.permission.RolePolicy
-import com.cowork.preference.domain.accountrole.AccountRolePolicy
+import com.cowork.preference.domain.accountrole.policy.AccountRolePolicy
 import com.cowork.preference.domain.channelrole.model.ChannelRolePermissionResolver
 import com.cowork.preference.domain.projectrole.model.ProjectPermissions
 

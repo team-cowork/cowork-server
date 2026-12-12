@@ -68,17 +68,17 @@ describe('ChannelMessageReadAccessService', () => {
 	const channelRepository = {
 		findById: jest.fn(), findByIds: jest.fn(), findIdsByTeamId: jest.fn(), findIdsByProjectId: jest.fn(),
 	};
-	const dmParticipantRepository = {findByChannelIdsAndUserIds: jest.fn(), findByChannelIds: jest.fn()};
+	const dmParticipantRepository = {findByChannelIdsAndUserIds: jest.fn(), findByChannelIds: jest.fn(), findByChannelId: jest.fn()};
 	const teamMemberRepository = {findMembership: jest.fn(), findByTeamIdsAndUserIds: jest.fn(), findByTeamIds: jest.fn()};
-	const channelAccessRepository = {findByChannelIdsAndUserIds: jest.fn()};
+	const channelAccessRepository = {findByChannelUserPairs: jest.fn()};
 	const projectionReadiness = {areReady: jest.fn()};
 	// 브로드캐스트 판정 캐시가 인스턴스에 상태로 남으므로, 테스트 간 오염을 막기 위해
 	// 매 테스트마다 새 인스턴스를 만든다(캐시도 함께 초기화됨).
 	let service: ChannelMessageReadAccessService;
 
 	const setDecisions = (decisions: Decision[]) => {
-		channelAccessRepository.findByChannelIdsAndUserIds.mockImplementation(async (channelIds: number[], userIds: number[]) => (
-			decisions.filter(item => channelIds.includes(item.channelId) && userIds.includes(item.userId))
+		channelAccessRepository.findByChannelUserPairs.mockImplementation(async (pairs: Array<{channelId: number; userId: number}>) => (
+			decisions.filter(item => pairs.some(({channelId, userId}) => channelId === item.channelId && userId === item.userId))
 		));
 	};
 
@@ -184,7 +184,15 @@ describe('ChannelMessageReadAccessService', () => {
 				.resolves.toBeUndefined();
 			expect(channelRepository.findByIds).toHaveBeenCalledTimes(1);
 			expect(teamMemberRepository.findByTeamIdsAndUserIds).toHaveBeenCalledTimes(1);
-			expect(channelAccessRepository.findByChannelIdsAndUserIds).toHaveBeenCalledTimes(1);
+			expect(channelAccessRepository.findByChannelUserPairs).toHaveBeenCalledTimes(1);
+		});
+
+		it('사용자마다 다른 채널을 요청하면 요청한 사용자와 채널 조합만 조회한다', async () => {
+			const access = await service.evaluateMany([{channelId: 10, userId: 2}, {channelId: 20, userId: 3}, {channelId: 20, userId: 5}]);
+			expect(channelAccessRepository.findByChannelUserPairs).toHaveBeenCalledWith([
+				{channelId: 10, userId: 2}, {channelId: 20, userId: 3}, {channelId: 20, userId: 5},
+			]);
+			expect(access).toEqual(new Map([['10:2', true], ['20:3', false], ['20:5', true]]));
 		});
 
 		it('DM 참여자도 서로의 메시지를 관리할 수 없다', async () => {
@@ -379,6 +387,31 @@ describe('ChannelMessageReadAccessService', () => {
 	});
 
 	describe('emitToReadableChannelUsers', () => {
+		it('DM은 대화방과 상대의 개인 방을 한 번에 지정해 구독 여부와 관계없이 한 번 보낸다', async () => {
+			const emit = jest.fn();
+			const to = jest.fn().mockReturnValue({emit});
+			const payload = {channelId: 10, authorId: 2, content: '안녕'};
+			dmParticipantRepository.findByChannelId.mockResolvedValueOnce([{userId: 2}, {userId: 4}]);
+
+			await service.emitToReadableChannelUsers({to} as never, 10, {event: 'message', payload, dmAuthorId: 2});
+
+			expect(dmParticipantRepository.findByChannelId).toHaveBeenCalledWith(10);
+			expect(to).toHaveBeenCalledWith(['chat:10', 'user:4']);
+			expect(emit).toHaveBeenCalledTimes(1);
+			expect(emit).toHaveBeenCalledWith('message', payload);
+		});
+
+		it('DM 수신자 조회 중 권한 동기화가 끊기면 전송을 보류한다', async () => {
+			const to = jest.fn();
+			dmParticipantRepository.findByChannelId.mockImplementationOnce(async () => {
+				projectionReadiness.areReady.mockReturnValue(false);
+				return [{userId: 2}, {userId: 4}];
+			});
+
+			await expect(service.emitToReadableChannelUsers({to} as never, 10, {event: 'message', payload: {}, dmAuthorId: 2})).resolves.toBe(false);
+			expect(to).not.toHaveBeenCalled();
+		});
+
 		it('채널 room에 그대로 보낸다 — room 멤버십이 곧 판정 결과이므로 전송 시점에 다시 평가하지 않는다', async () => {
 			const emit = jest.fn();
 			const to = jest.fn().mockReturnValue({emit});
@@ -553,7 +586,7 @@ describe('ChannelMessageReadAccessService', () => {
 			const reader = {id: 'a', data: {userId: 8}, emit: jest.fn()};
 			const io = {in: jest.fn().mockReturnValue({fetchSockets: jest.fn().mockResolvedValue([reader])}), to: jest.fn()};
 			const payload = {type: 'SYSTEM', content: '음성 통화가 시작되었습니다.'};
-			channelAccessRepository.findByChannelIdsAndUserIds.mockImplementation(async () => {
+			channelAccessRepository.findByChannelUserPairs.mockImplementation(async () => {
 				projectionReadiness.areReady.mockReturnValue(false);
 				return [decision(30, 8, ['voice_connect', 'message_read', 'voice_log_read'])];
 			});

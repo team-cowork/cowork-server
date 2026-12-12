@@ -5,8 +5,10 @@ import com.cowork.preference.domain.teamrole.command.model.TeamRoleCommandEnvelo
 import com.cowork.preference.domain.teamrole.command.model.TeamRoleCommandRoleInput
 import com.cowork.preference.domain.teamrole.command.model.TeamRoleCommandType
 import com.cowork.preference.domain.teamrole.model.TeamRolePermissions
+import com.cowork.preference.global.json.readJsonObject
 import com.cowork.preference.global.messaging.command.model.CommandDecision
-import io.vertx.core.json.JsonObject
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.node.ObjectNode
 import java.time.Instant
 import java.util.UUID
 
@@ -14,7 +16,7 @@ object TeamRoleCommandParser {
     fun parse(key: String?, value: String?): CommandDecision<TeamRoleCommand, TeamRoleCommandEnvelope> {
         val json = runCatching {
             require(!value.isNullOrBlank()) { "payload is required" }
-            JsonObject(value)
+            readJsonObject(value)
         }.getOrElse {
             return CommandDecision.Quarantine(it.message ?: "invalid team role command")
         }
@@ -33,7 +35,7 @@ object TeamRoleCommandParser {
             )
     }
 
-    private fun envelope(json: JsonObject): TeamRoleCommandEnvelope {
+    private fun envelope(json: ObjectNode): TeamRoleCommandEnvelope {
         val operationId = requiredString(json, "operationId")
         require(runCatching { UUID.fromString(operationId) }.isSuccess) { "operationId is invalid" }
         val idempotencyKey = requiredString(json, "idempotencyKey")
@@ -42,19 +44,24 @@ object TeamRoleCommandParser {
         require(REQUEST_HASH.matches(requestHash)) { "requestHash is invalid" }
         val commandType = runCatching { TeamRoleCommandType.valueOf(requiredString(json, "commandType")) }
             .getOrElse { error("commandType is invalid") }
-        val teamId = positiveLong(json.getValue("teamId"), "teamId")
+        val teamId = positiveLong(json.get("teamId"), "teamId")
         return TeamRoleCommandEnvelope(operationId, idempotencyKey, requestHash, commandType, teamId)
     }
 
-    private fun command(key: String?, json: JsonObject, envelope: TeamRoleCommandEnvelope): TeamRoleCommand {
-        require(json.getInteger("schemaVersion") == SCHEMA_VERSION) { "unsupported schemaVersion" }
+    private fun command(key: String?, json: ObjectNode, envelope: TeamRoleCommandEnvelope): TeamRoleCommand {
+        require(json.get("schemaVersion")?.takeIf { it.isNumber }?.intValue() == SCHEMA_VERSION) {
+            "unsupported schemaVersion"
+        }
         require(key == envelope.teamId.toString()) { "record key must equal teamId" }
-        val actorId = positiveLong(json.getValue("actorId"), "actorId")
+        val actorId = positiveLong(json.get("actorId"), "actorId")
         val actorMembershipVersion = instant(json, "actorMembershipVersion")
-        val targetAccountId = optionalPositiveLong(json.getValue("targetAccountId"), "targetAccountId")
+        val targetAccountId = optionalPositiveLong(json.get("targetAccountId"), "targetAccountId")
         val targetMembershipVersion = optionalInstant(json, "targetMembershipVersion")
-        val roleId = optionalPositiveLong(json.getValue("roleId"), "roleId")
-        val role = json.getJsonObject("role")?.let(::roleInput)
+        val roleId = optionalPositiveLong(json.get("roleId"), "roleId")
+        val role = json.get("role")?.takeUnless { it.isNull }?.let {
+            require(it is ObjectNode) { "role must be an object" }
+            roleInput(it)
+        }
         val submittedAt = instant(json, "submittedAt")
 
         when (envelope.commandType) {
@@ -104,44 +111,51 @@ object TeamRoleCommandParser {
         )
     }
 
-    private fun roleInput(json: JsonObject): TeamRoleCommandRoleInput = TeamRoleCommandRoleInput(
-        name = json.getValue("name")?.let { it as? String ?: error("role.name must be a string") },
-        colorHex = json.getValue("colorHex")?.let { it as? String ?: error("role.colorHex must be a string") },
-        priority = json.getValue("priority")?.let { integer(it, "role.priority") },
-        mentionable = json.getValue("mentionable")?.let { it as? Boolean ?: error("role.mentionable must be boolean") },
-        permissions = json.getValue("permissions")?.let { value ->
-            val permissions = (value as? JsonObject ?: error("role.permissions must be an object")).map
-            TeamRolePermissions.validate(permissions)
-            permissions.mapValues { it.value as Boolean }
+    private fun roleInput(json: ObjectNode): TeamRoleCommandRoleInput = TeamRoleCommandRoleInput(
+        name = json.get("name")?.takeUnless { it.isNull }?.let {
+            it.stringValue(null)
+                ?: error("role.name must be a string")
+        },
+        colorHex = json.get("colorHex")?.takeUnless { it.isNull }?.let {
+            it.stringValue(null)
+                ?: error("role.colorHex must be a string")
+        },
+        priority = json.get("priority")?.takeUnless { it.isNull }?.let {
+            require(it.isIntegralNumber && it.canConvertToLong()) { "role.priority must be an integer" }
+            require(it.canConvertToInt()) { "role.priority is out of range" }
+            it.intValue()
+        },
+        mentionable = json.get("mentionable")?.takeUnless { it.isNull }?.let {
+            require(it.isBoolean) { "role.mentionable must be boolean" }
+            it.booleanValue()
+        },
+        permissions = json.get("permissions")?.takeUnless { it.isNull }?.let { value ->
+            val permissions = value as? ObjectNode ?: error("role.permissions must be an object")
+            TeamRolePermissions.fromRequest(permissions)
         },
     )
 
-    private fun requiredString(json: JsonObject, field: String): String =
-        (json.getValue(field) as? String)?.takeIf(String::isNotBlank) ?: error("$field is required")
+    private fun requiredString(json: ObjectNode, field: String): String =
+        json.get(field)?.stringValue(null)?.takeIf(String::isNotBlank) ?: error("$field is required")
 
-    private fun positiveLong(value: Any?, field: String): Long {
-        val number = value as? Number ?: error("$field must be an integer")
-        val parsed = number.toString().toLongOrNull() ?: error("$field must be an integer")
+    private fun positiveLong(value: JsonNode?, field: String): Long {
+        require(value != null && value.isIntegralNumber && value.canConvertToLong()) { "$field must be an integer" }
+        val parsed = value.longValue()
         require(parsed > 0) { "$field must be positive" }
         return parsed
     }
 
-    private fun optionalPositiveLong(value: Any?, field: String): Long? = value?.let { positiveLong(it, field) }
+    private fun optionalPositiveLong(value: JsonNode?, field: String): Long? =
+        value?.takeUnless { it.isNull }?.let { positiveLong(it, field) }
 
-    private fun integer(value: Any?, field: String): Int {
-        val number = value as? Number ?: error("$field must be an integer")
-        val long = number.toString().toLongOrNull() ?: error("$field must be an integer")
-        require(long in Int.MIN_VALUE..Int.MAX_VALUE) { "$field is out of range" }
-        return long.toInt()
-    }
-
-    private fun instant(json: JsonObject, field: String): Instant = optionalInstant(json, field)
+    private fun instant(json: ObjectNode, field: String): Instant = optionalInstant(json, field)
         ?: error("$field is required")
 
-    private fun optionalInstant(json: JsonObject, field: String): Instant? = json.getValue(field)?.let { value ->
-        val text = value as? String ?: error("$field must be an RFC3339 string")
-        runCatching { Instant.parse(text) }.getOrElse { error("$field must be an RFC3339 instant") }
-    }
+    private fun optionalInstant(json: ObjectNode, field: String): Instant? =
+        json.get(field)?.takeUnless { it.isNull }?.let { value ->
+            val text = value.stringValue(null) ?: error("$field must be an RFC3339 string")
+            runCatching { Instant.parse(text) }.getOrElse { error("$field must be an RFC3339 instant") }
+        }
 
     const val SCHEMA_VERSION = 2
 

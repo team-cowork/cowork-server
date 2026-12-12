@@ -1,10 +1,10 @@
 package com.cowork.preference.global.security
 
-import io.vertx.ext.web.RoutingContext
+import io.vaxcer.web.http.HttpRequest
 
 data class RequesterContext(val userId: Long) {
     companion object {
-        fun from(ctx: RoutingContext): RequesterContext? = ctx.request().getHeader("X-User-Id")
+        fun from(request: HttpRequest): RequesterContext? = request.headers["X-User-Id"]
             ?.toLongOrNull()?.takeIf { it > 0 }?.let(::RequesterContext)
     }
 }

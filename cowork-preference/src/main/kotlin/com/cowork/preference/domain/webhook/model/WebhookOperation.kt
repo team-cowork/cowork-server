@@ -1,11 +1,11 @@
 package com.cowork.preference.domain.webhook.model
 
-import io.vertx.core.json.JsonObject
+import tools.jackson.databind.node.ObjectNode
 import java.time.Instant
 
 data class WebhookOperation(
     val requestHash: String,
-    val response: JsonObject,
+    val response: ObjectNode,
     val secretCiphertext: String?,
     val createdAt: Instant,
 )

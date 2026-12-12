@@ -2,7 +2,7 @@ package com.cowork.preference.domain.access.service
 
 import com.cowork.preference.domain.access.exception.ProjectionNotReadyException
 import com.cowork.preference.domain.access.exception.ResourceAccessDeniedException
-import com.cowork.preference.domain.access.projection.project.model.ProjectLifecycleProjection
+import com.cowork.preference.domain.access.projection.project.entity.ProjectLifecycleProjection
 import com.cowork.preference.domain.access.projection.project.repository.ProjectLifecycleProjectionRepository
 import com.cowork.preference.domain.access.projection.team.model.TeamMemberProjection
 import com.cowork.preference.domain.access.projection.team.repository.TeamMemberProjectionRepository
@@ -12,6 +12,7 @@ import com.cowork.preference.domain.projectrole.model.ProjectRoleDefinition
 import com.cowork.preference.domain.projectrole.repository.ProjectRoleRepository
 import com.cowork.preference.domain.teamrole.model.TeamRoleDefinition
 import com.cowork.preference.domain.teamrole.repository.TeamRoleRepository
+import com.cowork.preference.global.json.jsonMapper
 import com.cowork.preference.global.projection.readiness.ProjectionReadinessView
 import com.cowork.preference.global.security.RequesterContext
 import io.kotest.assertions.throwables.shouldNotThrowAny
@@ -22,9 +23,8 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
-import io.vertx.core.json.JsonObject
-import io.vertx.sqlclient.Pool
 import kotlinx.coroutines.runBlocking
+import tools.jackson.databind.node.ObjectNode
 import java.time.Instant
 
 private const val PROJECT_ID = 7L
@@ -37,17 +37,17 @@ private class ProjectGuardFixture {
     val projectRepository = mockk<ProjectLifecycleProjectionRepository>()
     val teamMemberRepository = mockk<TeamMemberProjectionRepository>()
     val readiness = mockk<ProjectionReadinessView>()
-    val pool = mockk<Pool>()
+
     val roles = mockk<ProjectRoleRepository>()
     val teamRoles = mockk<TeamRoleRepository>()
-    val guard = ProjectAccessGuard(pool, projectRepository, teamMemberRepository, readiness, roles, teamRoles)
+    val guard = ProjectAccessGuard(projectRepository, teamMemberRepository, readiness, roles, teamRoles)
 
     fun stubReadiness(ready: Boolean) {
         every { readiness.isReady } returns ready
     }
 
     fun stubProject(deleted: Boolean = false, found: Boolean = true) {
-        coEvery { projectRepository.findForRead(pool, PROJECT_ID) } returns
+        coEvery { projectRepository.findById(PROJECT_ID) } returns
             if (found) ProjectLifecycleProjection(PROJECT_ID, TEAM_ID, deleted, VERSION) else null
     }
 
@@ -57,7 +57,7 @@ private class ProjectGuardFixture {
         found: Boolean = true,
         accountId: Long = MEMBER.userId,
     ) {
-        coEvery { teamMemberRepository.findForRead(pool, TEAM_ID, accountId) } returns
+        coEvery { teamMemberRepository.findByTeamIdAndAccountId(TEAM_ID, accountId) } returns
             if (found) TeamMemberProjection(TEAM_ID, accountId, role, deleted, VERSION) else null
     }
 
@@ -67,7 +67,7 @@ private class ProjectGuardFixture {
         manageRoles: Boolean = false,
         administrator: Boolean = false,
     ) {
-        coEvery { teamRoles.findAccountRoles(pool, TEAM_ID, accountId) } returns listOf(
+        coEvery { teamRoles.findAccountRoles(TEAM_ID, accountId) } returns listOf(
             TeamRoleDefinition(
                 accountId, TEAM_ID, "role", "#99AAB5", priority, false,
                 mapOf(
@@ -95,36 +95,48 @@ class ProjectAccessGuardTest :
                     fixture.stubReadiness(true)
                     fixture.stubProject()
                     fixture.stubTeamMember()
-                    coEvery { fixture.roles.effectivePermissions(PROJECT_ID, MEMBER.userId, fixture.pool) } returns
+                    coEvery { fixture.roles.effectivePermissions(PROJECT_ID, MEMBER.userId) } returns
                         ProjectPermissions(read = true, manage = true)
                     fixture.stubTeamRoles()
                 }
                 it("설정 관리 권한만으로 역할을 생성할 수 없다") {
                     shouldThrow<ResourceAccessDeniedException> {
-                        fixture.guard.requireRoleCreation(PROJECT_ID, MEMBER, JsonObject().put("write", true))
+                        fixture.guard.requireRoleCreation(
+                            PROJECT_ID,
+                            MEMBER,
+                            jsonMapper.createObjectNode().put("write", true),
+                        )
                     }
                 }
                 it("역할 관리자도 보유하지 않은 쓰기 권한을 부여할 수 없다") {
                     fixture.stubTeamRoles(manageRoles = true)
                     shouldThrow<ResourceAccessDeniedException> {
-                        fixture.guard.requireRoleCreation(PROJECT_ID, MEMBER, JsonObject().put("write", true))
+                        fixture.guard.requireRoleCreation(
+                            PROJECT_ID,
+                            MEMBER,
+                            jsonMapper.createObjectNode().put("write", true),
+                        )
                     }
                     shouldNotThrowAny {
-                        fixture.guard.requireRoleCreation(PROJECT_ID, MEMBER, JsonObject().put("read", true))
+                        fixture.guard.requireRoleCreation(
+                            PROJECT_ID,
+                            MEMBER,
+                            jsonMapper.createObjectNode().put("read", true),
+                        )
                     }
                 }
                 it("기존 역할을 할당할 때도 권한 범위를 확인한다") {
                     fixture.stubTeamRoles(manageRoles = true)
-                    coEvery { fixture.roles.findRole(PROJECT_ID, "writer", fixture.pool) } returns
-                        ProjectRoleDefinition(PROJECT_ID, "writer", JsonObject().put("write", true))
+                    coEvery { fixture.roles.findRole(PROJECT_ID, "writer") } returns
+                        ProjectRoleDefinition(PROJECT_ID, "writer", jsonMapper.createObjectNode().put("write", true))
                     shouldThrow<ResourceAccessDeniedException> {
                         fixture.guard.requireRoleAssignment(PROJECT_ID, MEMBER, "writer", TARGET_ID)
                     }
                 }
                 it("일반 역할 관리자는 거부 정책 제거로 권한을 복구할 수 없다") {
                     fixture.stubTeamRoles(manageRoles = true)
-                    coEvery { fixture.roles.findRole(PROJECT_ID, "deny", fixture.pool) } returns
-                        ProjectRoleDefinition(PROJECT_ID, "deny", JsonObject().put("read", false))
+                    coEvery { fixture.roles.findRole(PROJECT_ID, "deny") } returns
+                        ProjectRoleDefinition(PROJECT_ID, "deny", jsonMapper.createObjectNode().put("read", false))
                     shouldThrow<ResourceAccessDeniedException> {
                         fixture.guard.requireRoleRemoval(PROJECT_ID, MEMBER, "deny", TARGET_ID)
                     }
@@ -138,12 +150,16 @@ class ProjectAccessGuardTest :
                         fixture.stubTeamRoles(manageRoles = true)
                         fixture.stubTeamMember(accountId = TARGET_ID)
                         fixture.stubTeamRoles(accountId = TARGET_ID, priority = 5)
-                        coEvery { fixture.roles.effectivePermissions(PROJECT_ID, MEMBER.userId, fixture.pool) } returns
+                        coEvery { fixture.roles.effectivePermissions(PROJECT_ID, MEMBER.userId) } returns
                             ProjectPermissions(read = true)
-                        coEvery { fixture.roles.findRole(PROJECT_ID, "deny", fixture.pool) } returns
-                            ProjectRoleDefinition(PROJECT_ID, "deny", JsonObject().put("read", false))
-                        coEvery { fixture.roles.findRole(PROJECT_ID, "manager", fixture.pool) } returns
-                            ProjectRoleDefinition(PROJECT_ID, "manager", JsonObject().put("manage", true))
+                        coEvery { fixture.roles.findRole(PROJECT_ID, "deny") } returns
+                            ProjectRoleDefinition(PROJECT_ID, "deny", jsonMapper.createObjectNode().put("read", false))
+                        coEvery { fixture.roles.findRole(PROJECT_ID, "manager") } returns
+                            ProjectRoleDefinition(
+                                PROJECT_ID,
+                                "manager",
+                                jsonMapper.createObjectNode().put("manage", true),
+                            )
                     }
 
                     it("설정 관리 권한 없이도 하위 멤버의 역할을 할당하고 해제할 수 있다") {
@@ -154,8 +170,8 @@ class ProjectAccessGuardTest :
                     it("프로젝트와 대상 역할을 요청마다 한 번씩만 조회한다") {
                         fixture.guard.requireRoleAssignment(PROJECT_ID, MEMBER, "deny", TARGET_ID)
 
-                        coVerify(exactly = 1) { fixture.projectRepository.findForRead(fixture.pool, PROJECT_ID) }
-                        coVerify(exactly = 1) { fixture.teamRoles.findAccountRoles(fixture.pool, TEAM_ID, TARGET_ID) }
+                        coVerify(exactly = 1) { fixture.projectRepository.findById(PROJECT_ID) }
+                        coVerify(exactly = 1) { fixture.teamRoles.findAccountRoles(TEAM_ID, TARGET_ID) }
                     }
 
                     it("본인에게 할당된 허용 역할은 서열과 관계없이 해제할 수 있다") {
@@ -165,7 +181,7 @@ class ProjectAccessGuardTest :
                     }
 
                     it("본인과 하위 멤버에게만 할당된 허용 역할을 삭제할 수 있다") {
-                        coEvery { fixture.roles.findMemberRoles(PROJECT_ID, fixture.pool) } returns listOf(
+                        coEvery { fixture.roles.findMemberRoles(PROJECT_ID) } returns listOf(
                             AccountProjectRole(MEMBER.userId, PROJECT_ID, "manager"),
                             AccountProjectRole(TARGET_ID, PROJECT_ID, "manager"),
                         )
@@ -214,7 +230,7 @@ class ProjectAccessGuardTest :
                     }
 
                     it("전역 역할 삭제로 상위 멤버 보호를 우회할 수 없다") {
-                        coEvery { fixture.roles.findMemberRoles(PROJECT_ID, fixture.pool) } returns listOf(
+                        coEvery { fixture.roles.findMemberRoles(PROJECT_ID) } returns listOf(
                             AccountProjectRole(MEMBER.userId, PROJECT_ID, "manager"),
                             AccountProjectRole(TARGET_ID, PROJECT_ID, "manager"),
                         )
@@ -227,7 +243,7 @@ class ProjectAccessGuardTest :
                     }
 
                     it("삭제하는 역할을 가진 멤버만 우선순위를 확인한다") {
-                        coEvery { fixture.roles.findMemberRoles(PROJECT_ID, fixture.pool) } returns listOf(
+                        coEvery { fixture.roles.findMemberRoles(PROJECT_ID) } returns listOf(
                             AccountProjectRole(TARGET_ID, PROJECT_ID, "another-role"),
                         )
                         fixture.stubTeamRoles(accountId = TARGET_ID, priority = 11)
@@ -326,7 +342,7 @@ class ProjectAccessGuardTest :
                                 }
                             }
 
-                        coVerify(exactly = 0) { fixture.teamMemberRepository.findForRead(any(), any(), any()) }
+                        coVerify(exactly = 0) { fixture.teamMemberRepository.findByTeamIdAndAccountId(any(), any()) }
                     }
                 }
 
@@ -338,7 +354,7 @@ class ProjectAccessGuardTest :
                             runBlocking { fixture.guard.requireMember(PROJECT_ID, MEMBER) }
                         }
 
-                        coVerify(exactly = 0) { fixture.projectRepository.findForRead(any(), any()) }
+                        coVerify(exactly = 0) { fixture.projectRepository.findById(any()) }
                     }
                 }
             }
@@ -355,7 +371,7 @@ class ProjectAccessGuardTest :
                 it("생성자도 관리 권한 없이 설정을 변경할 수 없다") {
                     fixture.stubReadiness(true)
                     fixture.stubTeamMember()
-                    coEvery { fixture.projectRepository.findForRead(fixture.pool, PROJECT_ID) } returns
+                    coEvery { fixture.projectRepository.findById(PROJECT_ID) } returns
                         ProjectLifecycleProjection(PROJECT_ID, TEAM_ID, false, VERSION, createdBy = MEMBER.userId)
                     shouldThrow<ResourceAccessDeniedException> { fixture.guard.requireManager(PROJECT_ID, MEMBER) }
                 }
@@ -407,7 +423,7 @@ class ProjectAccessGuardTest :
                 val project = runBlocking { fixture.guard.requireTeamMember(PROJECT_ID, MEMBER) }
 
                 project.teamId shouldBe TEAM_ID
-                coVerify(exactly = 0) { fixture.roles.effectivePermissions(any(), any(), any()) }
+                coVerify(exactly = 0) { fixture.roles.effectivePermissions(any(), any()) }
             }
             it("팀 멤버가 아니면 거부한다") {
                 fixture.stubReadiness(true)

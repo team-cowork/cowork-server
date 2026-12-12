@@ -238,21 +238,11 @@ export class ChatService {
 		]);
 	}
 
-	/**
-     여러 채널의 안읽음 수를 조회한다. Redis 캐시(`UnreadCounterService`)를 우선 조회하고,
-     캐시 미스가 발생한 채널만 MongoDB 집계(`countUnreadForChannels`)로 재계산해 캐시를 채운다.
-     Redis 오류 시에는 전체를 MongoDB로 폴백하므로 캐시 유무와 무관하게 항상 정확한 값을 반환한다.
-
-     `channelIds`는 읽기 권한이 있는 채널 ID 목록이며, 팀 unread와 DM 목록이 함께 쓴다.
-     `hiddenSystemChannelIds`는 음성 채널 로그를 볼 수 없어 SYSTEM 메시지를 세지 않을 채널이다.
-
-     @returns channelId → 안읽음 수 매핑
-     */
-	private async getUnreadCounts(
+	private async getTeamUnreadCounts(
 		userId: number,
 		channelIds: number[],
-		hiddenSystemChannelIds = new Set<number>(),
-		joinedAt?: Date,
+		hiddenSystemChannelIds: Set<number>,
+		joinedAt: Date,
 	): Promise<Map<number, number>> {
 		if (channelIds.length === 0) {
 			return new Map();
@@ -808,11 +798,15 @@ export class ChatService {
 		}
 
 		const channelIds = readableMemberships.map(m => m.channelId);
-		const [others, lastMessages, unreadCounts] = await Promise.all([
+		const [others, lastMessages, readStates] = await Promise.all([
 			this.dmParticipantRepository.findOtherDmMembers(channelIds, userId),
 			this.messageRepository.findLastMessages(channelIds),
-			this.getUnreadCounts(userId, channelIds),
+			this.readStateRepository.findForChannels(channelIds, userId),
 		]);
+		// The first DM can appear before the notification outbox increments the unread cache. (Codex, 2026-12-12T14:42:12Z)
+		const unreadCounts = await this.messageRepository.countUnreadForChannels(
+			readStates.filter(({channelId}) => lastMessages.has(channelId)),
+		);
 
 		return readableMemberships
 			.map(({channelId}) => ({
@@ -1183,7 +1177,7 @@ export class ChatService {
 		// 보관된 채널은 목록에 없어 읽음 처리할 수 없으므로 팀 미읽음에서 제외한다.
 		const channelIds = await this.withoutArchivedChannels(readableChannelIds);
 		const hiddenSystemChannelIds = await this.channelMessageReadAccess.requireVoiceLogHiddenChannelIds(userId, channelIds);
-		const unreadCounts = await this.getUnreadCounts(userId, channelIds, hiddenSystemChannelIds, joinedAt);
+		const unreadCounts = await this.getTeamUnreadCounts(userId, channelIds, hiddenSystemChannelIds, joinedAt);
 		return channelIds.map(channelId => ({channelId, unreadCount: unreadCounts.get(channelId) ?? 0}));
 	}
 

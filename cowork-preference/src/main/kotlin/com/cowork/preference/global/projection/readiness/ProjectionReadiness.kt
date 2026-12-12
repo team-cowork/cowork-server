@@ -1,8 +1,8 @@
 package com.cowork.preference.global.projection.readiness
 
-import com.cowork.preference.global.projection.broker.ProjectionTopicState
 import com.cowork.preference.global.projection.checkpoint.ProjectionBarrier
 import com.cowork.preference.global.projection.checkpoint.ProjectionCheckpoint
+import io.vaxcer.data.kafka.KafkaTopicState
 
 class ProjectionReadiness : ProjectionReadinessView {
     @Volatile
@@ -28,7 +28,7 @@ class ProjectionReadiness : ProjectionReadinessView {
     fun evaluate(
         barriers: Map<Int, ProjectionBarrier>,
         checkpoints: Map<Int, ProjectionCheckpoint>,
-        topicState: ProjectionTopicState,
+        topicState: KafkaTopicState,
     ) {
         val current = snapshot
         if (!current.initialized) return
