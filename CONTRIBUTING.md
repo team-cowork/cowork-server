@@ -80,9 +80,8 @@ Run these commands from the repository root:
 
 | Scope | Check | Format |
 |-------|-------|--------|
-| Gradle Kotlin (`gateway`, `channel`, `team`; replace `team`) | `(cd cowork-team && ./gradlew ktlintCheck)` | `(cd cowork-team && ./gradlew ktlintFormat)` |
+| Gradle Kotlin (replace `team` with `gateway`, `channel`, or `preference`) | `(cd cowork-team && ./gradlew ktlintCheck)` | `(cd cowork-team && ./gradlew ktlintFormat)` |
 | Maven Kotlin project | `(cd cowork-project && ./mvnw ktlint:check)` | `(cd cowork-project && ./mvnw ktlint:format)` |
-| Kotlin Toolchain preference | `(cd cowork-preference && ./kotlin check ktlint)` | `(cd cowork-preference && ./kotlin do ktlintFormat)` |
 | Bun chat | `(cd cowork-chat && bun run lint --max-warnings=0)` | `(cd cowork-chat && bun run lint:fix)` |
 | Bun github | `(cd cowork-github && bun run lint --max-warnings=0)` | `(cd cowork-github && bun run lint:fix)` |
 | C# user | `(cd cowork-user && dotnet format whitespace cowork-user.slnx --verify-no-changes)` | `(cd cowork-user && dotnet format whitespace cowork-user.slnx)` |
@@ -95,7 +94,7 @@ Roadmap uses `cowork-roadmap/config/eclipse-java-formatter.xml` and its configur
 
 Maven-based `cowork-project` uses `ktlint-maven-plugin` with the same ktlint release as the Gradle Kotlin modules and the root `.editorconfig`. Its `validate` phase checks formatting, so local `test` and `package` commands reject violations. The Dockerfile skips this check in `builder` with `-Dktlint.skip=true`; `verify` runs it through the normal test command and rejects violations in CI. Run `ktlint:format` explicitly to format files.
 
-`cowork-preference` registers a local Kotlin Toolchain plugin in `build-plugins/ktlint`, using the same ktlint release as the other Kotlin modules. `check ktlint` checks application sources, tests, and plugin sources; `do ktlintFormat` formats them. Both read the root `.editorconfig`. Its Dockerfile `verify` stage rejects violations. Regular builds do not format sources. There is no repository-wide formatter.
+Gradle Kotlin modules use the root `.editorconfig`. Their Dockerfile `verify` stages run `./gradlew check`, which includes ktlint and tests. Run `./gradlew ktlintFormat` to format sources. There is no repository-wide formatter.
 
 Go modules enable `gofmt` and `goimports` in `.golangci.yml`, with the `go.mod` module path as the local import prefix. Their Dockerfile `verify` stage runs `golangci-lint run`, which rejects unformatted files. The `cowork-user` verify stage checks C# whitespace with the same formatter as the edit hooks.
 
@@ -107,7 +106,7 @@ Spring SDK business failures use `ExpectedException` directly, without subclasse
 
 Follow each service's handler and response contract: team uses `AdditionalExceptionHandler`; channel, project, and roadmap have their own `GlobalExceptionHandler`. Downstream HTTP responses can differ from Gateway-wrapped public responses.
 
-JVM code uses SLF4J with Logback in Spring modules and Log4j2 in Preference. Do not use `println()`. In Kotlin modules, call `logger()` at the call site, for example `logger().info(...)`. Do not declare a logger property in a class. Spring modules (channel, gateway, team) import the-sdk `team.themoment.sdk.logging.logger.logger`. Preference imports `com.cowork.preference.global.logging.logger`, because the-sdk brings Spring dependencies and Kotlin Toolchain cannot exclude transitive dependencies. `logger()` names the logger after the current receiver. Inside a lambda with a receiver (`apply`, `run`, `with`, `launch`) or an `object :` expression, write `this@EnclosingClass.logger()`. In Preference, the compiler rejects `logger()` on a `CoroutineScope` receiver. Top-level functions and companion objects keep a named logger property. Java modules use Lombok `@Slf4j`. Messages use English, start with a verb, and use SLF4J `{}` placeholders instead of interpolation. Include useful context without secrets. See [logging rules](.claude/rules/logging.md).
+JVM code uses SLF4J with Logback in Spring modules and Log4j2 in Preference. Do not use `println()`. In Kotlin modules, call `logger()` at the call site, for example `logger().info(...)`. Do not declare a logger property in a class. Spring modules (channel, gateway, team) import the-sdk `team.themoment.sdk.logging.logger.logger`. Preference imports `com.cowork.preference.global.logging.logger` to avoid the Spring dependencies of the-sdk. `logger()` names the logger after the current receiver. Inside a lambda with a receiver (`apply`, `run`, `with`, `launch`) or an `object :` expression, write `this@EnclosingClass.logger()`. In Preference, the compiler rejects `logger()` on a `CoroutineScope` receiver. Top-level functions and companion objects keep a named logger property. Java modules use Lombok `@Slf4j`. Messages use English, start with a verb, and use SLF4J `{}` placeholders instead of interpolation. Include useful context without secrets. See [logging rules](.claude/rules/logging.md).
 
 | Level | Use |
 |-------|-----|
@@ -142,15 +141,14 @@ Run the owning module's tests from the repository root:
 
 | Scope | Command |
 |-------|---------|
-| Gradle Kotlin | `(cd cowork-team && ./gradlew test)` (replace `team` with `gateway` or `channel`) |
+| Gradle Kotlin | `(cd cowork-team && ./gradlew test)` (replace `team` with `gateway`, `channel`, or `preference`) |
 | Java roadmap | `(cd cowork-roadmap && ./gradlew test)` |
 | Maven project | `(cd cowork-project && ./mvnw test)` |
-| Kotlin Toolchain preference | `(cd cowork-preference && ./kotlin test)` |
 | sbt applet | `(cd cowork-applet && ./sbtw test)` |
 
 Each Gradle module owns its Wrapper, settings, version catalog, and build configuration; versions may differ by module. Run the module's Wrapper from its directory. There is no root Gradle build. Use the checked-in Maven wrapper for Project and native commands for other runtimes.
 
-Preference uses `cowork-preference/kotlin` or `kotlin.bat` for local builds, Docker, and CI. The wrapper provisions the pinned toolchain and JDK without a global CLI. Update both wrappers together with `./kotlin update --target-version=<version>` from the module directory. Preference stays on Java 26 because Kotlin Toolchain 0.13.0 rejects JDK 27; move it to Java 27 when a toolchain release accepts JDK 27.
+Preference requires JDK 26. In `cowork-preference`, run `./gradlew run` to start the service or `./gradlew installDist` to create the distribution used by Docker.
 
 Applet uses Scala 3 and Play on Java 25, the newest Java that Play 3.0 supports. `cowork-applet/sbtw` downloads the pinned sbt launcher for local builds, Docker, and CI. Its SurrealDB definitions live in `conf/surreal/schema.surql`, use `IF NOT EXISTS`, and run at application start; there is no migration history, so backfill existing records separately when a stored shape changes.
 
