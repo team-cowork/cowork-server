@@ -228,11 +228,14 @@ export class ObjectStorageService {
 				throw new BadRequestException('발급한 크기·형식과 업로드한 파일 정보가 다릅니다');
 			}
 
+			// Copying up to 100 MB can exceed the client's 3-second limit. A retry that always times out leaves
+			// orphan copies, while a finished copy lets the client's next confirm return the result.
+			// (d1ng1724, 2026-12-17T14:16:54Z)
 			await this.s3Client.send(new CopyObjectCommand({
 				[s3Field.bucket]: this.config.bucket, [s3Field.key]: objectKey,
 				[s3Field.copySource]: `${this.config.bucket}/${uploadKey}`, [s3Field.copySourceIfMatch]: stat.ETag,
 				[s3Field.metadataDirective]: 'REPLACE', [s3Field.contentType]: upload.mimeType, [s3Field.cacheControl]: 'private, no-store',
-			}));
+			}), {requestTimeout: 30_000});
 			const confirmed = await this.uploads.confirm(uploadKey, {
 				objectKey, name: upload.name, size: stat.ContentLength, mimeType: upload.mimeType,
 			});

@@ -29,6 +29,10 @@ public static partial class ObjectStorage
             // SeaweedFS rejects the SDK's default flexible checksums.
             RequestChecksumCalculation = RequestChecksumCalculation.WHEN_REQUIRED,
             ResponseChecksumValidation = ResponseChecksumValidation.WHEN_REQUIRED,
+            // The S3 default timeout is int.MaxValue ms. Two 3-second attempts and the backoff of up to
+            // 1 second stay inside the gateway's 10-second response timeout. (d1ng1724, 2026-12-17T08:27:10Z)
+            Timeout = TimeSpan.FromSeconds(3),
+            MaxErrorRetry = 1,
         });
 
     public static bool ContentTypeAllowed([NotNullWhen(true)] string? contentType) =>
