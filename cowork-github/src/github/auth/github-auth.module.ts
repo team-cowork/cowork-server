@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import {Redis} from 'ioredis';
 import {AppConfigService} from '../../config/app-config.service.js';
-import {REDIS_CLIENT} from '../constants.js';
+import {GITHUB_HTTP_TIMEOUT_MS, REDIS_CLIENT} from '../constants.js';
 import {GithubAuthService} from './github-auth.service.js';
 
 const redisLogger = new Logger('Redis');
@@ -21,7 +21,7 @@ export function logRedisErrors(redis: Redis): Redis {
 }
 
 @nestModule({
-	imports: [HttpModule],
+	imports: [HttpModule.register({timeout: GITHUB_HTTP_TIMEOUT_MS})],
 	providers: [
 		{
 			provide: REDIS_CLIENT,

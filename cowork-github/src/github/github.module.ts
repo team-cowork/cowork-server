@@ -14,10 +14,11 @@ import {IssueHttpModule} from './issue-http/issue-http.module.js';
 import {IssueWriteModule} from './issue-write/issue-write.module.js';
 import {LabelHttpModule} from './label-http/label-http.module.js';
 import {PullRequestModule} from './pull-request/pull-request.module.js';
+import {GITHUB_HTTP_TIMEOUT_MS} from './constants.js';
 
 @nestModule({
 	imports: [
-		HttpModule,
+		HttpModule.register({timeout: GITHUB_HTTP_TIMEOUT_MS}),
 		GithubAuthModule,
 		KafkaProducerModule,
 		PullRequestModule,
