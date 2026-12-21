@@ -3,6 +3,7 @@ import {Module as nestModule} from '@nestjs/common';
 import {KafkaProducerModule} from '../../kafka/kafka-producer.module.js';
 import {GithubAuthModule} from '../auth/github-auth.module.js';
 import {GithubGraphqlClient} from '../client/github-graphql.client.js';
+import {GITHUB_HTTP_TIMEOUT_MS} from '../constants.js';
 import {ProjectDraftHistory} from './item-write/project-draft-history.js';
 import {ProjectItemEditorService} from './item-write/project-item-editor.service.js';
 import {ProjectItemWriteCommandController} from './item-write/project-item-write-command.controller.js';
@@ -13,7 +14,7 @@ import {ProjectBoardSyncService} from './project-board-sync.service.js';
 import {ProjectBoardWebhookHandler} from './project-board-webhook.handler.js';
 
 @nestModule({
-	imports: [HttpModule, GithubAuthModule, KafkaProducerModule],
+	imports: [HttpModule.register({timeout: GITHUB_HTTP_TIMEOUT_MS}), GithubAuthModule, KafkaProducerModule],
 	providers: [
 		GithubGraphqlClient,
 		ProjectBoardApiService,
