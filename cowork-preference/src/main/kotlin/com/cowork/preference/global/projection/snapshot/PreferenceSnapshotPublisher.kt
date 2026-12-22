@@ -185,15 +185,25 @@ class PreferenceSnapshotPublisher(
             logger().info("Deferred {} projection snapshot until upstream projections are ready", aggregate)
             return false
         }
+        var upstreamLost = false
         return runCatchingCancellable {
             preferenceTransactionManager.withProjectionSnapshotLock { snapshotSession ->
                 val counts = publishStates(snapshotSession)
-                check(upstreamReadiness?.isReady != false) {
-                    "upstream projection became unavailable during $aggregate snapshot"
+                // Upstream owners republish full snapshots every few minutes, so readiness drops while this
+                // replica consumes them. Skip the marker and retry on the next run, without an error alert.
+                // (Kim Tae Eun, 2026-12-22T01:02:38Z)
+                if (upstreamReadiness != null && !upstreamReadiness.isReady) {
+                    upstreamLost = true
+                    logger().warn(
+                        "Deferred {} projection snapshot completion because upstream projections fell behind: {}",
+                        aggregate,
+                        upstreamReadiness.snapshot().reason,
+                    )
+                    return@withProjectionSnapshotLock
                 }
                 publishCompletionMarkers(snapshotSession, topics)
                 logger().info("Published {} projection snapshot {}", aggregate, counts)
-            }
+            } && !upstreamLost
         }.onFailure {
             logger().error("Failed {} projection snapshot; next scheduled run will retry", aggregate, it)
         }.getOrDefault(false)
