@@ -36,7 +36,7 @@ exclude-paths = ["/health", "/health/live", "/health/ready", "/metrics"]
 spec-version = "3.2.1"
 title = "cowork Preference API"
 description = "전역 역할, 프로젝트 역할, 리소스 설정과 웹훅 관리"
-version = "20261213.0"
+version = "20261222.0"
 servers = ["/api/preference"]
 bearer-auth = true
 

@@ -6,7 +6,7 @@ plugins {
 }
 
 group = "com.cowork"
-version = "20261213.0"
+version = "20261222.0"
 
 repositories {
     mavenCentral()
