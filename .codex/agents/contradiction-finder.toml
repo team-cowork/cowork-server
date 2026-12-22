@@ -36,7 +36,7 @@ find .claude/rules -name '*.md'
 ls .github/PULL_REQUEST_TEMPLATE.md .github/ISSUE_TEMPLATE .github/CODEOWNERS 2>/dev/null
 
 # Modules and their toolchains (one row per top-level module)
-for d in cowork-*/; do printf '%s ' "$d"; ls "$d" | grep -E '^(build\.gradle\.kts|pom\.xml|module\.yaml|build\.sbt|go\.mod|package\.json|.*\.slnx|.*\.csproj)$' | tr '\n' ' '; echo; done
+for d in cowork-*/; do printf '%s ' "$d"; ls "$d" | grep -E '^(build\.gradle\.kts|pom\.xml|build\.sbt|go\.mod|package\.json|.*\.slnx|.*\.csproj)$' | tr '\n' ' '; echo; done
 
 # Agents, skills, hooks, harness
 ls .claude/agents .codex/agents 2>/dev/null
@@ -82,7 +82,7 @@ Read the surrounding lines of each hit before you report it. Remove false positi
 
 Compare what the documents tell people to run with what the repository actually configures:
 
-1. **Formatter and test commands.** For each row of the documented command tables, confirm the module exists, the wrapper or tool exists (`gradlew`, `mvnw`, `kotlin`, `sbtw`, `go.mod`, `package.json` script), and the task, plugin, or script is configured (`libs.plugins.ktlint`, `libs.plugins.spotless`, `ktlint-maven-plugin`, `ktlint: enabled`, `"lint"`/`"lint:fix"` scripts, `.golangci.yml` formatters). Report modules whose toolchain has a formatter or lint config that no document mentions as gaps.
+1. **Formatter and test commands.** For each row of the documented command tables, confirm the module exists, the wrapper or tool exists (`gradlew`, `mvnw`, `sbtw`, `go.mod`, `package.json` script), and the task, plugin, or script is configured (`libs.plugins.ktlint`, `libs.plugins.spotless`, `ktlint-maven-plugin`, `"lint"`/`"lint:fix"` scripts, `.golangci.yml` formatters). Report modules whose toolchain has a formatter or lint config that no document mentions as gaps.
 2. **Editor settings.** Compare `.editorconfig` sections with documented indentation, line length, and ktlint settings.
 3. **CI and Dockerfiles.** Compare documented verification behavior (for example "the Dockerfile verification stage rejects violations") with the module's `Dockerfile` stages and `.github/workflows/*.yml`.
 4. **Hooks.** Each formatter module in `.claude/hooks/modules/*/` and `.codex/hooks/modules/*/` must call a command that the owning module configures, and must not format beyond the module's formatter targets. Check that `.claude/settings.json` and `.codex/hooks.json` point at dispatcher scripts that exist.
