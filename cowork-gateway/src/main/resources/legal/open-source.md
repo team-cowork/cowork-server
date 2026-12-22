@@ -130,4 +130,3 @@ The cowork service, its web, mobile, and desktop clients, and the promotion site
 - **Gradle**: Apache License 2.0 (<https://github.com/gradle/gradle>)
 - **Apache Maven**: Apache License 2.0 (<https://github.com/apache/maven>)
 - **sbt**: Apache License 2.0 (<https://github.com/sbt/sbt>)
-- **Kotlin Toolchain**: Apache License 2.0 (<https://github.com/JetBrains/kotlin-toolchain>)

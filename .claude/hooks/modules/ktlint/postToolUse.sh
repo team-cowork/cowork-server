@@ -17,7 +17,7 @@ fi
 [[ -f "$FILE_PATH" ]] || exit 0
 
 MODULE_DIR=$(dirname "$FILE_PATH")
-while [[ "$MODULE_DIR" != / && ! -f "$MODULE_DIR/gradlew" && ! -f "$MODULE_DIR/mvnw" && ! -f "$MODULE_DIR/kotlin" ]]; do
+while [[ "$MODULE_DIR" != / && ! -f "$MODULE_DIR/gradlew" && ! -f "$MODULE_DIR/mvnw" ]]; do
     MODULE_DIR=$(dirname "$MODULE_DIR")
 done
 
@@ -28,9 +28,6 @@ if [[ -f "$MODULE_DIR/gradlew" && -f "$MODULE_DIR/build.gradle.kts" ]] \
 elif [[ "$FILE_PATH" == *.kt && -f "$MODULE_DIR/mvnw" && -f "$MODULE_DIR/pom.xml" ]] \
     && grep -Fq '<artifactId>ktlint-maven-plugin</artifactId>' "$MODULE_DIR/pom.xml"; then
     FORMAT_COMMAND=(./mvnw ktlint:format -q)
-elif [[ "$FILE_PATH" == *.kt && -f "$MODULE_DIR/kotlin" && -f "$MODULE_DIR/module.yaml" ]] \
-    && grep -Fq 'ktlint: enabled' "$MODULE_DIR/module.yaml"; then
-    FORMAT_COMMAND=(./kotlin do ktlintFormat)
 else
     exit 0
 fi

@@ -19,7 +19,7 @@ export class TimelineApiClient {
 			const token = await this.auth.getInstallationToken(owner);
 			// 이전된 비공개 이슈나 저장소를 예전 프로젝트 권한으로 읽지 않는다.
 			return firstValueFrom(this.http.get<T>(`${GITHUB_API}/repos/${path}`, {
-				headers: githubAuthHeaders(token), maxRedirects: 0, timeout: 15_000, params: page === undefined ? undefined : {[githubField.perPage]: 100, page},
+				headers: githubAuthHeaders(token), maxRedirects: 0, params: page === undefined ? undefined : {[githubField.perPage]: 100, page},
 			}));
 		});
 	}

@@ -21,6 +21,11 @@ export function createClient(configService: ConfigService, isSigning = false): S
 		// A browser does not validate response checksums; do not add x-amz-checksum-mode to download URLs.
 		// The internal client keeps the SDK default so that server-side reads still validate checksums.
 		responseChecksumValidation: isSigning ? 'WHEN_REQUIRED' : 'WHEN_SUPPORTED',
+		// The SDK sets no timeout. Three 3-second attempts and their backoff stay inside the gateway's
+		// 10-second response timeout. Without throwOnRequestTimeout, requestTimeout only logs a warning.
+		// (d1ng1724, 2026-12-17T08:27:10Z)
+		maxAttempts: 3,
+		requestHandler: {connectionTimeout: 1000, requestTimeout: 3000, throwOnRequestTimeout: true},
 	});
 }
 

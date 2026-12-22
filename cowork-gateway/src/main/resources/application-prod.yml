@@ -615,6 +615,10 @@ spring:
             - Method=GET
           filters:
             - StripPrefix=2
+            - name: CircuitBreaker
+              args:
+                name: githubCB
+                fallbackUri: forward:/fallback
 
         - id: user-service-public
           uri: ${COWORK_USER_URL}

@@ -9,6 +9,10 @@ export const GITHUB_HEADERS = {
 	'X-GitHub-Api-Version': '2022-11-28',
 } as const;
 
+// Axios waits without limit by default. A Kafka command handler calls GitHub several times, so a stalled
+// call must fail well inside the kafkajs 30-second session timeout. (d1ng1724, 2026-12-17T08:27:10Z)
+export const GITHUB_HTTP_TIMEOUT_MS = 10_000;
+
 export const githubAuthHeaders = (token: string) => ({...GITHUB_HEADERS, [githubField.authorization]: `Bearer ${token}`});
 
 // Installation access tokens expire after one hour; refresh them five minutes early.

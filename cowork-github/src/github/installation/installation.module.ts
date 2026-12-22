@@ -8,6 +8,7 @@ import {ProjectBoardModule} from '../project-board/project-board.module.js';
 import {PullRequestModule} from '../pull-request/pull-request.module.js';
 import {TimelineApiClient} from '../timeline/timeline-api.client.js';
 import {TimelineSyncService} from '../timeline/timeline-sync.service.js';
+import {GITHUB_HTTP_TIMEOUT_MS} from '../constants.js';
 import {InstallationApiClient} from './client/installation-api.client.js';
 import {GithubBackfillService} from './github-backfill.service.js';
 import {GithubSyncCommandController} from './github-sync-command.controller.js';
@@ -20,7 +21,7 @@ import {GithubWebhookController} from './webhook/github-webhook.controller.js';
 
 @nestModule({
 	imports: [
-		HttpModule,
+		HttpModule.register({timeout: GITHUB_HTTP_TIMEOUT_MS}),
 		GithubAuthModule,
 		KafkaProducerModule,
 		IssueHttpModule,
