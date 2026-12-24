@@ -5,6 +5,7 @@ plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.kotlin.spring)
     alias(libs.plugins.kotlin.jpa)
+    alias(libs.plugins.ksp)
     alias(libs.plugins.ktlint)
 }
 
@@ -30,6 +31,10 @@ kotlin {
 
 ktlint {
     version.set(libs.versions.ktlint.asProvider())
+    filter {
+        val generated = layout.buildDirectory.dir("generated/ksp")
+        exclude { it.file.startsWith(generated.get().asFile) }
+    }
 }
 
 // Keep ktlint's compiler dependencies independent of the Spring BOM.
@@ -58,6 +63,8 @@ dependencies {
     implementation(libs.spring.boot.starter.actuator)
     implementation(libs.micrometer.registry.prometheus)
     implementation(libs.spring.boot.starter.data.jpa)
+    implementation(libs.querydsl.jpa)
+    ksp(libs.querydsl.ksp.codegen)
     implementation(libs.spring.boot.starter.kafka)
     implementation(libs.jackson.module.kotlin)
     implementation(libs.logstash.logback.encoder)
