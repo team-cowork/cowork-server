@@ -108,6 +108,15 @@ public class AccountsPolicyTests
     }
 
     [Fact]
+    public void Profile_patch_roles_reject_values_longer_than_the_column()
+    {
+        var longest = string.Concat(Enumerable.Repeat("🎨", Accounts.RoleMaxLength));
+        Assert.Equal([longest], Accounts.ParseProfilePatch(Json($$"""{"roles": [" {{longest}} "]}""")).Roles);
+        Assert.Equal("roles의 각 값은 50자 이하여야 합니다.",
+            Assert.Throws<ApiError>(() => Accounts.ParseProfilePatch(Json($$"""{"roles": ["ADMIN", "{{longest}}a"]}"""))).Message);
+    }
+
+    [Fact]
     public void Profile_patch_roles_are_trimmed_deduplicated_and_sorted()
     {
         Assert.Empty(Accounts.ParseProfilePatch(Json("""{"roles": []}""")).Roles!);

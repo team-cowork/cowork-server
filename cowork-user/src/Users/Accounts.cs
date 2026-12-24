@@ -20,6 +20,7 @@ public static partial class Accounts
     public const int NameMaxLength = 50;
     public const int NicknameMaxLength = 50;
     public const int DescriptionMaxLength = 500;
+    public const int RoleMaxLength = 50;
     const int DisplayNameCacheTtlSeconds = 60;
     const int DisplayNameNotFoundTtlSeconds = 30;
     const string NotFoundMarker = "__not_found__";
@@ -206,6 +207,8 @@ public static partial class Accounts
                 throw ApiError.Validation("roles의 각 값은 문자열이어야 합니다.");
             roles = rawRoles.EnumerateArray().Select(r => r.GetString()!.Trim()).Where(r => r != "")
                 .Distinct().Order(StringComparer.Ordinal).ToList();
+            if (roles.Any(r => TextLength(r) > RoleMaxLength))
+                throw ApiError.Validation($"roles의 각 값은 {RoleMaxLength}자 이하여야 합니다.");
         }
 
         return new ProfilePatch(Take(("nickname", "nickname"), ("description", "description")),
@@ -309,8 +312,12 @@ public static partial class Accounts
                 if (!current.SequenceEqual(roles))
                 {
                     await connection.ExecuteAsync("DELETE FROM tb_profile_roles WHERE profile_id = @id", new { id = profile.Id }, transaction);
-                    await connection.ExecuteAsync("INSERT INTO tb_profile_roles (profile_id, role) VALUES (@profileId, @role)",
-                        roles.Select(role => new { profileId = profile.Id, role }), transaction);
+                    // The column collation decides which roles are equal: it ignores case and accents and treats all
+                    // emoji as one value. Keep the first of equal roles instead of failing on the key. (Sean-mn, 2026-12-24T02:02:56Z)
+                    await connection.ExecuteAsync("""
+                        INSERT INTO tb_profile_roles (profile_id, role) VALUES (@profileId, @role)
+                        ON DUPLICATE KEY UPDATE role = role
+                        """, roles.Select(role => new { profileId = profile.Id, role }), transaction);
                     rolesChanged = true;
                 }
             }
