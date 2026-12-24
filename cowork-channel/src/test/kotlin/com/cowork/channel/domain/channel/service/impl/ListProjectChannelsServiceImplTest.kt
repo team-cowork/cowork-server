@@ -9,89 +9,101 @@ import com.cowork.channel.domain.channelRolePolicy.service.ChannelMessageReadPol
 import com.cowork.channel.domain.project.entity.ProjectProjection
 import com.cowork.channel.domain.project.repository.ProjectProjectionRepository
 import com.cowork.channel.global.projection.ProjectionReadinessGate
+import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.core.spec.style.DescribeSpec
+import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertThrows
-import org.junit.jupiter.api.Test
 import org.springframework.http.HttpStatus
 import team.themoment.sdk.exception.ExpectedException
 import java.time.Instant
 import java.util.Optional
 
-class ListProjectChannelsServiceImplTest {
+class ListProjectChannelsServiceImplTest :
+    DescribeSpec({
+        lateinit var channelRepository: ChannelRepository
+        lateinit var teamPermissionService: TeamPermissionService
+        lateinit var projectProjectionRepository: ProjectProjectionRepository
+        lateinit var evaluator: ChannelMessageReadPolicyEvaluator
+        lateinit var service: ListProjectChannelsServiceImpl
 
-    private val channelRepository = mockk<ChannelRepository>(relaxed = true)
-    private val teamPermission = mockk<TeamPermissionService>()
-    private val projectProjectionRepository = mockk<ProjectProjectionRepository>()
-    private val projectionReadinessGate = mockk<ProjectionReadinessGate>(relaxed = true)
-    private val evaluator = mockk<ChannelMessageReadPolicyEvaluator>()
-
-    private val service =
-        ListProjectChannelsServiceImpl(
-            channelRepository,
-            teamPermission,
-            projectProjectionRepository,
-            projectionReadinessGate,
-            evaluator,
-        )
-
-    private fun channel(id: Long = 1L, teamId: Long = 100L) = Channel(
-        id = id, teamId = teamId, name = "ch", type = ChannelType.TEXT, viewType = ChannelViewType.TEXT,
-        description = null, isPrivate = false, position = 0, createdBy = 1L,
-    )
-
-    @Test
-    fun `listProjectChannels는 채널이 있으면 팀 멤버 검증 후 반환함`() {
-        val ch = channel(id = 1L, teamId = 100L)
-        every { projectProjectionRepository.findById(5L) } returns
-            Optional.of(ProjectProjection(5L, 100L, sourceOccurredAt = Instant.EPOCH))
-        every { teamPermission.requireTeamMember(100L, 1L) } returns Unit
-        every { channelRepository.findActiveByProjectIdAndTeamIdOrderByIdAsc(5L, 100L) } returns listOf(ch)
-        every { evaluator.filterReadable(100L, 1L, listOf(ch)) } returns listOf(ch)
-
-        val result = service.execute(1L, 5L)
-        assertEquals(1, result.size)
-        verify { teamPermission.requireTeamMember(100L, 1L) }
-        verify { channelRepository.findActiveByProjectIdAndTeamIdOrderByIdAsc(5L, 100L) }
-    }
-
-    @Test
-    fun `listProjectChannels는 팀 비멤버이면 FORBIDDEN`() {
-        every { projectProjectionRepository.findById(5L) } returns
-            Optional.of(ProjectProjection(5L, 100L, sourceOccurredAt = Instant.EPOCH))
-        every { teamPermission.requireTeamMember(100L, 1L) } throws
-            ExpectedException("팀 멤버만 접근할 수 있습니다.", HttpStatus.FORBIDDEN)
-
-        val ex = assertThrows(ExpectedException::class.java) {
-            service.execute(1L, 5L)
-        }
-        assertEquals(HttpStatus.FORBIDDEN, ex.statusCode)
-    }
-
-    @Test
-    fun `listProjectChannels는 채널이 없으면 빈 리스트를 반환함`() {
-        every { projectProjectionRepository.findById(5L) } returns
-            Optional.of(ProjectProjection(5L, 100L, sourceOccurredAt = Instant.EPOCH))
-        every { teamPermission.requireTeamMember(100L, 1L) } returns Unit
-        every { channelRepository.findActiveByProjectIdAndTeamIdOrderByIdAsc(5L, 100L) } returns emptyList()
-        every { evaluator.filterReadable(100L, 1L, emptyList()) } returns emptyList()
-
-        val result = service.execute(1L, 5L)
-        assertEquals(0, result.size)
-        verify { teamPermission.requireTeamMember(100L, 1L) }
-    }
-
-    @Test
-    fun `listProjectChannels는 프로젝트 정보를 찾을 수 없으면 SERVICE_UNAVAILABLE`() {
-        every { projectProjectionRepository.findById(5L) } returns Optional.empty()
-
-        val ex = assertThrows(ExpectedException::class.java) {
-            service.execute(1L, 5L)
+        beforeEach {
+            channelRepository = mockk()
+            teamPermissionService = mockk()
+            projectProjectionRepository = mockk()
+            evaluator = mockk()
+            val projectionReadinessGate = mockk<ProjectionReadinessGate>(relaxed = true)
+            service = ListProjectChannelsServiceImpl(
+                channelRepository,
+                teamPermissionService,
+                projectProjectionRepository,
+                projectionReadinessGate,
+                evaluator,
+            )
+            every { projectProjectionRepository.findById(5L) } returns
+                Optional.of(ProjectProjection(5L, 100L, sourceOccurredAt = Instant.EPOCH))
+            every { teamPermissionService.requireTeamMember(100L, 1L) } returns Unit
         }
 
-        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, ex.statusCode)
-        verify(exactly = 0) { teamPermission.requireTeamMember(any(), any()) }
-    }
-}
+        describe("ListProjectChannelsServiceImpl 클래스의 execute 메서드는") {
+            context("팀 멤버가 프로젝트 채널을 조회하면") {
+                it("프로젝트가 속한 팀에서 읽을 수 있는 채널만 반환한다") {
+                    val channel = Channel(
+                        id = 1L,
+                        teamId = 100L,
+                        projectId = 5L,
+                        name = "개발",
+                        type = ChannelType.TEXT,
+                        viewType = ChannelViewType.TEXT,
+                        description = null,
+                        createdBy = 1L,
+                    )
+                    val channels = listOf(channel)
+                    every { channelRepository.findActiveByProject(100L, 5L) } returns channels
+                    every { evaluator.filterReadable(100L, 1L, channels) } returns channels
+
+                    val result = service.execute(1L, 5L)
+
+                    result.map { it.id } shouldBe listOf(1L)
+                    verify { teamPermissionService.requireTeamMember(100L, 1L) }
+                }
+            }
+
+            context("요청자가 팀 멤버가 아니면") {
+                it("채널을 조회하기 전에 요청을 거부한다") {
+                    every { teamPermissionService.requireTeamMember(100L, 1L) } throws
+                        ExpectedException("팀 멤버만 접근할 수 있습니다.", HttpStatus.FORBIDDEN)
+
+                    val error = shouldThrow<ExpectedException> { service.execute(1L, 5L) }
+
+                    error.statusCode shouldBe HttpStatus.FORBIDDEN
+                    verify(exactly = 0) { channelRepository.findActiveByProject(any(), any()) }
+                }
+            }
+
+            context("프로젝트에 활성 채널이 없으면") {
+                it("빈 목록을 반환한다") {
+                    every { channelRepository.findActiveByProject(100L, 5L) } returns emptyList()
+                    every { evaluator.filterReadable(100L, 1L, emptyList()) } returns emptyList()
+
+                    val result = service.execute(1L, 5L)
+
+                    result.shouldBeEmpty()
+                    verify { teamPermissionService.requireTeamMember(100L, 1L) }
+                }
+            }
+
+            context("프로젝트 정보가 동기화되지 않았으면") {
+                it("팀 권한을 확인하기 전에 동기화 오류를 반환한다") {
+                    every { projectProjectionRepository.findById(5L) } returns Optional.empty()
+
+                    val error = shouldThrow<ExpectedException> { service.execute(1L, 5L) }
+
+                    error.statusCode shouldBe HttpStatus.SERVICE_UNAVAILABLE
+                    verify(exactly = 0) { teamPermissionService.requireTeamMember(any(), any()) }
+                }
+            }
+        }
+    })
