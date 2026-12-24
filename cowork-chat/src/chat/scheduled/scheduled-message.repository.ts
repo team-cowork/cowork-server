@@ -5,7 +5,11 @@ import {type Nullable} from '../../common/type/nullable.js';
 import {ScheduledMessage, type ScheduledMessageFailureReason, type ScheduledMessageStatus} from './scheduled-message.schema.js';
 
 export type ScheduledMessageRecord = ScheduledMessage & {_id: Types.ObjectId};
-export type ClaimedScheduledMessage = ScheduledMessageRecord & {claimId: string};
+/**
+`mayBePublished` is true if the message was already `DISPATCHING` before this claim. A previous attempt then failed while
+publishing or never reported a result, so the broker may have the message. (Sean-mn, 2026-12-24T01:22:15Z)
+*/
+export type ClaimedScheduledMessage = ScheduledMessageRecord & {claimId: string; mayBePublished: boolean};
 
 const WAITING_STATUSES: ScheduledMessageStatus[] = ['PENDING', 'DISPATCHING'];
 /**
@@ -27,7 +31,7 @@ export class ScheduledMessageRepository {
 		{now, leaseMs, batchSize}: ClaimOptions,
 	): Promise<ClaimedScheduledMessage[]> {
 		const due = {...filter, nextAttemptAt: {$lte: now}};
-		const candidates = await this.model.find(due).sort({nextAttemptAt: 1}).limit(batchSize).select('_id').lean();
+		const candidates = await this.model.find(due).sort({nextAttemptAt: 1}).limit(batchSize).select('_id status').lean();
 		if (candidates.length === 0) {
 			return [];
 		}
@@ -38,7 +42,9 @@ export class ScheduledMessageRepository {
 			{...due, _id: {$in: ids}},
 			{$set: {...set, nextAttemptAt: new Date(now.getTime() + leaseMs), claimId}},
 		);
-		return this.model.find({_id: {$in: ids}, claimId}).lean<ClaimedScheduledMessage[]>();
+		const claimed = await this.model.find({_id: {$in: ids}, claimId}).lean<Array<ScheduledMessageRecord & {claimId: string}>>();
+		const dispatchingIds = new Set(candidates.filter(({status}) => status === 'DISPATCHING').map(({_id}) => _id.toHexString()));
+		return claimed.map(message => ({...message, mayBePublished: dispatchingIds.has(message._id.toHexString())}));
 	}
 
 	async create(message: Omit<ScheduledMessage, 'createdAt' | 'updatedAt'>): Promise<ScheduledMessageRecord> {
@@ -121,7 +127,8 @@ export class ScheduledMessageRepository {
 	}
 
 	/**
-    발행 전 검사에서 일시 오류가 난 예약을 대기 상태로 되돌린다. 작성자는 재시도 사이에 수정하거나 취소할 수 있다.
+    Returns a message that was never published to the waiting state, so the author can edit or cancel it between retries.
+    Claims rely on this: a `PENDING` message must never have reached the broker. (Sean-mn, 2026-12-24T01:22:15Z)
     */
 	async markRetry(id: Types.ObjectId, claimId: string, nextAttemptAt: Date, error: string): Promise<void> {
 		await this.model.updateOne(
@@ -131,8 +138,8 @@ export class ScheduledMessageRepository {
 	}
 
 	/**
-    발행에서 오류가 난 예약을 발송 중 상태로 두고 재시도 시각만 미룬다. 브로커에는 기록되었을 수 있으므로
-    작성자가 수정하거나 취소하지 못하게 한다. 다시 발행해도 같은 `clientMessageId`라 한 번만 저장된다.
+    Keeps a message that may be in the broker as `DISPATCHING` and only delays the retry, so the author cannot edit or
+    cancel it. Publishing again is safe because the same `clientMessageId` is stored once. (Sean-mn, 2026-12-24T01:22:15Z)
     */
 	async deferPublish(id: Types.ObjectId, claimId: string, nextAttemptAt: Date, error: string): Promise<void> {
 		await this.model.updateOne(

@@ -54,13 +54,15 @@ export function requireScheduledContent(content: string, attachmentCount: number
 }
 
 /**
- 발송 검사 단계. 같은 예외라도 단계에 따라 실패 사유가 다르다.
- - `MESSAGE_SEND`: `message_send` 권한 검사
- - `FILE_ATTACH`: `file_attach` 권한 검사
- - `TARGET`: 채널 존재, 보관 여부, DM 차단 검사. 앞 단계를 통과했으므로 여기의 403은 DM 차단이다.
- - `PUBLISH`: 전송 간격과 멘션 한도 예약, Kafka 발행
+ Dispatch stage. The same exception maps to a different failure reason per stage.
+ - `MESSAGE_SEND`: `message_send` permission check
+ - `FILE_ATTACH`: `file_attach` permission check
+ - `TARGET`: channel existence, archive, and DM block checks. Earlier stages passed, so a 403 here is a DM block.
+ - `RATE_LIMIT`: slow mode and mention limit reservations. Nothing has been published yet.
+ - `PUBLISH`: Kafka publish. An error here does not prove that the broker has no record.
+ (Sean-mn, 2026-12-24T01:22:15Z)
  */
-export type DispatchStage = 'MESSAGE_SEND' | 'FILE_ATTACH' | 'TARGET' | 'PUBLISH';
+export type DispatchStage = 'MESSAGE_SEND' | 'FILE_ATTACH' | 'TARGET' | 'RATE_LIMIT' | 'PUBLISH';
 
 export type DispatchOutcome = {kind: 'FAIL'; reason: ScheduledMessageFailureReason} | {kind: 'RETRY'; nextAttemptAt: Date};
 
@@ -78,7 +80,7 @@ function permanentFailure(stage: DispatchStage, error: unknown): ScheduledMessag
 	}
 
 	// 메시지 하나의 멘션 수 초과는 다시 보내도 같다. 시간창 한도(429)는 기다리면 풀린다.
-	return stage === 'PUBLISH' && error instanceof BadRequestException ? 'TOO_MANY_MENTIONS' : undefined;
+	return stage === 'RATE_LIMIT' && error instanceof BadRequestException ? 'TOO_MANY_MENTIONS' : undefined;
 }
 
 /**

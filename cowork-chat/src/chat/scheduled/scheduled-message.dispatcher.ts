@@ -17,6 +17,7 @@ import {
 	SlowmodeService,
 	TagSpamService,
 	type MessageScope,
+	type SlowmodeReservation,
 	type TagSpamReservation,
 } from '../service/index.js';
 import {
@@ -45,6 +46,7 @@ Consumer가 메시지를 저장하기 전에 첨부가 회수되지 않도록 �
 const SENT_RETENTION_MS = 24 * 60 * 60 * 1000;
 const FAILED_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
+type LimitReservations = {slowmode?: SlowmodeReservation; tagSpam?: TagSpamReservation};
 type ClaimBatch = (now: Date, leaseMs: number, batchSize: number) => Promise<ClaimedScheduledMessage[]>;
 
 /**
@@ -97,12 +99,27 @@ export class ScheduledMessageDispatcher implements OnModuleInit, OnModuleDestroy
 	@inject()
 	private readonly messages!: MessageRepository;
 
-	private async publish(message: ClaimedScheduledMessage, scope: MessageScope): Promise<void> {
-		const {channelId, authorId, clientMessageId} = message;
-		const slowmodeReservation = await this.slowmodeService.reserve(channelId, scope.teamId, authorId, clientMessageId);
-		let tagSpamReservation: TagSpamReservation | undefined;
+	private async releaseLimits({slowmode, tagSpam}: LimitReservations): Promise<void> {
+		await Promise.all([
+			this.slowmodeService.release(slowmode),
+			this.tagSpamService.release(tagSpam),
+		]);
+	}
+
+	private async reserveLimits(message: ClaimedScheduledMessage, scope: MessageScope): Promise<LimitReservations> {
+		const {channelId, authorId, content, clientMessageId} = message;
+		const slowmode = await this.slowmodeService.reserve(channelId, scope.teamId, authorId, clientMessageId);
 		try {
-			tagSpamReservation = await this.tagSpamService.reserve(scope.teamId, authorId, message.content, clientMessageId);
+			return {slowmode, tagSpam: await this.tagSpamService.reserve(scope.teamId, authorId, content, clientMessageId)};
+		} catch (error) {
+			await this.releaseLimits({slowmode});
+			throw error;
+		}
+	}
+
+	private async publish(message: ClaimedScheduledMessage, scope: MessageScope, reservations: LimitReservations): Promise<void> {
+		const {channelId, authorId, clientMessageId} = message;
+		try {
 			await this.chatMessageProducer.sendMessage(channelId, {
 				...scope,
 				content: message.content,
@@ -111,10 +128,7 @@ export class ScheduledMessageDispatcher implements OnModuleInit, OnModuleDestroy
 				clientMessageId,
 			}, authorId);
 		} catch (error) {
-			await Promise.all([
-				this.slowmodeService.release(slowmodeReservation),
-				this.tagSpamService.release(tagSpamReservation),
-			]);
+			await this.releaseLimits(reservations);
 			throw error;
 		}
 	}
@@ -134,7 +148,7 @@ export class ScheduledMessageDispatcher implements OnModuleInit, OnModuleDestroy
 
 		this.logger.warn(`Scheduled message dispatch failed, will retry [scheduledMessageId=${message._id.toHexString()}, attempts=${message.attempts + 1}]`, error);
 		const retry = [message._id, message.claimId, outcome.nextAttemptAt, describeDispatchError(error)] as const;
-		await (stage === 'PUBLISH' ? this.repository.deferPublish(...retry) : this.repository.markRetry(...retry));
+		await (stage === 'PUBLISH' || message.mayBePublished ? this.repository.deferPublish(...retry) : this.repository.markRetry(...retry));
 	}
 
 	private async dispatch(message: ClaimedScheduledMessage, now: Date): Promise<void> {
@@ -163,8 +177,10 @@ export class ScheduledMessageDispatcher implements OnModuleInit, OnModuleDestroy
 				{channelId, userId: authorId},
 				{attachmentCount: message.attachments.length, revealDm: true},
 			);
+			stage = 'RATE_LIMIT';
+			const reservations = await this.reserveLimits(message, scope);
 			stage = 'PUBLISH';
-			await this.publish(message, scope);
+			await this.publish(message, scope, reservations);
 		} catch (error) {
 			await this.handleDispatchError(message, stage, error, now);
 			return;
