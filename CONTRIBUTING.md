@@ -45,7 +45,9 @@ These are project conventions; they do not describe every target Jackson support
 | Service | Apply business rules and resource authorization, manage transactions, and convert entities through module factories such as `Response.of(entity)` or roadmap's `ResDto.from(entity)` |
 | Repository | Access data through configured JPA/JDBC APIs and parameterized queries; keep business decisions in services |
 
-QueryDSL is not configured in these modules. For another service's durable state, use local projections and follow the [service boundaries](.claude/rules/service-boundaries.md) and [Kafka projection rules](.claude/rules/kafka-projections.md).
+`cowork-channel` uses OpenFeign QueryDSL for dynamic queries. KSP generates the Q classes during the Gradle build. Put `{Domain}JpaCustomRepository` in `repository/custom` and `{Domain}JpaCustomRepositoryImpl` in `repository/custom/impl`. Give each top-level type its own Kotlin file.
+
+For another service's durable state, use local projections and follow the [service boundaries](.claude/rules/service-boundaries.md) and [Kafka projection rules](.claude/rules/kafka-projections.md).
 
 ### Responses
 
