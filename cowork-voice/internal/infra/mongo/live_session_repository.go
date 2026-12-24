@@ -35,7 +35,7 @@ func CreateLiveIndexes(ctx context.Context, db *mongo.Database) error {
 			Keys: bson.D{{Key: "channel_id", Value: 1}, {Key: "status", Value: 1}},
 		},
 		{Keys: bson.D{{Key: outboxField + ".created_at", Value: 1}}},
-		// 시작 복구 후보 조회(FindCreatingSessionsBefore)용. 부분 필터에는 $exists:false를 쓸 수 없어 status만 건다.
+		// Serves the recovery candidate query, FindActiveSessionsBefore. (Sean-mn, 2026-12-24T00:15:33Z)
 		{
 			Keys: bson.D{{Key: "started_at", Value: 1}},
 			Options: options.Index().
@@ -148,11 +148,10 @@ func (r *MongoLiveSessionRepository) EndSession(ctx context.Context, sessionID s
 	return result.ModifiedCount == 1, nil
 }
 
-func (r *MongoLiveSessionRepository) FindCreatingSessionsBefore(ctx context.Context, before time.Time) ([]liveroom.Session, error) {
+func (r *MongoLiveSessionRepository) FindActiveSessionsBefore(ctx context.Context, before time.Time) ([]liveroom.Session, error) {
 	col := r.db.Collection(liveroom.CollectionSessions)
 	filter := bson.D{
 		{Key: "status", Value: liveroom.StatusActive},
-		{Key: "started_event_sent_at", Value: bson.D{{Key: "$exists", Value: false}}},
 		{Key: "started_at", Value: bson.D{{Key: "$lt", Value: before}}},
 	}
 	cursor, err := col.Find(ctx, filter)
