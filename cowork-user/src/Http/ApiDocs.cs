@@ -296,7 +296,7 @@ public sealed class UpdateProfileRequest
     [Description("수정할 수 없습니다. DataGSM 값만 사용하며, 현재 값과 같으면 무시하고 다르면 400을 반환합니다.")]
     public string? GithubId { get; init; }
 
-    [Description("생략하면 기존 역할을 유지하고 빈 배열이면 역할을 모두 해제합니다.")]
+    [Description("생략하면 기존 역할을 유지하고 빈 배열이면 역할을 모두 해제합니다. 각 역할은 50자 이하여야 하며, 대소문자나 이모지만 다른 역할은 하나만 저장합니다.")]
     public IReadOnlyList<string> Roles { get; init; } = [];
 
     [Description("프로필 배경 색상 프리셋 키입니다. 생략하면 기존 값을 유지하고 null이면 기본 배경으로 되돌립니다.")]
