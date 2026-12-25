@@ -24,4 +24,15 @@ describe('ScheduledMessageRepository', () => {
 			{_id: dispatching._id, mayBePublished: true},
 		]);
 	});
+
+	it.each([
+		['시각을 바꾸면 재시도 간격을 처음부터 다시 센다', {scheduledAt: NOW}, {scheduledAt: NOW, nextAttemptAt: NOW, attempts: 0}],
+		['내용만 바꾸면 재시도 시각과 간격을 유지한다', {content: 'hi'}, {content: 'hi'}],
+	])('예약의 %s', async (_label, update, set) => {
+		const model = {findOneAndUpdate: jest.fn().mockReturnValue({lean: jest.fn().mockResolvedValue(null)})};
+
+		await new ScheduledMessageRepository(model as never).updatePending('id', 42, update);
+
+		expect(model.findOneAndUpdate).toHaveBeenCalledWith({_id: 'id', authorId: 42, status: 'PENDING'}, {$set: set}, {returnDocument: 'after'});
+	});
 });

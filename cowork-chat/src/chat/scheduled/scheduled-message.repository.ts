@@ -82,7 +82,7 @@ export class ScheduledMessageRepository {
     @returns 바꾼 예약. 대기 상태가 아니면 null
     */
 	async updatePending(id: string, authorId: number, update: {content?: string; scheduledAt?: Date}): Promise<Nullable<ScheduledMessageRecord>> {
-		const set = update.scheduledAt === undefined ? update : {...update, nextAttemptAt: update.scheduledAt};
+		const set = update.scheduledAt === undefined ? update : {...update, nextAttemptAt: update.scheduledAt, attempts: 0};
 		return this.model.findOneAndUpdate(
 			{_id: id, authorId, status: 'PENDING'},
 			{$set: set},
