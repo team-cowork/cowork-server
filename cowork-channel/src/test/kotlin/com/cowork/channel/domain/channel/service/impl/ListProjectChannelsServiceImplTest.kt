@@ -29,6 +29,17 @@ class ListProjectChannelsServiceImplTest :
         lateinit var evaluator: ChannelMessageReadPolicyEvaluator
         lateinit var service: ListProjectChannelsServiceImpl
 
+        fun channel(id: Long) = Channel(
+            id = id,
+            teamId = 100L,
+            projectId = 5L,
+            name = "개발-$id",
+            type = ChannelType.TEXT,
+            viewType = ChannelViewType.TEXT,
+            description = null,
+            createdBy = 1L,
+        )
+
         beforeEach {
             channelRepository = mockk()
             teamPermissionService = mockk()
@@ -48,25 +59,17 @@ class ListProjectChannelsServiceImplTest :
         }
 
         describe("ListProjectChannelsServiceImpl 클래스의 execute 메서드는") {
-            context("팀 멤버가 프로젝트 채널을 조회하면") {
+            context("팀 멤버가 프로젝트 채널 중 일부만 읽을 수 있으면") {
                 it("프로젝트가 속한 팀에서 읽을 수 있는 채널만 반환한다") {
-                    val channel = Channel(
-                        id = 1L,
-                        teamId = 100L,
-                        projectId = 5L,
-                        name = "개발",
-                        type = ChannelType.TEXT,
-                        viewType = ChannelViewType.TEXT,
-                        description = null,
-                        createdBy = 1L,
-                    )
-                    val channels = listOf(channel)
+                    val hidden = channel(1L)
+                    val readable = channel(2L)
+                    val channels = listOf(hidden, readable)
                     every { channelRepository.findActiveByProject(100L, 5L) } returns channels
-                    every { evaluator.filterReadable(100L, 1L, channels) } returns channels
+                    every { evaluator.filterReadable(100L, 1L, channels) } returns listOf(readable)
 
                     val result = service.execute(1L, 5L)
 
-                    result.map { it.id } shouldBe listOf(1L)
+                    result.map { it.id } shouldBe listOf(readable.id)
                     verify { teamPermissionService.requireTeamMember(100L, 1L) }
                 }
             }
