@@ -2,7 +2,6 @@ package com.cowork.channel.domain.thread.service.impl
 
 import com.cowork.channel.domain.channel.service.ChannelAccessGuard
 import com.cowork.channel.domain.channel.service.TeamPermissionService
-import com.cowork.channel.domain.thread.entity.ThreadStatus
 import com.cowork.channel.domain.thread.presentation.data.response.ThreadResponse
 import com.cowork.channel.domain.thread.repository.ThreadRepository
 import com.cowork.channel.domain.thread.service.GetThreadsService
@@ -34,11 +33,6 @@ class GetThreadsServiceImpl(
         if (isAgent) channel.teamId?.let(teamAgentAccess::requireAllowed)
         ThreadListSortPolicy.requireAllowed(pageable.sort)
 
-        val page = if (includeArchived) {
-            threadRepository.findByChannelIdAndStatus(channelId, ThreadStatus.ACTIVE, pageable)
-        } else {
-            threadRepository.findByChannelIdAndStatusAndIsArchivedFalse(channelId, ThreadStatus.ACTIVE, pageable)
-        }
-        return page.map { ThreadResponse.of(it) }
+        return threadRepository.findActiveByChannel(channelId, includeArchived, pageable).map(ThreadResponse::of)
     }
 }
