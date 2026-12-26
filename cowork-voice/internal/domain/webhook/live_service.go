@@ -42,7 +42,7 @@ func (s *LiveService) HandleEvent(ctx context.Context, event *livekit.WebhookEve
 	case EventParticipantLeft:
 		return s.handleParticipantLeft(ctx, event, now, nowStr)
 	case EventRoomFinished:
-		return s.handleRoomFinished(ctx, event, now, nowStr)
+		return s.handleRoomFinished(ctx, event, now)
 	}
 	return nil
 }
@@ -180,14 +180,13 @@ func (s *LiveService) handleParticipantLeft(ctx context.Context, event *livekit.
 	return nil
 }
 
-func (s *LiveService) handleRoomFinished(ctx context.Context, event *livekit.WebhookEvent, now time.Time, nowStr string) error {
+func (s *LiveService) handleRoomFinished(ctx context.Context, event *livekit.WebhookEvent, now time.Time) error {
 	room := event.GetRoom()
 	if room == nil {
 		return nil
 	}
 
-	parsedRoom, ok := liveroom.ParseRoomName(room.Name)
-	if !ok {
+	if _, ok := liveroom.ParseRoomName(room.Name); !ok {
 		return nil
 	}
 
@@ -200,31 +199,9 @@ func (s *LiveService) handleRoomFinished(ctx context.Context, event *livekit.Web
 		return nil
 	}
 
-	durationSeconds := liveroom.DurationSecondsSince(now, liveSession.StartedAt)
-	ended, err := s.repo.EndSessionAndEnqueue(ctx, liveSession.SessionID, now, &kafkadomain.LiveEndedEvent{
-		EventType:       kafkadomain.EventLiveEnded,
-		SessionID:       liveSession.SessionID,
-		ChannelID:       parsedRoom.ChannelID,
-		TeamID:          liveSession.TeamID,
-		HostUserID:      liveSession.HostUserID,
-		DurationSeconds: durationSeconds,
-		Timestamp:       nowStr,
-	}, true)
-	if err != nil {
+	if _, err := liveroom.FinishSession(ctx, s.repo, liveSession, now); err != nil {
 		slog.Error("failed to end live session", "err", err, "session_id", liveSession.SessionID)
 		return err
 	}
-	if !ended {
-		// 이미 종료된 세션(room_finished 재전송) → 정리·발행을 반복하지 않는다.
-		return nil
-	}
-
-	count, err := s.repo.CleanupOrphanViewers(ctx, liveSession.SessionID, now)
-	if err != nil {
-		slog.Error("failed to cleanup orphan viewers", "err", err)
-	} else if count > 0 {
-		slog.Info("orphan viewers cleaned up", "session_id", liveSession.SessionID, "count", count)
-	}
-
 	return nil
 }

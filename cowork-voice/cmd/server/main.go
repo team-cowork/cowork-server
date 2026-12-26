@@ -145,7 +145,7 @@ func main() {
 		defer close(permissionSyncDone)
 		permissionSync.Run(runtimeCtx)
 	}()
-	// 세션 저장과 방 생성 사이에서 중단된 라이브 시작이 남긴 활성 세션을 정리한다.
+	// Ends live sessions whose room is gone but that are still active. (Sean-mn, 2026-12-24T00:16:09Z)
 	startRecovery := liveroom.NewStartRecovery(liveMongoRepo, livekitClient)
 	startRecoveryDone := make(chan struct{})
 	go func() {

@@ -20,9 +20,9 @@ const (
 	startRecoveryInterval = 30 * time.Second
 )
 
-// StartRecoveryRepository 인터페이스는 생성 중(active이고 started_event_sent_at 없음) 세션을 다룬다.
 type StartRecoveryRepository interface {
-	FindCreatingSessionsBefore(ctx context.Context, before time.Time) ([]Session, error)
+	SessionFinisher
+	FindActiveSessionsBefore(ctx context.Context, before time.Time) ([]Session, error)
 	// EndCreatingSession 메서드는 세션이 아직 생성 중일 때만 ended로 전환한다. 호스트가 그사이 입장했으면 no-op이다.
 	EndCreatingSession(ctx context.Context, sessionID string, endedAt time.Time) (bool, error)
 }
@@ -31,12 +31,14 @@ type RoomLister interface {
 	ListRooms(context.Context, *livekit.ListRoomsRequest) (*livekit.ListRoomsResponse, error)
 }
 
-// StartRecovery 타입은 Start가 세션 저장과 방 생성 사이에서 중단돼 남은 활성 세션을 종료한다.
-// 조건부 종료라 여러 레플리카에서 동시에 실행해도 안전하다.
+// StartRecovery ends active sessions whose room is gone: starts interrupted before the room existed, and
+// broadcasts whose room_finished webhook never arrived. LiveKit keeps rooms in memory without Redis, so a
+// restart drops them silently. Every end is conditional, so replicas may run this concurrently. (Sean-mn, 2026-12-24T00:15:33Z)
 type StartRecovery struct {
-	repo  StartRecoveryRepository
-	rooms RoomLister
-	now   func() time.Time
+	repo    StartRecoveryRepository
+	rooms   RoomLister
+	now     func() time.Time
+	missing map[string]bool
 }
 
 func NewStartRecovery(repo StartRecoveryRepository, rooms RoomLister) *StartRecovery {
@@ -48,7 +50,7 @@ func (r *StartRecovery) Run(ctx context.Context) {
 	defer ticker.Stop()
 	for {
 		if _, err := r.Recover(ctx); err != nil && ctx.Err() == nil {
-			slog.Warn("Recover interrupted live starts", "err", err)
+			slog.Warn("Recover live sessions without a room", "err", err)
 		}
 		select {
 		case <-ctx.Done():
@@ -58,12 +60,15 @@ func (r *StartRecovery) Run(ctx context.Context) {
 	}
 }
 
-// Recover 메서드는 유예가 지났고 LiveKit에 방이 없는 생성 중 세션을 종료하고, 종료한 수를 반환한다.
-// LIVE_STARTED가 발행되지 않은 세션이므로 compensateFailedStart처럼 이벤트 없이 종료한다.
+// Recover returns the number of sessions it ended. A started broadcast must have no room in two consecutive
+// checks, because clients that reconnect after a LiveKit restart recreate the room. (Sean-mn, 2026-12-24T00:15:33Z)
 func (r *StartRecovery) Recover(ctx context.Context) (int, error) {
+	previouslyMissing := r.missing
+	r.missing = make(map[string]bool)
+
 	now := r.now().UTC()
 	findCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	sessions, err := r.repo.FindCreatingSessionsBefore(findCtx, now.Add(-startRecoveryGrace))
+	sessions, err := r.repo.FindActiveSessionsBefore(findCtx, now.Add(-startRecoveryGrace))
 	cancel()
 	if err != nil || len(sessions) == 0 {
 		return 0, err
@@ -91,8 +96,14 @@ func (r *StartRecovery) Recover(ctx context.Context) (int, error) {
 		if present[session.RoomName] {
 			continue
 		}
+		if session.StartedEventSentAt != nil {
+			r.missing[session.SessionID] = true
+			if !previouslyMissing[session.SessionID] {
+				continue
+			}
+		}
 		endCtx, endCancel := context.WithTimeout(ctx, 5*time.Second)
-		ok, err := r.repo.EndCreatingSession(endCtx, session.SessionID, now)
+		ok, err := r.end(endCtx, &session, now)
 		endCancel()
 		if err != nil {
 			failures = append(failures, fmt.Errorf("session %s: %w", session.SessionID, err))
@@ -100,8 +111,16 @@ func (r *StartRecovery) Recover(ctx context.Context) (int, error) {
 		}
 		if ok {
 			ended++
-			slog.Info("ended interrupted live start", "session_id", session.SessionID, "channel_id", session.ChannelID)
+			slog.Info("ended live session without a room", "session_id", session.SessionID, "channel_id", session.ChannelID)
 		}
 	}
 	return ended, errors.Join(failures...)
+}
+
+func (r *StartRecovery) end(ctx context.Context, session *Session, now time.Time) (bool, error) {
+	if session.StartedEventSentAt == nil {
+		// LIVE_STARTED was never published, so no LIVE_ENDED may follow. (Sean-mn, 2026-12-24T00:15:33Z)
+		return r.repo.EndCreatingSession(ctx, session.SessionID, now)
+	}
+	return FinishSession(ctx, r.repo, session, now)
 }
