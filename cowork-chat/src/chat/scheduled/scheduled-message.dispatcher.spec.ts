@@ -1,4 +1,10 @@
-import {ConflictException, ForbiddenException, ServiceUnavailableException} from '@nestjs/common';
+import {
+	ConflictException,
+	ForbiddenException,
+	HttpException,
+	HttpStatus,
+	ServiceUnavailableException,
+} from '@nestjs/common';
 import {Types} from 'mongoose';
 import {type ClaimedScheduledMessage} from './scheduled-message.repository.js';
 import {ScheduledMessageDispatcher} from './scheduled-message.dispatcher.js';
@@ -23,6 +29,7 @@ function scheduled(overrides: Partial<ClaimedScheduledMessage> = {}): ClaimedSch
 		status: 'DISPATCHING',
 		nextAttemptAt: NOW,
 		claimId: 'claim-1',
+		mayBePublished: false,
 		attempts: 0,
 		lastError: null,
 		failureReason: null,
@@ -183,6 +190,49 @@ describe('ScheduledMessageDispatcher', () => {
 
 			expect(repository.markRetry).toHaveBeenCalledWith(message._id, 'claim-1', expect.any(Date), expect.any(String));
 			expect(repository.deferPublish).not.toHaveBeenCalled();
+		});
+
+		describe('전송 간격이나 멘션 한도에 막히면', () => {
+			const tooMany = new HttpException('rate limited', HttpStatus.TOO_MANY_REQUESTS);
+
+			it.each([
+				['전송 간격', slowmodeService],
+				['멘션 한도', tagSpamService],
+			])('%s: 보내지 않았으므로 수정하거나 취소할 수 있게 대기 상태로 되돌린다', async (_label, limiter) => {
+				const message = scheduled();
+				repository.claimDue.mockResolvedValueOnce([message]);
+				limiter.reserve.mockRejectedValue(tooMany);
+
+				await dispatcher.runCycle(NOW);
+
+				expect(chatMessageProducer.sendMessage).not.toHaveBeenCalled();
+				expect(repository.markRetry).toHaveBeenCalledWith(message._id, 'claim-1', expect.any(Date), '429 rate limited');
+				expect(repository.deferPublish).not.toHaveBeenCalled();
+			});
+
+			it('멘션 한도에 막히면 먼저 잡은 전송 간격 예약을 푼다', async () => {
+				repository.claimDue.mockResolvedValueOnce([scheduled()]);
+				slowmodeService.reserve.mockResolvedValue('slowmode');
+				tagSpamService.reserve.mockRejectedValue(tooMany);
+
+				await dispatcher.runCycle(NOW);
+
+				expect(slowmodeService.release).toHaveBeenCalledWith('slowmode');
+			});
+		});
+
+		it.each([
+			['전송 간격 제한', () => slowmodeService.reserve.mockRejectedValue(new HttpException('slowmode', HttpStatus.TOO_MANY_REQUESTS))],
+			['발행 전 검사의 일시 오류', () => chatService.requireSendable.mockRejectedValue(new ServiceUnavailableException())],
+		])('앞선 시도에서 발행했을 수 있는 예약은 %s에도 발송 중으로 둔다', async (_label, fail) => {
+			const message = scheduled({mayBePublished: true});
+			repository.claimDue.mockResolvedValueOnce([message]);
+			fail();
+
+			await dispatcher.runCycle(NOW);
+
+			expect(repository.deferPublish).toHaveBeenCalledWith(message._id, 'claim-1', expect.any(Date), expect.any(String));
+			expect(repository.markRetry).not.toHaveBeenCalled();
 		});
 
 		it('권한 projection이 준비되지 않았으면 예약을 점유하지 않는다', async () => {

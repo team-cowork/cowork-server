@@ -88,7 +88,7 @@ describe('scheduled message policy', () => {
 			['TARGET', new ForbiddenException(), 'DM_BLOCKED'],
 			['TARGET', new NotFoundException(), 'CHANNEL_NOT_FOUND'],
 			['TARGET', new ConflictException(), 'CHANNEL_ARCHIVED'],
-			['PUBLISH', new BadRequestException(), 'TOO_MANY_MENTIONS'],
+			['RATE_LIMIT', new BadRequestException(), 'TOO_MANY_MENTIONS'],
 		])('%s 단계의 %p는 실패 사유 %s로 바꾼다', (stage, error, reason) => {
 			expect(decideDispatchOutcome(stage, error, message, after(1000))).toEqual({kind: 'FAIL', reason});
 		});
@@ -96,7 +96,7 @@ describe('scheduled message policy', () => {
 		it.each<[DispatchStage, Error]>([
 			['MESSAGE_SEND', new ServiceUnavailableException()],
 			['TARGET', new ServiceUnavailableException()],
-			['PUBLISH', new HttpException('slowmode', HttpStatus.TOO_MANY_REQUESTS)],
+			['RATE_LIMIT', new HttpException('slowmode', HttpStatus.TOO_MANY_REQUESTS)],
 			['PUBLISH', new Error('kafka unavailable')],
 		])('%s 단계의 일시 오류 %p는 다시 시도한다', (stage, error) => {
 			expect(decideDispatchOutcome(stage, error, message, after(1000))).toEqual({kind: 'RETRY', nextAttemptAt: after(1000 + 5000)});
