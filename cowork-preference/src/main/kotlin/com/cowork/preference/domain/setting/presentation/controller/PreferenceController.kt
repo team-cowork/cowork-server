@@ -56,6 +56,7 @@ class PreferenceController(
 
     @GetMapping("/definitions")
     @ApiOperation(summary = "일반 설정 항목 목록 조회", description = "리소스별 설정 항목", tags = ["preference"])
+    @ApiResponse(status = 200, description = "리소스별 설정 항목 목록", inferReturnType = true)
     @ApiResponse(status = 400, description = "잘못된 요청")
     @ApiResponse(status = 401, description = "액세스 토큰이 없거나 유효하지 않음")
     @ApiResponse(status = 503, description = "서비스를 일시적으로 사용할 수 없음")
@@ -63,6 +64,7 @@ class PreferenceController(
 
     @GetMapping("/role-permissions")
     @ApiOperation(summary = "역할 권한 목록 조회", description = "배열 순서가 화면 표시 순서", tags = ["preference"])
+    @ApiResponse(status = 200, description = "그룹별 역할 권한 목록", inferReturnType = true)
     @ApiResponse(status = 400, description = "잘못된 요청")
     @ApiResponse(status = 401, description = "액세스 토큰이 없거나 유효하지 않음")
     @ApiResponse(status = 429, description = "요청 한도 초과")

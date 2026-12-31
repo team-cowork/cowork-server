@@ -61,9 +61,6 @@ class PreferenceOpenApiCustomizer : OpenApiDocumentCustomizer {
             val schema = when (status) {
                 "200", "201" -> {
                     val media = (response["content"] as? Map<*, *>)?.get("application/json") as? Map<*, *>
-                    listResponseDescriptions[id]?.let { description ->
-                        replace("paths", path, method, "responses", status, "description", value = description)
-                    }
                     val data = if (id == WebhookController::getWebhooks.operationId) {
                         mapOf("type" to "array", "items" to schemaRef("Webhook"))
                     } else {

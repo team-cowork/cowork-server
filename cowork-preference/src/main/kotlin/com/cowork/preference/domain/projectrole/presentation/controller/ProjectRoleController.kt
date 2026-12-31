@@ -48,6 +48,7 @@ class ProjectRoleController(
 
     @GetMapping
     @ApiOperation(summary = "프로젝트 역할 목록 조회", description = "팀 멤버의 프로젝트 read 권한 필요", tags = ["project-role"])
+    @ApiResponse(status = 200, description = "프로젝트 역할 목록", inferReturnType = true)
     @ApiResponse(status = 400, description = "잘못된 요청")
     @ApiResponse(status = 401, description = "액세스 토큰이 없거나 유효하지 않음")
     @ApiResponse(status = 403, description = "접근 권한 없음")
@@ -111,6 +112,7 @@ class ProjectRoleController(
 
     @GetMapping("/members")
     @ApiOperation(summary = "프로젝트 멤버 역할 목록 조회", description = "팀 멤버의 프로젝트 read 권한 필요", tags = ["project-role"])
+    @ApiResponse(status = 200, description = "프로젝트 멤버 역할 목록", inferReturnType = true)
     @ApiResponse(status = 400, description = "잘못된 요청")
     @ApiResponse(status = 401, description = "액세스 토큰이 없거나 유효하지 않음")
     @ApiResponse(status = 403, description = "접근 권한 없음")

@@ -50,6 +50,7 @@ class AccountRoleController(
 ) {
     @GetMapping
     @ApiOperation(summary = "전역 역할 목록 조회", tags = ["account-role"])
+    @ApiResponse(status = 200, description = "성공", inferReturnType = true)
     @ApiResponse(status = 400, description = "잘못된 입력")
     @ApiResponse(status = 401, description = "인증 필요")
     @ApiResponse(status = 403, description = "권한 없음")
@@ -59,6 +60,7 @@ class AccountRoleController(
 
     @GetMapping("/me")
     @ApiOperation(summary = "내 부여 역할 ID 조회", tags = ["account-role"])
+    @ApiResponse(status = 200, description = "성공", inferReturnType = true)
     @ApiResponse(status = 400, description = "잘못된 입력")
     @ApiResponse(status = 401, description = "인증 필요")
     @ApiResponse(status = 403, description = "권한 없음")
@@ -72,6 +74,7 @@ class AccountRoleController(
         description = "본인 조회 또는 manage_account_roles 권한 필요",
         tags = ["account-role"],
     )
+    @ApiResponse(status = 200, description = "성공", inferReturnType = true)
     @ApiResponse(status = 400, description = "잘못된 입력")
     @ApiResponse(status = 401, description = "인증 필요")
     @ApiResponse(status = 403, description = "권한 없음")
