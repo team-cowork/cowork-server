@@ -32,7 +32,7 @@ If the user's message names PR numbers (for example `$review-open-prs 412 415`),
 
 Skip your own PRs and draft PRs. Do nothing on them, even when the user named the number, and list them in the report as skipped.
 
-A PR is yours only when its `author` is your login. Do not look at commit authors. `pr-gatekeeper-bot` often opens PRs on a person's behalf, so the commits carry that person's name while the author is the bot. Review such a PR like any other, even when the commits are yours: the team reviews bot-opened PRs, and the commit author applies the fixes.
+A PR is yours only when its `author` is your login. Do not look at commit authors. Review a PR that another account opened like any other, even when the commits are yours.
 
 ## Step 2 — Follow up on your own comments
 
