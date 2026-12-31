@@ -16,7 +16,7 @@
 
 - Kotlin / Java 27 / Spring Boot
 - Gradle
-- Spring Data JPA / MySQL / Flyway
+- Spring Data JPA / OpenFeign QueryDSL (KSP) / MySQL / Flyway
 - Spring Kafka
 
 ## 포트

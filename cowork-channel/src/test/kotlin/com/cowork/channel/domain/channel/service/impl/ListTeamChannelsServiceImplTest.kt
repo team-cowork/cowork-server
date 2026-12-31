@@ -7,49 +7,60 @@ import com.cowork.channel.domain.channel.repository.ChannelRepository
 import com.cowork.channel.domain.channel.service.TeamPermissionService
 import com.cowork.channel.domain.channelRolePolicy.service.ChannelMessageReadPolicyEvaluator
 import com.cowork.channel.global.policy.TeamAgentAccess
+import io.kotest.core.spec.style.DescribeSpec
+import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Test
 
-class ListTeamChannelsServiceImplTest {
+class ListTeamChannelsServiceImplTest :
+    DescribeSpec({
+        lateinit var channelRepository: ChannelRepository
+        lateinit var evaluator: ChannelMessageReadPolicyEvaluator
+        lateinit var teamAgentAccess: TeamAgentAccess
+        lateinit var service: ListTeamChannelsServiceImpl
 
-    private val channelRepository = mockk<ChannelRepository>()
-    private val teamPermissionService = mockk<TeamPermissionService>()
-    private val evaluator = mockk<ChannelMessageReadPolicyEvaluator>()
-    private val teamAgentAccess = mockk<TeamAgentAccess>()
-    private val service =
-        ListTeamChannelsServiceImpl(channelRepository, teamPermissionService, evaluator, teamAgentAccess)
+        beforeEach {
+            channelRepository = mockk()
+            evaluator = mockk()
+            teamAgentAccess = mockk()
+            val teamPermissionService = mockk<TeamPermissionService>()
+            every { teamPermissionService.requireTeamMember(10L, 42L) } returns Unit
+            service = ListTeamChannelsServiceImpl(channelRepository, teamPermissionService, evaluator, teamAgentAccess)
+        }
 
-    @Test
-    fun `에이전트 접근이 차단된 팀의 채널 목록은 비어 있음`() {
-        every { teamPermissionService.requireTeamMember(10L, 42L) } returns Unit
-        every { teamAgentAccess.isAllowed(10L) } returns false
+        describe("ListTeamChannelsServiceImpl 클래스의 execute 메서드는") {
+            context("팀에서 에이전트 접근을 차단하면") {
+                it("채널을 조회하지 않고 빈 목록을 반환한다") {
+                    every { teamAgentAccess.isAllowed(10L) } returns false
 
-        assertEquals(emptyList<Channel>(), service.execute(42L, 10L, isAgent = true))
-        verify(exactly = 0) { channelRepository.findActiveByTeamIdOrderByPositionAscIdAsc(any()) }
-    }
+                    val result = service.execute(42L, 10L, isAgent = true)
 
-    @Test
-    fun `listTeamChannels는 공개 및 가입한 비공개 채널만 반환함`() {
-        val channel = Channel(
-            id = 1L,
-            teamId = 10L,
-            name = "general",
-            type = ChannelType.TEXT,
-            viewType = ChannelViewType.TEXT,
-            description = null,
-            isPrivate = false,
-            createdBy = 1L,
-        )
-        every { teamPermissionService.requireTeamMember(10L, 42L) } returns Unit
-        every { channelRepository.findActiveByTeamIdOrderByPositionAscIdAsc(10L) } returns listOf(channel)
-        every { evaluator.filterReadable(10L, 42L, listOf(channel)) } returns listOf(channel)
+                    result.shouldBeEmpty()
+                    verify(exactly = 0) { channelRepository.findActiveByTeam(any(), any()) }
+                }
+            }
 
-        val result = service.execute(42L, 10L)
+            context("활성 채널 중 일부만 읽을 수 있으면") {
+                it("읽을 수 있는 채널만 반환한다") {
+                    val channel = Channel(
+                        id = 1L,
+                        teamId = 10L,
+                        name = "일반",
+                        type = ChannelType.TEXT,
+                        viewType = ChannelViewType.TEXT,
+                        description = null,
+                        createdBy = 1L,
+                    )
+                    val channels = listOf(channel, mockk<Channel>())
+                    every { channelRepository.findActiveByTeam(10L) } returns channels
+                    every { evaluator.filterReadable(10L, 42L, channels) } returns listOf(channel)
 
-        assertEquals(listOf(1L), result.map { it.id })
-        verify { channelRepository.findActiveByTeamIdOrderByPositionAscIdAsc(10L) }
-    }
-}
+                    val result = service.execute(42L, 10L)
+
+                    result shouldBe listOf(channel)
+                }
+            }
+        }
+    })

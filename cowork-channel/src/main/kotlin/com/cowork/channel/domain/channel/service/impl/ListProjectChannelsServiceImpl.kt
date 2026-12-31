@@ -32,7 +32,7 @@ class ListProjectChannelsServiceImpl(
         }
         val teamId = projection.teamId
         teamPermissionService.requireTeamMember(teamId, userId)
-        val structurallyVisible = channelRepository.findActiveByProjectIdAndTeamIdOrderByIdAsc(projectId, teamId)
+        val structurallyVisible = channelRepository.findActiveByProject(teamId, projectId)
         return channelMessageReadPolicyEvaluator.filterReadable(teamId, userId, structurallyVisible).map {
             ChannelResponse.of(it)
         }

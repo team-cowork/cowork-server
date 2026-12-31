@@ -3,11 +3,10 @@ package com.cowork.channel.domain.channel.service.impl
 import com.cowork.channel.domain.channel.presentation.data.response.ArchivedChannelPageResponse
 import com.cowork.channel.domain.channel.presentation.data.response.ChannelResponse
 import com.cowork.channel.domain.channel.repository.ChannelRepository
-import com.cowork.channel.domain.channel.repository.LikePattern
+import com.cowork.channel.domain.channel.repository.custom.ArchivedChannelCursor
 import com.cowork.channel.domain.channel.service.SearchArchivedChannelsService
 import com.cowork.channel.domain.channel.service.TeamPermissionService
 import com.cowork.channel.domain.channelRolePolicy.service.ChannelMessageReadPolicyEvaluator
-import org.springframework.data.domain.Limit
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -38,30 +37,26 @@ class SearchArchivedChannelsServiceImpl(
             throw ExpectedException("조회 크기는 1 이상 100 이하여야 합니다.", HttpStatus.BAD_REQUEST)
         }
         teamPermissionService.requireTeamMember(teamId, userId)
-        val position = cursor?.let(::decode)
         val archived = channelRepository.searchArchived(
             teamId,
             channelId,
             projectId,
-            q?.trim()?.ifEmpty { null }?.let(LikePattern::escape),
-            position?.archivedAt,
-            position?.id,
-            Limit.of(size),
+            q?.trim()?.ifEmpty { null },
+            cursor?.let(::decode),
+            size,
         )
         val nextCursor = archived.takeIf { it.size == size }?.last()
-            ?.let { encode(CursorPosition(checkNotNull(it.archivedAt), it.id)) }
+            ?.let { encode(ArchivedChannelCursor(checkNotNull(it.archivedAt), it.id)) }
         val readable = channelMessageReadPolicyEvaluator.filterReadable(teamId, userId, archived)
         return ArchivedChannelPageResponse(readable.map(ChannelResponse::of), nextCursor)
     }
 
-    private data class CursorPosition(val archivedAt: LocalDateTime, val id: Long)
-
-    private fun encode(position: CursorPosition): String =
+    private fun encode(position: ArchivedChannelCursor): String =
         Base64.getUrlEncoder().withoutPadding().encodeToString("${position.archivedAt},${position.id}".toByteArray())
 
-    private fun decode(cursor: String): CursorPosition = try {
+    private fun decode(cursor: String): ArchivedChannelCursor = try {
         val (archivedAt, id) = String(Base64.getUrlDecoder().decode(cursor)).split(',', limit = 2)
-        CursorPosition(LocalDateTime.parse(archivedAt), id.toLong())
+        ArchivedChannelCursor(LocalDateTime.parse(archivedAt), id.toLong())
     } catch (exception: IllegalArgumentException) {
         throw invalidCursor()
     } catch (exception: DateTimeParseException) {

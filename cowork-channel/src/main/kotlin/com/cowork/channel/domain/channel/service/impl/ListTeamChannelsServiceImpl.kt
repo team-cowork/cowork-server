@@ -22,7 +22,7 @@ class ListTeamChannelsServiceImpl(
         teamPermissionService.requireTeamMember(teamId, userId)
         if (isAgent && !teamAgentAccess.isAllowed(teamId)) return emptyList()
 
-        val structurallyVisible = channelRepository.findActiveByTeamIdOrderByPositionAscIdAsc(teamId)
+        val structurallyVisible = channelRepository.findActiveByTeam(teamId)
         return channelMessageReadPolicyEvaluator.filterReadable(teamId, userId, structurallyVisible)
     }
 }

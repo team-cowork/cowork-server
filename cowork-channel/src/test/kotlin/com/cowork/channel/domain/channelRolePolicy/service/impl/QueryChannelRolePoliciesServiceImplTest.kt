@@ -7,105 +7,82 @@ import com.cowork.channel.domain.channel.repository.ChannelRepository
 import com.cowork.channel.domain.channel.service.ChannelAccessGuard
 import com.cowork.channel.domain.channel.service.TeamPermissionService
 import com.cowork.channel.domain.channel.service.support.ChannelPermissionSupport
-import com.cowork.channel.domain.channelRolePolicy.projection.ChannelRolePolicyProjection
 import com.cowork.channel.domain.channelRolePolicy.projection.ChannelRolePolicyProjectionRepository
-import com.cowork.channel.domain.channelRolePolicy.projection.TeamRoleProjection
-import com.cowork.channel.domain.channelRolePolicy.projection.TeamRoleProjectionRepository
+import com.cowork.channel.domain.channelRolePolicy.repository.custom.ChannelRolePolicyRow
 import com.cowork.channel.global.projection.ProjectionReadinessGate
+import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.core.spec.style.DescribeSpec
+import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertThrows
-import org.junit.jupiter.api.Test
 import org.springframework.http.HttpStatus
 import team.themoment.sdk.exception.ExpectedException
 import tools.jackson.databind.json.JsonMapper
-import java.time.Instant
 import java.util.Optional
 
-class QueryChannelRolePoliciesServiceImplTest {
-    private val channelRepository = mockk<ChannelRepository>()
-    private val accessGuard = ChannelAccessGuard(channelRepository)
-    private val teamPermissionService = mockk<TeamPermissionService>(relaxed = true)
-    private val permissionSupport = mockk<ChannelPermissionSupport>(relaxed = true)
-    private val policyRepository = mockk<ChannelRolePolicyProjectionRepository>()
-    private val roleRepository = mockk<TeamRoleProjectionRepository>()
-    private val readinessGate = mockk<ProjectionReadinessGate>(relaxed = true)
-    private val service = QueryChannelRolePoliciesServiceImpl(
-        accessGuard,
-        teamPermissionService,
-        permissionSupport,
-        policyRepository,
-        roleRepository,
-        readinessGate,
-        JsonMapper.builder().build(),
-    )
-    private val occurredAt = Instant.parse("2026-08-30T01:00:00Z")
-
-    @Test
-    fun `정책 목록을 role priority 내림차순과 roleId 오름차순으로 반환함`() {
-        val channel = channel()
-        every { channelRepository.findById(3L) } returns Optional.of(channel)
-        every { policyRepository.findAllByTeamIdAndChannelIdAndDeletedFalse(10L, 3L) } returns listOf(
-            policy(9L, false),
-            policy(2L, true),
-            policy(1L, true),
-        )
-        every { roleRepository.findAllByTeamIdAndRoleIdInAndDeletedFalse(10L, setOf(1L, 2L, 9L)) } returns listOf(
-            role(9L, 1),
-            role(2L, 100),
-            role(1L, 100),
+class QueryChannelRolePoliciesServiceImplTest :
+    DescribeSpec({
+        lateinit var teamPermissionService: TeamPermissionService
+        lateinit var permissionSupport: ChannelPermissionSupport
+        lateinit var policyRepository: ChannelRolePolicyProjectionRepository
+        lateinit var service: QueryChannelRolePoliciesServiceImpl
+        val channel = Channel(
+            id = 3L,
+            teamId = 10L,
+            name = "일반",
+            type = ChannelType.TEXT,
+            viewType = ChannelViewType.TEXT,
+            description = null,
+            createdBy = 7L,
         )
 
-        val result = service.execute(7L, 3L)
-
-        assertEquals(listOf(1L, 2L, 9L), result.map { it.roleId })
-        assertEquals(listOf(100, 100, 1), result.map { it.priority })
-        assertEquals(mapOf("message_read" to false, "message_send" to true), result.last().permissions)
-        verify { teamPermissionService.requireTeamMember(10L, 7L) }
-        verify { permissionSupport.requireRolePolicyAccess(channel, 7L) }
-    }
-
-    @Test
-    fun `탈퇴한 channel creator도 정책 목록을 조회할 수 없음`() {
-        val channel = channel()
-        every { channelRepository.findById(3L) } returns Optional.of(channel)
-        every { teamPermissionService.requireTeamMember(10L, 7L) } throws
-            ExpectedException("팀 멤버만 접근할 수 있습니다.", HttpStatus.FORBIDDEN)
-
-        val exception = assertThrows(ExpectedException::class.java) {
-            service.execute(7L, 3L)
+        beforeEach {
+            val channelRepository = mockk<ChannelRepository>()
+            every { channelRepository.findById(3L) } returns Optional.of(channel)
+            teamPermissionService = mockk(relaxed = true)
+            permissionSupport = mockk(relaxed = true)
+            policyRepository = mockk()
+            service = QueryChannelRolePoliciesServiceImpl(
+                ChannelAccessGuard(channelRepository),
+                teamPermissionService,
+                permissionSupport,
+                policyRepository,
+                mockk<ProjectionReadinessGate>(relaxed = true),
+                JsonMapper.builder().build(),
+            )
         }
 
-        assertEquals(HttpStatus.FORBIDDEN, exception.statusCode)
-        verify(exactly = 0) { permissionSupport.requireRolePolicyAccess(any(), any()) }
-        verify(exactly = 0) { policyRepository.findAllByTeamIdAndChannelIdAndDeletedFalse(any(), any()) }
-    }
+        describe("QueryChannelRolePoliciesServiceImpl 클래스의 execute 메서드는") {
+            context("팀 멤버에게 정책 조회 권한이 있으면") {
+                it("조회 순서를 유지하고 각 역할의 권한을 변환한다") {
+                    every { policyRepository.findActivePolicies(10L, 3L) } returns listOf(
+                        ChannelRolePolicyRow(2L, 100, """{"message_read":true}"""),
+                        ChannelRolePolicyRow(9L, 100, """{"message_send":true}"""),
+                        ChannelRolePolicyRow(1L, 1, """{"message_read":false,"message_send":true}"""),
+                    )
 
-    private fun channel() = Channel(
-        id = 3L,
-        teamId = 10L,
-        name = "general",
-        type = ChannelType.TEXT,
-        viewType = ChannelViewType.TEXT,
-        description = null,
-        createdBy = 7L,
-    )
+                    val result = service.execute(7L, 3L)
 
-    private fun policy(roleId: Long, read: Boolean) = ChannelRolePolicyProjection(
-        policyKey = "policy:10:3:$roleId",
-        teamId = 10L,
-        channelId = 3L,
-        roleId = roleId,
-        permissionsJson = """{"message_read":$read,"message_send":true}""",
-        sourceOccurredAt = occurredAt,
-    )
+                    result.map { it.roleId } shouldBe listOf(2L, 9L, 1L)
+                    result.map { it.priority } shouldBe listOf(100, 100, 1)
+                    result.last().permissions shouldBe mapOf("message_read" to false, "message_send" to true)
+                    verify { teamPermissionService.requireTeamMember(10L, 7L) }
+                    verify { permissionSupport.requireRolePolicyAccess(channel, 7L) }
+                }
+            }
 
-    private fun role(roleId: Long, priority: Int) = TeamRoleProjection(
-        roleId = roleId,
-        teamId = 10L,
-        priority = priority,
-        sourceOccurredAt = occurredAt,
-    )
-}
+            context("채널 생성자가 팀을 탈퇴했으면") {
+                it("역할 정책을 조회하기 전에 요청을 거부한다") {
+                    every { teamPermissionService.requireTeamMember(10L, 7L) } throws
+                        ExpectedException("팀 멤버만 접근할 수 있습니다.", HttpStatus.FORBIDDEN)
+
+                    val error = shouldThrow<ExpectedException> { service.execute(7L, 3L) }
+
+                    error.statusCode shouldBe HttpStatus.FORBIDDEN
+                    verify(exactly = 0) { permissionSupport.requireRolePolicyAccess(any(), any()) }
+                    verify(exactly = 0) { policyRepository.findActivePolicies(any(), any()) }
+                }
+            }
+        }
+    })
