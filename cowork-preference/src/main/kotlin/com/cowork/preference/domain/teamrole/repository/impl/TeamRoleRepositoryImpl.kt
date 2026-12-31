@@ -9,6 +9,7 @@ import com.cowork.preference.global.json.readJsonObject
 import kotlinx.coroutines.flow.singleOrNull
 import kotlinx.coroutines.flow.toList
 import org.vaxcer.core.Repository
+import org.vaxcer.data.Comparison
 import org.vaxcer.data.DatabaseClient
 import org.vaxcer.data.Row
 import org.vaxcer.data.SortOrder
@@ -26,6 +27,7 @@ internal class TeamRoleRepositoryImpl(private val databaseClient: DatabaseClient
             { TeamRolePermissions.fromStored(readJsonObject(it)) },
         )
     }
+    private val deletedTeams = databaseClient.deletedTeams()
 
     override suspend fun ensureDefaultRole(teamId: Long): TeamRoleDefinition? = databaseClient.sql(
         """
@@ -74,11 +76,7 @@ internal class TeamRoleRepositoryImpl(private val databaseClient: DatabaseClient
         .bind(1, if (owner) "owner" else "admin")
         .map(roles.rowMapper).oneOrNull()
 
-    override suspend fun isTeamDeleted(teamId: Long): Boolean = databaseClient.sql(
-        "SELECT EXISTS (SELECT 1 FROM tb_team_role_domain_tombstones WHERE team_id = $1) AS deleted",
-    )
-        .bind(0, teamId)
-        .map { it.get<Boolean>("deleted") }.one()
+    override suspend fun isTeamDeleted(teamId: Long): Boolean = deletedTeams.findById(teamId) != null
 
     override suspend fun markTeamDeleted(teamId: Long, occurredAt: Instant) {
         databaseClient.sql(
@@ -110,21 +108,20 @@ internal class TeamRoleRepositoryImpl(private val databaseClient: DatabaseClient
         where(TeamRoleDefinition::id, roleId)
     }.singleOrNull()
 
-    override suspend fun existsByTeamIdAndName(teamId: Long, name: String): Boolean = databaseClient.sql(
-        "SELECT EXISTS (SELECT 1 FROM tb_team_role_definitions WHERE team_id = $1 AND name = $2)",
-    ).bind(0, teamId).bind(1, name).mapTo<Boolean>().one()
+    override suspend fun existsByTeamIdAndName(teamId: Long, name: String): Boolean = roles.count {
+        where(TeamRoleDefinition::teamId, teamId)
+        where(TeamRoleDefinition::name, name)
+    } > 0
 
     override suspend fun existsByTeamIdAndNameExceptId(teamId: Long, name: String, roleId: Long): Boolean =
-        databaseClient.sql(
-            """
-            SELECT EXISTS (
-                SELECT 1
-                FROM tb_team_role_definitions
-                WHERE team_id = $1 AND name = $2 AND id <> $3
-                  AND is_default = (SELECT is_default FROM tb_team_role_definitions WHERE id = $3)
-            )
-            """.trimIndent(),
-        ).bind(0, teamId).bind(1, name).bind(2, roleId).mapTo<Boolean>().one()
+        roles.count {
+            where(TeamRoleDefinition::teamId, teamId)
+            where(TeamRoleDefinition::name, name)
+            where(TeamRoleDefinition::id, Comparison.NE, roleId)
+            whereIn(TeamRoleDefinition::isDefault, roles, TeamRoleDefinition::isDefault) {
+                where(TeamRoleDefinition::id, roleId)
+            }
+        } > 0
 
     override suspend fun insertRole(
         teamId: Long,

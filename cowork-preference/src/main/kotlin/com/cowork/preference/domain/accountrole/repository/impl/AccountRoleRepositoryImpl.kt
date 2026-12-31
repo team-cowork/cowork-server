@@ -11,7 +11,6 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.serialization.json.JsonObject
 import org.vaxcer.core.Repository
 import org.vaxcer.data.DatabaseClient
-import org.vaxcer.data.SqlJson
 
 @Repository
 class AccountRoleRepositoryImpl(private val databaseClient: DatabaseClient) : AccountRoleRepository {
@@ -37,23 +36,21 @@ class AccountRoleRepositoryImpl(private val databaseClient: DatabaseClient) : Ac
 
     override suspend fun findPolicyRolesByAccountId(accountId: Long): List<PolicyRole> = databaseClient.sql(
         """
-        SELECT r.id, r.name, r.is_default, r.permissions FROM tb_account_role_definitions r
+        SELECT r.* FROM tb_account_role_definitions r
         WHERE NOT r.deleted AND (r.is_default OR EXISTS (
             SELECT 1 FROM tb_account_role_assignments a
             WHERE a.role_id = r.id AND a.account_id = :accountId AND NOT a.deleted
         ))
         ORDER BY r.id
         """.trimIndent(),
-    ).bind("accountId", accountId).map { row ->
+    ).bind("accountId", accountId).map(roleDefinitions.rowMapper).list().map { role ->
         PolicyRole(
-            roleId = row.get<Long>("id"),
-            roleName = row.get<String>("name"),
-            permissions = readJsonObject(row.get<SqlJson>("permissions").text).mapValues { (_, value) ->
-                value.booleanOrNull() ?: false
-            },
-            isDefault = row.get<Boolean>("is_default"),
+            roleId = role.id,
+            roleName = role.name,
+            permissions = role.permissions.mapValues { (_, value) -> value.booleanOrNull() ?: false },
+            isDefault = role.isDefault,
         )
-    }.list()
+    }
 
     override suspend fun create(name: String, permissions: JsonObject): AccountRoleDefinition = databaseClient.sql(
         "INSERT INTO tb_account_role_definitions (name, permissions) VALUES (:name, :permissions::jsonb) RETURNING *",

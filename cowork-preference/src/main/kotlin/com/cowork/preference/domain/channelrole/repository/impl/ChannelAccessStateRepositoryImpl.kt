@@ -1,35 +1,50 @@
 package com.cowork.preference.domain.channelrole.repository.impl
 
+import com.cowork.preference.domain.access.projection.channel.entity.ChannelLifecycleProjection
 import com.cowork.preference.domain.channelrole.model.ChannelAccessPermissions
+import com.cowork.preference.domain.channelrole.model.ChannelRolePolicyState
 import com.cowork.preference.domain.channelrole.repository.ChannelAccessStateRepository
 import com.cowork.preference.domain.teamrole.repository.impl.TeamAccessInputs
-import com.cowork.preference.global.json.booleanOrNull
 import com.cowork.preference.global.json.readJsonObject
 import com.cowork.preference.global.messaging.event.PreferenceEvent
 import com.cowork.preference.global.messaging.event.PreferenceTopics
 import com.cowork.preference.global.outbox.repository.PreferenceOutboxRepository
+import kotlinx.coroutines.flow.singleOrNull
+import kotlinx.coroutines.flow.toList
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.vaxcer.core.Repository
+import org.vaxcer.data.Comparison
 import org.vaxcer.data.DatabaseClient
 import org.vaxcer.data.SqlJson
-import java.time.OffsetDateTime
+import java.time.Instant
 
 @Repository
 internal class ChannelAccessStateRepositoryImpl(
     private val databaseClient: DatabaseClient,
     private val preferenceOutboxRepository: PreferenceOutboxRepository,
 ) : ChannelAccessStateRepository {
+    private val channelProjections = databaseClient.table(
+        "tb_channel_lifecycle_projections",
+        ChannelLifecycleProjection::channelId,
+    )
+
+    private val policies = databaseClient.channelRolePolicies()
+
+    private val states = databaseClient.table(
+        "tb_channel_access_states",
+        primaryKey = listOf(ChannelState::channelId, ChannelState::accountId),
+    ) {
+        json(ChannelState::permissions, JsonObject::toString, ::readJsonObject)
+    }
+
     override suspend fun refreshChannel(channelId: Long) {
-        val teamId =
-            databaseClient.sql(
-                "SELECT team_id FROM tb_channel_lifecycle_projections WHERE channel_id = $1 AND team_id IS NOT NULL",
-            )
-                .bind(0, channelId)
-                .mapTo<Long>().oneOrNull()
-                ?: return
+        val teamId = channelProjections.find {
+            where(ChannelLifecycleProjection::channelId, channelId)
+            where(ChannelLifecycleProjection::teamId, Comparison.NE, null)
+        }.singleOrNull()?.teamId ?: return
         refresh(teamId, channelId, null)
     }
 
@@ -37,37 +52,23 @@ internal class ChannelAccessStateRepositoryImpl(
 
     private suspend fun refresh(teamId: Long, channelId: Long?, accountId: Long?) {
         // The caller's ordered outbox transaction serializes recomputation, so an older decision cannot be published last.
-        val channels = databaseClient.sql(
-            "SELECT channel_id, deleted, is_private, channel_type FROM tb_channel_lifecycle_projections " +
-                "WHERE team_id = $1 AND ($2::bigint IS NULL OR channel_id = $2) ORDER BY channel_id",
-        )
-            .bind(0, teamId)
-            .bindNullable(1, channelId)
-            .mapTo<Channel>().list()
+        val channels = channelProjections.find {
+            where(ChannelLifecycleProjection::teamId, teamId)
+            if (channelId != null) where(ChannelLifecycleProjection::channelId, channelId)
+            orderBy(ChannelLifecycleProjection::channelId)
+        }.toList()
         if (channels.isEmpty()) return
         val inputs = TeamAccessInputs.load(databaseClient, teamId, accountId)
-        val overwrites = databaseClient.sql(
-            "SELECT channel_id, role_id, permissions FROM tb_channel_role_policies " +
-                "WHERE team_id = $1 AND ($2::bigint IS NULL OR channel_id = $2)",
-        )
-            .bind(0, teamId)
-            .bindNullable(1, channelId)
-            .mapTo<Overwrite>().list().groupBy { it.channelId }
-            .mapValues { (_, rows) ->
-                rows.associate { overwrite ->
-                    overwrite.roleId to readJsonObject(overwrite.permissions.text)
-                        .mapNotNull { (key, value) -> value.booleanOrNull()?.let { key to it } }.toMap()
-                }
-            }
-        val existing = databaseClient.sql(
-            "SELECT * FROM tb_channel_access_states WHERE team_id = $1 " +
-                "AND ($2::bigint IS NULL OR channel_id = $2) AND ($3::bigint IS NULL OR account_id = $3)",
-        )
-            .bind(0, teamId)
-            .bindNullable(1, channelId)
-            .bindNullable(2, accountId)
-            .mapTo<ChannelState>().list()
-            .groupBy { it.channelId }
+        val overwrites = policies.find {
+            where(ChannelRolePolicyState::teamId, teamId)
+            if (channelId != null) where(ChannelRolePolicyState::channelId, channelId)
+        }.toList().groupBy { it.channelId }
+            .mapValues { (_, rows) -> rows.associate { it.roleId to it.overwrites() } }
+        val existing = states.find {
+            where(ChannelState::teamId, teamId)
+            if (channelId != null) where(ChannelState::channelId, channelId)
+            if (accountId != null) where(ChannelState::accountId, accountId)
+        }.toList().groupBy { it.channelId }
             .mapValues { (_, rows) -> rows.associateBy { it.accountId } }
         channels.forEach { channel ->
             val id = channel.channelId
@@ -100,11 +101,10 @@ internal class ChannelAccessStateRepositoryImpl(
         val permissions = JsonObject(result.permissions.mapValues { JsonPrimitive(it.value) })
         val membershipVersion = inputs.membershipVersion(accountId)
         val authorizationVersion = inputs.authorizationVersion(accountId)
-        if (previous != null && readJsonObject(previous.permissions.text) == permissions &&
+        if (previous != null && previous.permissions == permissions &&
             previous.canReadPrivate == result.readPrivate &&
-            previous.sourceMembershipVersion.toInstant() == membershipVersion.toInstant() &&
-            previous.sourceAuthorizationVersion?.toInstant() ==
-            authorizationVersion?.toInstant()
+            previous.sourceMembershipVersion == membershipVersion.toInstant() &&
+            previous.sourceAuthorizationVersion == authorizationVersion?.toInstant()
         ) {
             return
         }
@@ -130,7 +130,7 @@ internal class ChannelAccessStateRepositoryImpl(
             .bind(4, result.readPrivate)
             .bind(5, membershipVersion)
             .bindNullable(6, authorizationVersion)
-            .mapTo<ChannelState>().one()
+            .map(states.rowMapper).one()
         preferenceOutboxRepository.enqueue(event(state))
     }
 
@@ -141,36 +141,28 @@ internal class ChannelAccessStateRepositoryImpl(
         )
             .mapTo<Long>().list()
         teams.forEach { refreshTeam(it) }
-        val states = databaseClient.sql("SELECT * FROM tb_channel_access_states ORDER BY channel_id, account_id")
-            .mapTo<ChannelState>().list()
         // Changed pairs above were already published as live records; only the full replay carries the snapshot flag.
-        states.forEach { preferenceOutboxRepository.enqueue(event(it, snapshot = true)) }
+        states.find {
+            orderBy(ChannelState::channelId)
+            orderBy(ChannelState::accountId)
+        }.toList().forEach { preferenceOutboxRepository.enqueue(event(it, snapshot = true)) }
     }
 
     private data class ChannelState(
         val channelId: Long,
         val teamId: Long,
         val canReadPrivate: Boolean,
-        val permissions: SqlJson,
+        val permissions: JsonObject,
         val accountId: Long,
-        val sourceMembershipVersion: OffsetDateTime,
-        val sourceAuthorizationVersion: OffsetDateTime?,
-        val stateOccurredAt: OffsetDateTime,
+        val sourceMembershipVersion: Instant,
+        val sourceAuthorizationVersion: Instant?,
+        val stateOccurredAt: Instant,
     )
-
-    private data class Channel(
-        val channelId: Long,
-        val deleted: Boolean,
-        val isPrivate: Boolean,
-        val channelType: String,
-    )
-
-    private data class Overwrite(val channelId: Long, val roleId: Long, val permissions: SqlJson)
 
     private fun event(row: ChannelState, snapshot: Boolean = false): PreferenceEvent {
         val channelId = row.channelId
         val accountId = row.accountId
-        val version = row.stateOccurredAt.toInstant()
+        val version = row.stateOccurredAt
         return PreferenceEvent(
             PreferenceTopics.CHANNEL_ACCESS_STATE_TOPIC,
             "$channelId:$accountId",
@@ -179,10 +171,10 @@ internal class ChannelAccessStateRepositoryImpl(
                 put("channelId", channelId)
                 put("accountId", accountId)
                 put("teamId", row.teamId)
-                put("permissions", readJsonObject(row.permissions.text))
+                put("permissions", row.permissions)
                 put("readPrivate", row.canReadPrivate)
-                put("sourceMembershipVersion", row.sourceMembershipVersion.toInstant().toString())
-                put("sourceAuthorizationVersion", row.sourceAuthorizationVersion?.toInstant()?.toString())
+                put("sourceMembershipVersion", row.sourceMembershipVersion.toString())
+                put("sourceAuthorizationVersion", row.sourceAuthorizationVersion?.toString())
                 put("occurredAt", version.toString())
                 put("snapshot", snapshot)
             },

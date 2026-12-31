@@ -8,6 +8,8 @@ import com.cowork.preference.global.json.readJsonObject
 import com.cowork.preference.global.messaging.event.PreferenceEvent
 import com.cowork.preference.global.messaging.event.PreferenceTopics
 import com.cowork.preference.global.outbox.repository.PreferenceOutboxRepository
+import kotlinx.coroutines.flow.toList
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -23,15 +25,20 @@ internal class TeamAccessStateRepositoryImpl(
     private val databaseClient: DatabaseClient,
     private val preferenceOutboxRepository: PreferenceOutboxRepository,
 ) : TeamAccessStateRepository {
+    private val states = databaseClient.table(
+        "tb_team_access_states",
+        primaryKey = listOf(TeamState::teamId, TeamState::accountId),
+    ) {
+        json(TeamState::permissions, JsonObject::toString, ::readJsonObject)
+    }
+
     override suspend fun refresh(teamId: Long, accountId: Long?) {
         // The caller's ordered outbox transaction serializes recomputation, so an older decision cannot be published last.
         val inputs = TeamAccessInputs.load(databaseClient, teamId, accountId)
-        val existing = databaseClient.sql(
-            "SELECT * FROM tb_team_access_states WHERE team_id = $1 AND ($2::bigint IS NULL OR account_id = $2)",
-        )
-            .bind(0, teamId)
-            .bindNullable(1, accountId)
-            .mapTo<TeamState>().list().associateBy { it.accountId }
+        val existing = states.find {
+            where(TeamState::teamId, teamId)
+            if (accountId != null) where(TeamState::accountId, accountId)
+        }.toList().associateBy { it.accountId }
         (inputs.memberIds + existing.keys).sorted().forEach { memberId ->
             val membershipVersion = inputs.membershipVersion(memberId)
             val authorizationVersion = inputs.authorizationVersion(memberId)
@@ -43,7 +50,7 @@ internal class TeamAccessStateRepositoryImpl(
                 TeamAccessPermissions.baseGrants(roles, active).forEach { put(it, true) }
             }
             val previous = existing[memberId]
-            if (previous != null && readJsonObject(previous.permissions.text) == permissions &&
+            if (previous != null && previous.permissions == permissions &&
                 previous.sourceMembershipVersion.toInstant() ==
                 membershipVersion.toInstant() &&
                 previous.sourceAuthorizationVersion?.toInstant() ==
@@ -70,7 +77,7 @@ internal class TeamAccessStateRepositoryImpl(
                 .bind(2, SqlJson(permissions.toString()))
                 .bind(3, membershipVersion)
                 .bindNullable(4, authorizationVersion)
-                .mapTo<TeamState>().one()
+                .map(states.rowMapper).one()
             preferenceOutboxRepository.enqueue(event(state))
         }
     }
@@ -82,14 +89,15 @@ internal class TeamAccessStateRepositoryImpl(
         )
             .mapTo<Long>().list()
         teams.forEach { refresh(it) }
-        val states = databaseClient.sql("SELECT * FROM tb_team_access_states ORDER BY team_id, account_id")
-            .mapTo<TeamState>().list()
-        states.forEach { preferenceOutboxRepository.enqueue(event(it)) }
+        states.find {
+            orderBy(TeamState::teamId)
+            orderBy(TeamState::accountId)
+        }.toList().forEach { preferenceOutboxRepository.enqueue(event(it)) }
     }
 
     private data class TeamState(
         val teamId: Long,
-        val permissions: SqlJson,
+        val permissions: JsonObject,
         val accountId: Long,
         val sourceMembershipVersion: OffsetDateTime,
         val sourceAuthorizationVersion: OffsetDateTime?,
@@ -100,7 +108,7 @@ internal class TeamAccessStateRepositoryImpl(
         val teamId = row.teamId
         val accountId = row.accountId
         val version = row.stateOccurredAt.toInstant()
-        val permissions = readJsonObject(row.permissions.text)
+        val permissions = row.permissions
         val (teamKeys, baseGrants) = permissions.keys.partition { it in PermissionKeys.TEAM_SCOPED }
         return PreferenceEvent(
             PreferenceTopics.TEAM_ACCESS_STATE_TOPIC,

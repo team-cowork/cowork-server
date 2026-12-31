@@ -9,6 +9,7 @@ import com.cowork.preference.global.projection.checkpoint.ProjectionCheckpointRe
 import com.cowork.preference.global.projection.checkpoint.ProjectionPartitionRange
 import com.cowork.preference.global.projection.checkpoint.QuarantinedProjectionRecord
 import com.cowork.preference.global.projection.checkpoint.repository.ProjectionCheckpointRepository
+import kotlinx.coroutines.flow.toList
 import org.vaxcer.core.Repository
 import org.vaxcer.data.DatabaseClient
 
@@ -17,6 +18,15 @@ class ProjectionCheckpointRepositoryImpl(
     private val databaseClient: DatabaseClient,
     private val preferenceTransactionManager: PreferenceTransactionManager,
 ) : ProjectionCheckpointRepository {
+    private val checkpoints = databaseClient.table(
+        "tb_projection_consumer_checkpoints",
+        primaryKey = listOf(
+            ProjectionCheckpoint::consumerGroup,
+            ProjectionCheckpoint::topic,
+            ProjectionCheckpoint::partition,
+        ),
+        columns = mapOf(ProjectionCheckpoint::partition to "partition_id"),
+    )
 
     override suspend fun loadBarriers(consumerGroup: String, topic: String): Map<Int, ProjectionBarrier> =
         databaseClient.sql(
@@ -113,30 +123,10 @@ class ProjectionCheckpointRepositoryImpl(
         }
     }
 
-    override suspend fun load(consumerGroup: String, topic: String): Map<Int, ProjectionCheckpoint> =
-        databaseClient.sql(
-            """
-            SELECT partition_id, topic_id, next_offset, invalid_checkpoint_offset,
-                   invalid_record_offset, snapshot_completed_offset
-            FROM tb_projection_consumer_checkpoints
-            WHERE consumer_group = $1 AND topic = $2
-            """.trimIndent(),
-        )
-            .bind(0, consumerGroup)
-            .bind(1, topic)
-            .map { row ->
-                val partition = row.get<Int>("partition_id")
-                partition to ProjectionCheckpoint(
-                    consumerGroup = consumerGroup,
-                    topic = topic,
-                    partition = partition,
-                    nextOffset = row.get<Long>("next_offset"),
-                    topicId = row.get<String>("topic_id"),
-                    invalidCheckpointOffset = row.getOrNull<Long>("invalid_checkpoint_offset"),
-                    invalidRecordOffset = row.getOrNull<Long>("invalid_record_offset"),
-                    snapshotCompletedOffset = row.getOrNull<Long>("snapshot_completed_offset"),
-                )
-            }.list().toMap()
+    override suspend fun load(consumerGroup: String, topic: String): Map<Int, ProjectionCheckpoint> = checkpoints.find {
+        where(ProjectionCheckpoint::consumerGroup, consumerGroup)
+        where(ProjectionCheckpoint::topic, topic)
+    }.toList().associateBy { it.partition }
 
     private suspend fun upsertBarrier(
         consumerGroup: String,

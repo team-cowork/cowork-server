@@ -6,15 +6,18 @@ import com.cowork.preference.domain.access.projection.team.repository.TeamMember
 import kotlinx.coroutines.flow.singleOrNull
 import org.vaxcer.core.Repository
 import org.vaxcer.data.DatabaseClient
+import org.vaxcer.data.MappedTable
 import java.time.ZoneOffset
+
+internal fun DatabaseClient.teamMembers(): MappedTable<TeamMemberProjection> = table(
+    "tb_team_member_projections",
+    primaryKey = listOf(TeamMemberProjection::teamId, TeamMemberProjection::accountId),
+)
 
 @Repository
 internal class TeamMemberProjectionRepositoryImpl(private val databaseClient: DatabaseClient) :
     TeamMemberProjectionRepository {
-    private val members = databaseClient.table(
-        "tb_team_member_projections",
-        primaryKey = listOf(TeamMemberProjection::teamId, TeamMemberProjection::accountId),
-    )
+    private val members = databaseClient.teamMembers()
 
     override suspend fun apply(event: TeamMemberEvent): Boolean {
         val rows = databaseClient.sql(

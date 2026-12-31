@@ -3,18 +3,17 @@ package com.cowork.preference.domain.channelrole.repository.impl
 import com.cowork.preference.domain.channelrole.model.ChannelRolePermissionResolver
 import com.cowork.preference.domain.channelrole.model.ChannelRolePolicyState
 import com.cowork.preference.domain.channelrole.repository.ChannelRolePolicyRepository
-import com.cowork.preference.global.json.booleanOrNull
-import com.cowork.preference.global.json.readJsonObject
+import kotlinx.coroutines.flow.singleOrNull
+import kotlinx.coroutines.flow.toList
 import kotlinx.serialization.json.JsonObject
 import org.vaxcer.core.Repository
 import org.vaxcer.data.DatabaseClient
-import org.vaxcer.data.Row
 import org.vaxcer.data.SqlJson
-import java.time.OffsetDateTime
 
 @Repository
 internal class ChannelRolePolicyRepositoryImpl(private val databaseClient: DatabaseClient) :
     ChannelRolePolicyRepository {
+    private val policies = databaseClient.channelRolePolicies()
 
     override suspend fun canAccess(
         teamId: Long,
@@ -51,17 +50,11 @@ internal class ChannelRolePolicyRepositoryImpl(private val databaseClient: Datab
     }
 
     override suspend fun findPolicy(teamId: Long, channelId: Long, roleId: Long): ChannelRolePolicyState? =
-        databaseClient.sql(
-            """
-            SELECT team_id, channel_id, role_id, permissions, state_occurred_at
-            FROM tb_channel_role_policies
-            WHERE team_id = $1 AND channel_id = $2 AND role_id = $3
-            """.trimIndent(),
-        )
-            .bind(0, teamId)
-            .bind(1, channelId)
-            .bind(2, roleId)
-            .map { it.toPolicyState() }.oneOrNull()
+        policies.find {
+            where(ChannelRolePolicyState::teamId, teamId)
+            where(ChannelRolePolicyState::channelId, channelId)
+            where(ChannelRolePolicyState::roleId, roleId)
+        }.singleOrNull()
 
     override suspend fun upsertPolicy(
         teamId: Long,
@@ -104,7 +97,7 @@ internal class ChannelRolePolicyRepositoryImpl(private val databaseClient: Datab
         .bind(1, channelId)
         .bind(2, roleId)
         .bind(3, SqlJson(permissions.toString()))
-        .map { it.toPolicyState() }.one()
+        .map(policies.rowMapper).one()
 
     override suspend fun deletePolicy(teamId: Long, channelId: Long, roleId: Long): ChannelRolePolicyState =
         databaseClient.sql(
@@ -149,62 +142,35 @@ internal class ChannelRolePolicyRepositoryImpl(private val databaseClient: Datab
             .bind(0, teamId)
             .bind(1, channelId)
             .bind(2, roleId)
-            .map { it.toPolicyState() }.one()
+            .map(policies.rowMapper).one()
 
-    override suspend fun findPoliciesByRole(teamId: Long, roleId: Long): List<ChannelRolePolicyState> =
-        databaseClient.sql(
-            """
-            SELECT team_id, channel_id, role_id, permissions, state_occurred_at
-            FROM tb_channel_role_policies
-            WHERE team_id = $1 AND role_id = $2
-            ORDER BY channel_id
-            FOR UPDATE
-            """.trimIndent(),
-        )
-            .bind(0, teamId)
-            .bind(1, roleId)
-            .map { it.toPolicyState() }.list()
+    override suspend fun findPoliciesByRole(teamId: Long, roleId: Long): List<ChannelRolePolicyState> = policies.find {
+        where(ChannelRolePolicyState::teamId, teamId)
+        where(ChannelRolePolicyState::roleId, roleId)
+        orderBy(ChannelRolePolicyState::channelId)
+        forUpdate()
+    }.toList()
 
-    override suspend fun findPoliciesByTeam(teamId: Long): List<ChannelRolePolicyState> = databaseClient.sql(
-        """
-            SELECT team_id, channel_id, role_id, permissions, state_occurred_at
-            FROM tb_channel_role_policies
-            WHERE team_id = $1
-            ORDER BY channel_id, role_id
-            FOR UPDATE
-        """.trimIndent(),
-    )
-        .bind(0, teamId)
-        .map { it.toPolicyState() }.list()
+    override suspend fun findPoliciesByTeam(teamId: Long): List<ChannelRolePolicyState> = policies.find {
+        where(ChannelRolePolicyState::teamId, teamId)
+        orderBy(ChannelRolePolicyState::channelId)
+        orderBy(ChannelRolePolicyState::roleId)
+        forUpdate()
+    }.toList()
 
     override suspend fun findPoliciesByChannel(teamId: Long, channelId: Long): List<ChannelRolePolicyState> =
-        databaseClient.sql(
-            """
-            SELECT team_id, channel_id, role_id, permissions, state_occurred_at
-            FROM tb_channel_role_policies
-            WHERE team_id = $1 AND channel_id = $2
-            ORDER BY role_id
-            FOR UPDATE
-            """.trimIndent(),
-        )
-            .bind(0, teamId)
-            .bind(1, channelId)
-            .map { it.toPolicyState() }.list()
+        policies.find {
+            where(ChannelRolePolicyState::teamId, teamId)
+            where(ChannelRolePolicyState::channelId, channelId)
+            orderBy(ChannelRolePolicyState::roleId)
+            forUpdate()
+        }.toList()
 
     override suspend fun findOverwritesForRead(teamId: Long, channelId: Long): Map<Long, Map<String, Boolean>> =
-        databaseClient.sql(
-            """
-            SELECT role_id, permissions
-            FROM tb_channel_role_policies
-            WHERE team_id = $1 AND channel_id = $2
-            """.trimIndent(),
-        )
-            .bind(0, teamId)
-            .bind(1, channelId)
-            .map { row ->
-                row.get<Long>("role_id") to readJsonObject(row.get<SqlJson>("permissions").text)
-                    .mapNotNull { (key, value) -> value.booleanOrNull()?.let { key to it } }.toMap()
-            }.list().toMap()
+        policies.find {
+            where(ChannelRolePolicyState::teamId, teamId)
+            where(ChannelRolePolicyState::channelId, channelId)
+        }.toList().associate { it.roleId to it.overwrites() }
 
     override suspend fun findPolicyPage(
         afterTeamId: Long,
@@ -244,13 +210,5 @@ internal class ChannelRolePolicyRepositoryImpl(private val databaseClient: Datab
         .bind(1, afterChannelId)
         .bind(2, afterRoleId)
         .bind(3, limit)
-        .map { it.toPolicyState() }.list()
-
-    private fun Row.toPolicyState(): ChannelRolePolicyState = ChannelRolePolicyState(
-        teamId = get<Long>("team_id"),
-        channelId = get<Long>("channel_id"),
-        roleId = get<Long>("role_id"),
-        permissions = getOrNull<SqlJson>("permissions")?.text?.let(::readJsonObject),
-        stateOccurredAt = get<OffsetDateTime>("state_occurred_at").toInstant(),
-    )
+        .map(policies.rowMapper).list()
 }

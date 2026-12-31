@@ -273,7 +273,7 @@ class WebhookServiceTest {
         assertEquals(now.plusSeconds(20), failure.nextAllowedAt)
         assertTrue(committed)
         coEvery { operationRepository.findByActorIdAndIdempotencyKey(3, "cooldown") } returns
-            WebhookOperation(requestHash.captured, saved.captured, null, now)
+            WebhookOperation(3, "cooldown", requestHash.captured, saved.captured, null, now)
         coEvery { repository.now() } returns now.plusSeconds(90)
         val replay = runCatching {
             changeWebhookSecurityModeService.execute(
@@ -328,6 +328,8 @@ class WebhookServiceTest {
         val token = "original-secret"
         val hash = WebhookSecrets.hash("MODE:11:7:true")
         coEvery { operationRepository.findByActorIdAndIdempotencyKey(3, "retry") } returns WebhookOperation(
+            3,
+            "retry",
             hash,
             original.copy(isSecure = true).response(),
             secrets.encrypt(token, "3:retry:$hash"),
@@ -351,6 +353,8 @@ class WebhookServiceTest {
     fun `발급 후 정확히 24시간부터 보안 모드 재시도는 비밀키 없이 기존 결과만 반환한다`() = runBlocking {
         val hash = WebhookSecrets.hash("MODE:11:7:true")
         coEvery { operationRepository.findByActorIdAndIdempotencyKey(3, "expired") } returns WebhookOperation(
+            3,
+            "expired",
             hash,
             original.copy(isSecure = true).response(),
             secrets.encrypt("expired-secret", "3:expired:$hash"),
@@ -377,7 +381,7 @@ class WebhookServiceTest {
             original.copy(isSecure = true, secretHash = arg(3))
         }
         coEvery { operationRepository.save(3, "create-once", any(), any(), any()) } coAnswers {
-            operation = WebhookOperation(arg(2), arg(3), arg(4), now)
+            operation = WebhookOperation(arg(0), arg(1), arg(2), arg(3), arg(4), now)
         }
         val input = buildJsonObject {
             put("name", "bot")
@@ -419,6 +423,8 @@ class WebhookServiceTest {
         val hash = WebhookSecrets.hash("MODE:11:7:true")
         val oldResponse = JsonObject(original.copy(isSecure = true).response() - "executionId")
         coEvery { operationRepository.findByActorIdAndIdempotencyKey(3, "before-uuid") } returns WebhookOperation(
+            3,
+            "before-uuid",
             hash,
             oldResponse,
             null,
@@ -444,6 +450,8 @@ class WebhookServiceTest {
     fun `실행 ID가 폐기된 보안 모드 재시도는 이전 URL과 비밀키를 반환하지 않는다`() = runBlocking {
         val hash = WebhookSecrets.hash("MODE:11:7:true")
         coEvery { operationRepository.findByActorIdAndIdempotencyKey(3, "obsolete") } returns WebhookOperation(
+            3,
+            "obsolete",
             hash,
             original.copy(isSecure = true).response(),
             secrets.encrypt("old-secret", "3:obsolete:$hash"),
@@ -473,7 +481,7 @@ class WebhookServiceTest {
             current.copy(executionId = nextExecutionId, updatedAt = now.plusNanos(1000)).also { current = it }
         }
         coEvery { operationRepository.save(3, "rotate", any(), any(), null) } coAnswers {
-            operation = WebhookOperation(arg(2), arg(3), null, now)
+            operation = WebhookOperation(arg(0), arg(1), arg(2), arg(3), null, now)
         }
         val first = rotateWebhookExecutionIdService.execute(11, 7, requester, "rotate")
         val retry = rotateWebhookExecutionIdService.execute(11, 7, requester, "rotate")
@@ -509,6 +517,8 @@ class WebhookServiceTest {
     fun `다른 재발급이나 삭제로 폐기된 재발급 키는 다시 회전하지 않고 거절한다`() = runBlocking {
         val hash = WebhookSecrets.hash("ROTATE_EXECUTION_ID:11:7")
         coEvery { operationRepository.findByActorIdAndIdempotencyKey(3, "old-rotation") } returns WebhookOperation(
+            3,
+            "old-rotation",
             hash,
             original.response(),
             null,
@@ -531,7 +541,7 @@ class WebhookServiceTest {
         coEvery { operationRepository.findByActorIdAndIdempotencyKey(3, "create-obsolete") } coAnswers { operation }
         coEvery { repository.create(11, 3, any(), null) } returns original
         coEvery { operationRepository.save(3, "create-obsolete", any(), any(), null) } coAnswers {
-            operation = WebhookOperation(arg(2), arg(3), null, now)
+            operation = WebhookOperation(arg(0), arg(1), arg(2), arg(3), null, now)
         }
         val input = buildJsonObject { put("name", "bot") }
         createWebhookService.execute(11, requester, input, "create-obsolete")
@@ -664,7 +674,7 @@ class WebhookServiceTest {
         val hash = WebhookSecrets.hash("ROTATE_EXECUTION_ID:11:7")
         val saved = original.response()
         coEvery { operationRepository.findByActorIdAndIdempotencyKey(3, "signed-replay") } returns
-            WebhookOperation(hash, saved, null, now)
+            WebhookOperation(3, "signed-replay", hash, saved, null, now)
         val first = rotateWebhookExecutionIdService.execute(11, 7, requester, "signed-replay")
         val newSigner = WebhookUrlSigner(Base64.getEncoder().encodeToString(ByteArray(32) { 9 }))
         configureServices(newSigner)
@@ -703,7 +713,7 @@ class WebhookServiceTest {
     @Test
     fun `같은 key의 다른 요청은 409로 거부한다`() = runBlocking {
         coEvery { operationRepository.findByActorIdAndIdempotencyKey(3, "reused") } returns
-            WebhookOperation("different", emptyJsonObject, null, now)
+            WebhookOperation(3, "reused", "different", emptyJsonObject, null, now)
         val failure = runCatching {
             changeWebhookSecurityModeService.execute(
                 11,
