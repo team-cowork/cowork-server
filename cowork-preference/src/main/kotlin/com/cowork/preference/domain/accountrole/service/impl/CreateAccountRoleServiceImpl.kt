@@ -10,8 +10,8 @@ import com.cowork.preference.domain.accountrole.service.CreateAccountRoleService
 import com.cowork.preference.global.outbox.repository.PreferenceOutboxRepository
 import com.cowork.preference.global.security.RequesterContext
 import com.cowork.preference.global.validation.requireValid
-import io.vaxcer.core.Service
 import jakarta.validation.Validator
+import org.vaxcer.core.Service
 
 @Service
 class CreateAccountRoleServiceImpl(

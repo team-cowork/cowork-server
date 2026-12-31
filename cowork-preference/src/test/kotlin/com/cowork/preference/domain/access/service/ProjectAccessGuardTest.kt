@@ -12,7 +12,6 @@ import com.cowork.preference.domain.projectrole.model.ProjectRoleDefinition
 import com.cowork.preference.domain.projectrole.repository.ProjectRoleRepository
 import com.cowork.preference.domain.teamrole.model.TeamRoleDefinition
 import com.cowork.preference.domain.teamrole.repository.TeamRoleRepository
-import com.cowork.preference.global.json.jsonMapper
 import com.cowork.preference.global.projection.readiness.ProjectionReadinessView
 import com.cowork.preference.global.security.RequesterContext
 import io.kotest.assertions.throwables.shouldNotThrowAny
@@ -24,7 +23,8 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.time.Instant
 
 private const val PROJECT_ID = 7L
@@ -104,7 +104,7 @@ class ProjectAccessGuardTest :
                         fixture.guard.requireRoleCreation(
                             PROJECT_ID,
                             MEMBER,
-                            jsonMapper.createObjectNode().put("write", true),
+                            buildJsonObject { put("write", true) },
                         )
                     }
                 }
@@ -114,21 +114,21 @@ class ProjectAccessGuardTest :
                         fixture.guard.requireRoleCreation(
                             PROJECT_ID,
                             MEMBER,
-                            jsonMapper.createObjectNode().put("write", true),
+                            buildJsonObject { put("write", true) },
                         )
                     }
                     shouldNotThrowAny {
                         fixture.guard.requireRoleCreation(
                             PROJECT_ID,
                             MEMBER,
-                            jsonMapper.createObjectNode().put("read", true),
+                            buildJsonObject { put("read", true) },
                         )
                     }
                 }
                 it("기존 역할을 할당할 때도 권한 범위를 확인한다") {
                     fixture.stubTeamRoles(manageRoles = true)
                     coEvery { fixture.roles.findRole(PROJECT_ID, "writer") } returns
-                        ProjectRoleDefinition(PROJECT_ID, "writer", jsonMapper.createObjectNode().put("write", true))
+                        ProjectRoleDefinition(PROJECT_ID, "writer", buildJsonObject { put("write", true) })
                     shouldThrow<ResourceAccessDeniedException> {
                         fixture.guard.requireRoleAssignment(PROJECT_ID, MEMBER, "writer", TARGET_ID)
                     }
@@ -136,7 +136,7 @@ class ProjectAccessGuardTest :
                 it("일반 역할 관리자는 거부 정책 제거로 권한을 복구할 수 없다") {
                     fixture.stubTeamRoles(manageRoles = true)
                     coEvery { fixture.roles.findRole(PROJECT_ID, "deny") } returns
-                        ProjectRoleDefinition(PROJECT_ID, "deny", jsonMapper.createObjectNode().put("read", false))
+                        ProjectRoleDefinition(PROJECT_ID, "deny", buildJsonObject { put("read", false) })
                     shouldThrow<ResourceAccessDeniedException> {
                         fixture.guard.requireRoleRemoval(PROJECT_ID, MEMBER, "deny", TARGET_ID)
                     }
@@ -153,12 +153,12 @@ class ProjectAccessGuardTest :
                         coEvery { fixture.roles.effectivePermissions(PROJECT_ID, MEMBER.userId) } returns
                             ProjectPermissions(read = true)
                         coEvery { fixture.roles.findRole(PROJECT_ID, "deny") } returns
-                            ProjectRoleDefinition(PROJECT_ID, "deny", jsonMapper.createObjectNode().put("read", false))
+                            ProjectRoleDefinition(PROJECT_ID, "deny", buildJsonObject { put("read", false) })
                         coEvery { fixture.roles.findRole(PROJECT_ID, "manager") } returns
                             ProjectRoleDefinition(
                                 PROJECT_ID,
                                 "manager",
-                                jsonMapper.createObjectNode().put("manage", true),
+                                buildJsonObject { put("manage", true) },
                             )
                     }
 

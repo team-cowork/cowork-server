@@ -10,11 +10,6 @@ import com.cowork.preference.global.projection.checkpoint.QuarantinedProjectionR
 import com.cowork.preference.global.projection.checkpoint.repository.ProjectionCheckpointRepository
 import com.cowork.preference.global.projection.readiness.ProjectionReadiness
 import com.cowork.preference.global.projection.snapshot.ProjectionSnapshotCompletion
-import io.vaxcer.data.kafka.InvalidKafkaCheckpointException
-import io.vaxcer.data.kafka.KafkaCheckpointSubscription
-import io.vaxcer.data.kafka.KafkaTopicInspector
-import io.vaxcer.data.kafka.KafkaTopicState
-import io.vaxcer.messaging.SubscriptionStoppedObserver
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -30,6 +25,11 @@ import org.apache.kafka.clients.consumer.ConsumerRebalanceListener
 import org.apache.kafka.clients.consumer.ConsumerRecord
 import org.apache.kafka.common.TopicPartition
 import org.apache.kafka.common.Uuid
+import org.vaxcer.data.kafka.InvalidKafkaCheckpointException
+import org.vaxcer.data.kafka.KafkaCheckpointSubscription
+import org.vaxcer.data.kafka.KafkaTopicInspector
+import org.vaxcer.data.kafka.KafkaTopicState
+import org.vaxcer.messaging.SubscriptionStoppedObserver
 import kotlin.time.Duration.Companion.seconds
 
 class ProjectionStateConsumer(

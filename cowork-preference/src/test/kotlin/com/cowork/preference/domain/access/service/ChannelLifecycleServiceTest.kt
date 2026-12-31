@@ -5,7 +5,7 @@ import com.cowork.preference.domain.access.projection.channel.model.ChannelLifec
 import com.cowork.preference.domain.access.projection.channel.repository.ChannelLifecycleProjectionRepository
 import com.cowork.preference.domain.channelrole.model.ChannelRolePolicyState
 import com.cowork.preference.domain.channelrole.repository.ChannelRolePolicyRepository
-import com.cowork.preference.global.json.jsonMapper
+import com.cowork.preference.global.json.integerOrNull
 import com.cowork.preference.global.json.validationValue
 import com.cowork.preference.global.messaging.event.PreferenceEvent
 import com.cowork.preference.global.messaging.event.PreferenceTopics
@@ -15,12 +15,13 @@ import io.mockk.coVerify
 import io.mockk.mockk
 import io.mockk.slot
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
-import tools.jackson.databind.node.ObjectNode
 import java.time.Instant
 
 class ChannelLifecycleServiceTest {
@@ -54,10 +55,10 @@ class ChannelLifecycleServiceTest {
             val stateEvents = events.captured.toList()
             assertEquals(2, stateEvents.size)
             assertTrue(stateEvents.all { it.topic == PreferenceTopics.CHANNEL_ROLE_POLICY_STATE_TOPIC })
-            assertTrue(stateEvents.all { it.payload.get("permissions").validationValue() == null })
+            assertTrue(stateEvents.all { it.payload["permissions"].validationValue() == null })
             assertEquals(
                 setOf(ROLE_ID, OTHER_ROLE_ID),
-                stateEvents.map { it.payload.get("roleId")?.takeIf { it.isNumber }?.longValue() }.toSet(),
+                stateEvents.map { it.payload["roleId"].integerOrNull() }.toSet(),
             )
         }
 
@@ -127,7 +128,7 @@ class ChannelLifecycleServiceTest {
             teamId = TEAM_ID,
             channelId = CHANNEL_ID,
             roleId = roleId,
-            permissions = jsonMapper.createObjectNode().put("message_read", true),
+            permissions = buildJsonObject { put("message_read", true) },
             stateOccurredAt = Instant.parse("2026-08-30T01:00:00Z"),
         )
 

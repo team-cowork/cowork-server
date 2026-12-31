@@ -1,6 +1,6 @@
 package com.cowork.preference.domain.channelrole.command.model
 
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.JsonObject
 import java.time.Instant
 
 data class ChannelRolePolicyCommand(
@@ -13,6 +13,6 @@ data class ChannelRolePolicyCommand(
     val roleId: Long,
     val actorId: Long,
     val actorMembershipVersion: Instant,
-    val permissions: ObjectNode?,
+    val permissions: JsonObject?,
     val submittedAt: Instant,
 )

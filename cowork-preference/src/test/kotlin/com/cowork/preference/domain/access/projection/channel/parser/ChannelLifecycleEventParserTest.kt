@@ -1,10 +1,10 @@
 package com.cowork.preference.domain.access.projection.channel.parser
 
 import com.cowork.preference.domain.access.projection.channel.model.ChannelLifecycleRecordDecision
-import com.cowork.preference.global.json.jsonMapper
 import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
+import org.vaxcer.web.json.KotlinxJsonCodec
 import java.math.BigInteger
 
 private fun json(vararg overrides: Pair<String, Any?>): String {
@@ -18,7 +18,7 @@ private fun json(vararg overrides: Pair<String, Any?>): String {
         "archived" to true,
     )
     overrides.forEach { (key, value) -> if (value == null) fields.remove(key) else fields[key] = value }
-    return jsonMapper.writeValueAsString(fields)
+    return KotlinxJsonCodec().write(fields).decodeToString()
 }
 
 class ChannelLifecycleEventParserTest :

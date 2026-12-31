@@ -9,15 +9,15 @@ import com.cowork.preference.domain.access.presentation.authorizationStatus
 import com.cowork.preference.global.coroutine.runCatchingCancellable
 import com.cowork.preference.global.logging.logger
 import com.cowork.preference.global.security.RequesterContext
-import io.vaxcer.openapi.ApiOperation
-import io.vaxcer.openapi.ApiResponse
-import io.vaxcer.openapi.Schema
-import io.vaxcer.web.annotation.Controller
-import io.vaxcer.web.annotation.GetMapping
-import io.vaxcer.web.annotation.RequestMapping
-import io.vaxcer.web.annotation.RequestParam
-import io.vaxcer.web.http.HttpStatus
-import io.vaxcer.web.http.ResponseEntity
+import org.vaxcer.openapi.ApiOperation
+import org.vaxcer.openapi.ApiResponse
+import org.vaxcer.openapi.Schema
+import org.vaxcer.web.annotation.Controller
+import org.vaxcer.web.annotation.GetMapping
+import org.vaxcer.web.annotation.RequestMapping
+import org.vaxcer.web.annotation.RequestParam
+import org.vaxcer.web.http.HttpStatus
+import org.vaxcer.web.http.ResponseEntity
 
 @Controller
 @RequestMapping("/preferences/permissions")

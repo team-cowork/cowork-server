@@ -3,9 +3,9 @@ package com.cowork.preference.domain.teamrole.repository.impl
 import com.cowork.preference.domain.access.permission.PolicyRole
 import com.cowork.preference.domain.teamrole.model.TeamRolePermissions
 import com.cowork.preference.global.json.readJsonObject
-import io.vaxcer.data.DatabaseClient
-import io.vaxcer.data.Row
-import io.vaxcer.data.SqlJson
+import org.vaxcer.data.DatabaseClient
+import org.vaxcer.data.Row
+import org.vaxcer.data.SqlJson
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneOffset

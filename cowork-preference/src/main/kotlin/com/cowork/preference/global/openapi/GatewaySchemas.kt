@@ -11,8 +11,8 @@ import com.cowork.preference.domain.setting.model.SettingGroupDefinition
 import com.cowork.preference.domain.setting.model.SettingMetadata
 import com.cowork.preference.domain.webhook.presentation.data.request.UpdateWebhookRequest
 import com.cowork.preference.domain.webhook.validation.WebhookInput
-import io.vaxcer.openapi.OpenApiDocument
-import io.vaxcer.web.http.StandardHttpStatus
+import org.vaxcer.openapi.OpenApiDocument
+import org.vaxcer.web.http.StandardHttpStatus
 
 internal typealias GatewaySchema = Map<String, Any?>
 

@@ -15,13 +15,14 @@ import com.cowork.preference.domain.channelrole.model.ChannelRolePermissionResol
 import com.cowork.preference.domain.channelrole.repository.ChannelRolePolicyRepository
 import com.cowork.preference.domain.projectrole.repository.ProjectRoleRepository
 import com.cowork.preference.domain.teamrole.repository.TeamRoleRepository
-import com.cowork.preference.global.json.jsonMapper
+import com.cowork.preference.global.json.booleanOrNull
 import com.cowork.preference.global.logging.logger
 import com.cowork.preference.global.outbox.repository.PreferenceOutboxRepository
 import com.cowork.preference.global.projection.readiness.ProjectionReadiness
-import io.vaxcer.core.Qualifier
-import io.vaxcer.core.Service
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import org.vaxcer.core.Qualifier
+import org.vaxcer.core.Service
 import java.time.Instant
 
 @Service
@@ -81,7 +82,7 @@ class InitialResourceAccessService(
                 return skip("Creator no longer has channel management permission")
             }
             if (survivingOverwrites.any { overwrite ->
-                    overwrite.permissions.propertyNames().any { !allowed(it) }
+                    overwrite.permissions.keys.any { !allowed(it) }
                 }
             ) {
                 return skip("Creator does not hold the remaining overwrite permissions")
@@ -97,7 +98,7 @@ class InitialResourceAccessService(
                     ChannelRolePermissionResolver.RolePermission(
                         role.isDefault,
                         role.permissions[accessPermission] == true,
-                        overwrites[role.id]?.permissions?.get(accessPermission)?.booleanValueOpt()?.orElse(null),
+                        overwrites[role.id]?.permissions?.get(accessPermission).booleanOrNull(),
                     )
                 },
                 accessPermission,
@@ -157,7 +158,7 @@ class InitialResourceAccessService(
         projectRoleRepository.insertRole(
             event.projectId,
             INITIAL_PROJECT_ROLE_NAME,
-            jsonMapper.createObjectNode().put("read", true),
+            buildJsonObject { put("read", true) },
             0,
         )
         projectRoleRepository.assignRole(seed.accountId, event.projectId, INITIAL_PROJECT_ROLE_NAME)

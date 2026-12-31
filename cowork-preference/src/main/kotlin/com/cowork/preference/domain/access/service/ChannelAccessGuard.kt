@@ -9,8 +9,8 @@ import com.cowork.preference.domain.access.projection.team.repository.TeamMember
 import com.cowork.preference.domain.channelrole.repository.ChannelRolePolicyRepository
 import com.cowork.preference.global.projection.readiness.ProjectionReadinessView
 import com.cowork.preference.global.security.RequesterContext
-import io.vaxcer.core.Component
-import io.vaxcer.core.Qualifier
+import org.vaxcer.core.Component
+import org.vaxcer.core.Qualifier
 
 /**
  * 채널 범위 Preference API의 접근 권한을 cowork-channel의 `ChannelPermissionSupport` 기준으로 검증한다.

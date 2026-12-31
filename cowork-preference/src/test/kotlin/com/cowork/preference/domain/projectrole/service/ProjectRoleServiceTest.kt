@@ -19,15 +19,16 @@ import com.cowork.preference.domain.projectrole.service.impl.RevokeProjectRoleSe
 import com.cowork.preference.domain.teamrole.model.TeamRoleDefinition
 import com.cowork.preference.domain.teamrole.repository.TeamRoleRepository
 import com.cowork.preference.global.database.PreferenceTransactionManager
-import com.cowork.preference.global.json.jsonMapper
 import com.cowork.preference.global.projection.readiness.ProjectionReadinessView
 import com.cowork.preference.global.security.RequesterContext
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
-import io.vaxcer.web.validation.JakartaBodyValidator
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -35,14 +36,14 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
-import tools.jackson.databind.node.ObjectNode
+import org.vaxcer.web.validation.JakartaBodyValidator
 import java.time.Instant
 
 class ProjectRoleServiceTest {
 
     private val projectId = 3L
     private val roleName = "Reviewer"
-    private val permissions = jsonMapper.createObjectNode().put("write", true)
+    private val permissions = buildJsonObject { put("write", true) }
     private val requester = RequesterContext(217L)
     private val targetId = 218L
     private val teamId = 5L
@@ -208,7 +209,7 @@ class ProjectRoleServiceTest {
     fun `역할 해제 실행 전에 같은 이름으로 거부 역할이 생기면 본인 역할도 제거하지 않는다`() = runBlocking {
         coEvery { repository.findRole(projectId, roleName) } returns null
         guard.requireRoleRemoval(projectId, requester, roleName, requester.userId)
-        replaceRoleOnTransactionEntry(jsonMapper.createObjectNode().put("read", false))
+        replaceRoleOnTransactionEntry(buildJsonObject { put("read", false) })
 
         assertThrows<ResourceAccessDeniedException> {
             revokeProjectRoleService.execute(requester.userId, projectId, roleName, requester)
@@ -223,7 +224,7 @@ class ProjectRoleServiceTest {
         coEvery { repository.findRole(projectId, roleName) } returns
             ProjectRoleDefinition(projectId, roleName, permissions)
         guard.requireRoleDeletion(projectId, requester, roleName)
-        replaceRoleOnTransactionEntry(jsonMapper.createObjectNode().put("write", false))
+        replaceRoleOnTransactionEntry(buildJsonObject { put("write", false) })
 
         val result = runCatching { deleteProjectRoleService.execute(projectId, roleName, requester) }
 
@@ -250,7 +251,7 @@ class ProjectRoleServiceTest {
         coVerify(exactly = 0) { initialAccess.claim(any(), any()) }
     }
 
-    private fun replaceRoleOnTransactionEntry(currentPermissions: ObjectNode) {
+    private fun replaceRoleOnTransactionEntry(currentPermissions: JsonObject) {
         coEvery { transactionManager.write<Unit>(any<suspend () -> Unit>()) } coAnswers {
             coEvery { repository.findRole(projectId, roleName) } returns
                 ProjectRoleDefinition(projectId, roleName, currentPermissions)
@@ -263,7 +264,7 @@ class ProjectRoleServiceTest {
         coEvery { repository.findRole(projectId, roleName) } returns
             ProjectRoleDefinition(projectId, roleName, permissions)
         guard.requireRoleAssignment(projectId, requester, roleName, targetId)
-        replaceRoleOnTransactionEntry(jsonMapper.createObjectNode().put("manage", true))
+        replaceRoleOnTransactionEntry(buildJsonObject { put("manage", true) })
 
         val result = runCatching { assignProjectRoleService.execute(targetId, projectId, roleName, requester) }
 

@@ -22,14 +22,21 @@ import com.cowork.preference.domain.teamrole.model.TeamRoleDefinition
 import com.cowork.preference.domain.teamrole.repository.TeamRoleAssignmentRepository
 import com.cowork.preference.domain.teamrole.repository.TeamRoleRepository
 import com.cowork.preference.global.database.PreferenceTransactionManager
-import com.cowork.preference.global.json.jsonMapper
+import com.cowork.preference.global.json.booleanOrNull
+import com.cowork.preference.global.json.stringOrNull
 import com.cowork.preference.global.messaging.command.model.CommandQuarantineRecord
 import com.cowork.preference.global.messaging.event.PreferenceEvent
 import com.cowork.preference.global.outbox.repository.PreferenceOutboxRepository
 import com.cowork.preference.global.projection.readiness.ProjectionReadinessView
-import io.vaxcer.core.Component
-import io.vaxcer.core.Qualifier
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
+import org.vaxcer.core.Component
+import org.vaxcer.core.Qualifier
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 
@@ -219,9 +226,9 @@ class ChannelRolePolicyCommandProcessor(
             command.roleId,
         )?.permissions
         val grants = PermissionKeys.CHANNEL_SCOPED.filter { permission ->
-            command.permissions?.get(permission)?.booleanValueOpt()?.orElse(null)
+            command.permissions?.get(permission).booleanOrNull()
                 ?: (
-                    currentOverwrite?.get(permission)?.takeUnless { it.isNull }?.booleanValue() == false ||
+                    currentOverwrite?.get(permission).booleanOrNull() == false ||
                         (command.permissions == null && target.permissions[permission] == true)
                     )
         }
@@ -250,34 +257,34 @@ class ChannelRolePolicyCommandProcessor(
             snapshot = false,
         )
         val occurredAt = now()
-        val result = baseResult(command.envelope(), "SUCCEEDED", occurredAt)
-            .set("permissions", permissions?.deepCopy())
-            .putNull("error")
-            .set(
-                "projection",
-                jsonMapper.createObjectNode()
-                    .put("key", stateEvent.key)
-                    .put("occurredAt", state.stateOccurredAt.toString())
-                    .put("deleted", permissions == null),
-            )
+        val result = commandResult(command.envelope(), "SUCCEEDED", occurredAt) {
+            put("permissions", permissions ?: JsonNull)
+            put("error", JsonNull)
+            putJsonObject("projection") {
+                put("key", stateEvent.key)
+                put("occurredAt", state.stateOccurredAt.toString())
+                put("deleted", permissions == null)
+            }
+        }
         return CommandOutcome(listOf(stateEvent), result, occurredAt)
     }
 
     private fun rejected(envelope: ChannelRolePolicyCommandEnvelope, code: String, message: String): CommandOutcome {
         val occurredAt = now()
-        val result = baseResult(envelope, "FAILED", occurredAt)
-            .putNull("permissions")
-            .putNull("projection")
-            .set(
-                "error",
-                jsonMapper.createObjectNode().put("code", code).put("message", normalizedErrorMessage(message)),
-            )
+        val result = commandResult(envelope, "FAILED", occurredAt) {
+            put("permissions", JsonNull)
+            put("projection", JsonNull)
+            putJsonObject("error") {
+                put("code", code)
+                put("message", normalizedErrorMessage(message))
+            }
+        }
         return CommandOutcome(emptyList(), result, occurredAt)
     }
 
-    private suspend fun replay(operationId: String, storedResult: ObjectNode) {
-        val result = storedResult.deepCopy().put("operationId", operationId)
-        val occurredAt = Instant.parse(result.get("occurredAt")?.stringValue(null))
+    private suspend fun replay(operationId: String, storedResult: JsonObject) {
+        val result = JsonObject(storedResult + ("operationId" to JsonPrimitive(operationId)))
+        val occurredAt = Instant.parse(result["occurredAt"].stringOrNull())
         preferenceOutboxRepository.enqueue(
             ChannelRolePolicyEvents.channelRolePolicyCommandResult(operationId, result, occurredAt),
         )
@@ -294,21 +301,24 @@ class ChannelRolePolicyCommandProcessor(
         )
     }
 
-    private fun baseResult(
+    private fun commandResult(
         envelope: ChannelRolePolicyCommandEnvelope,
         status: String,
         occurredAt: Instant,
-    ): ObjectNode = jsonMapper.createObjectNode()
-        .put("schemaVersion", ChannelRolePolicyCommandContract.SCHEMA_VERSION)
-        .put("operationId", envelope.operationId)
-        .put("idempotencyKey", envelope.idempotencyKey)
-        .put("requestHash", envelope.requestHash)
-        .put("commandType", envelope.commandType.name)
-        .put("teamId", envelope.teamId)
-        .put("channelId", envelope.channelId)
-        .put("roleId", envelope.roleId)
-        .put("status", status)
-        .put("occurredAt", occurredAt.toString())
+        details: JsonObjectBuilder.() -> Unit,
+    ): JsonObject = buildJsonObject {
+        put("schemaVersion", ChannelRolePolicyCommandContract.SCHEMA_VERSION)
+        put("operationId", envelope.operationId)
+        put("idempotencyKey", envelope.idempotencyKey)
+        put("requestHash", envelope.requestHash)
+        put("commandType", envelope.commandType.name)
+        put("teamId", envelope.teamId)
+        put("channelId", envelope.channelId)
+        put("roleId", envelope.roleId)
+        put("status", status)
+        put("occurredAt", occurredAt.toString())
+        details()
+    }
 
     private fun ProcessedChannelRolePolicyCommand.matches(command: ChannelRolePolicyCommand): Boolean =
         actorId == command.actorId &&
@@ -349,7 +359,7 @@ class ChannelRolePolicyCommandProcessor(
 
     private data class CommandOutcome(
         val stateEvents: List<PreferenceEvent>,
-        val result: ObjectNode,
+        val result: JsonObject,
         val occurredAt: Instant,
     )
 

@@ -4,18 +4,19 @@ import com.cowork.preference.domain.access.permission.PolicyRole
 import com.cowork.preference.domain.accountrole.entity.AccountRoleAssignment
 import com.cowork.preference.domain.accountrole.entity.AccountRoleDefinition
 import com.cowork.preference.domain.accountrole.repository.AccountRoleRepository
+import com.cowork.preference.global.json.booleanOrNull
 import com.cowork.preference.global.json.readJsonObject
-import io.vaxcer.core.Repository
-import io.vaxcer.data.DatabaseClient
-import io.vaxcer.data.SqlJson
 import kotlinx.coroutines.flow.singleOrNull
 import kotlinx.coroutines.flow.toList
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.JsonObject
+import org.vaxcer.core.Repository
+import org.vaxcer.data.DatabaseClient
+import org.vaxcer.data.SqlJson
 
 @Repository
 class AccountRoleRepositoryImpl(private val databaseClient: DatabaseClient) : AccountRoleRepository {
     private val roleDefinitions = databaseClient.table("tb_account_role_definitions", AccountRoleDefinition::id) {
-        json(AccountRoleDefinition::permissions, ObjectNode::toString, ::readJsonObject)
+        json(AccountRoleDefinition::permissions, JsonObject::toString, ::readJsonObject)
     }
 
     private val assignments = databaseClient.table(
@@ -47,19 +48,18 @@ class AccountRoleRepositoryImpl(private val databaseClient: DatabaseClient) : Ac
         PolicyRole(
             roleId = row.get<Long>("id"),
             roleName = row.get<String>("name"),
-            permissions = readJsonObject(row.get<SqlJson>("permissions").text).properties().associate { (key, value) ->
-                key to
-                    value.booleanValue(false)
+            permissions = readJsonObject(row.get<SqlJson>("permissions").text).mapValues { (_, value) ->
+                value.booleanOrNull() ?: false
             },
             isDefault = row.get<Boolean>("is_default"),
         )
     }.list()
 
-    override suspend fun create(name: String, permissions: ObjectNode): AccountRoleDefinition = databaseClient.sql(
+    override suspend fun create(name: String, permissions: JsonObject): AccountRoleDefinition = databaseClient.sql(
         "INSERT INTO tb_account_role_definitions (name, permissions) VALUES (:name, :permissions::jsonb) RETURNING *",
     ).bind("name", name).bind("permissions", permissions.toString()).map(roleDefinitions.rowMapper).one()
 
-    override suspend fun update(roleId: Long, name: String, permissions: ObjectNode): AccountRoleDefinition? =
+    override suspend fun update(roleId: Long, name: String, permissions: JsonObject): AccountRoleDefinition? =
         databaseClient.sql(
             """
             UPDATE tb_account_role_definitions SET name = :name, permissions = :permissions::jsonb,

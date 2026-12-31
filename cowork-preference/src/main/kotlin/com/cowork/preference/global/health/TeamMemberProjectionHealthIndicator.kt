@@ -1,10 +1,10 @@
 package com.cowork.preference.global.health
 
 import com.cowork.preference.global.projection.readiness.ProjectionReadinessView
-import io.vaxcer.core.Component
-import io.vaxcer.core.Qualifier
-import io.vaxcer.core.health.Health
-import io.vaxcer.core.health.HealthIndicator
+import org.vaxcer.core.Component
+import org.vaxcer.core.Qualifier
+import org.vaxcer.core.health.Health
+import org.vaxcer.core.health.HealthIndicator
 
 @Component
 class TeamMemberProjectionHealthIndicator(

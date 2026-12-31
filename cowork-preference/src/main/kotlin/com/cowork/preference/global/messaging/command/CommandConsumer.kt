@@ -3,8 +3,8 @@ package com.cowork.preference.global.messaging.command
 import com.cowork.preference.global.logging.logger
 import com.cowork.preference.global.messaging.command.model.CommandDecision
 import com.cowork.preference.global.messaging.command.model.CommandQuarantineRecord
-import io.vaxcer.data.kafka.KafkaSubscription
 import org.apache.kafka.clients.consumer.ConsumerRecord
+import org.vaxcer.data.kafka.KafkaSubscription
 
 abstract class CommandConsumer<C, E>(
     override val group: String,

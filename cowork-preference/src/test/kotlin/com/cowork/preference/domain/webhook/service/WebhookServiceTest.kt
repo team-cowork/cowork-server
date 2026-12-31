@@ -18,7 +18,11 @@ import com.cowork.preference.domain.webhook.service.impl.QueryWebhooksServiceImp
 import com.cowork.preference.domain.webhook.service.impl.RotateWebhookExecutionIdServiceImpl
 import com.cowork.preference.domain.webhook.service.impl.UpdateWebhookServiceImpl
 import com.cowork.preference.global.database.PreferenceTransactionManager
-import com.cowork.preference.global.json.jsonMapper
+import com.cowork.preference.global.json.booleanOrNull
+import com.cowork.preference.global.json.emptyJsonObject
+import com.cowork.preference.global.json.integerOrNull
+import com.cowork.preference.global.json.readJsonObject
+import com.cowork.preference.global.json.stringOrNull
 import com.cowork.preference.global.messaging.event.PreferenceEvent
 import com.cowork.preference.global.outbox.repository.PreferenceOutboxRepository
 import com.cowork.preference.global.projection.readiness.ProjectionReadinessView
@@ -29,10 +33,13 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
-import tools.jackson.databind.node.ObjectNode
 import java.time.Instant
 import java.util.Base64
 import java.util.UUID
@@ -61,7 +68,7 @@ class WebhookServiceTest {
     private lateinit var rotateWebhookExecutionIdService: RotateWebhookExecutionIdService
     private var committed = false
 
-    private fun patch(json: String): UpdateWebhookRequest = jsonMapper.readValue(json, UpdateWebhookRequest::class.java)
+    private fun patch(json: String): UpdateWebhookRequest = UpdateWebhookRequest(readJsonObject(json))
 
     private fun configureServices(signer: WebhookUrlSigner) {
         val access = WebhookAccess(guard, channels, repository, readiness)
@@ -87,8 +94,8 @@ class WebhookServiceTest {
     @BeforeEach
     fun setup() {
         every { readiness.isReady } returns true
-        coEvery { transactionManager.write<ObjectNode>(any()) } coAnswers {
-            firstArg<suspend () -> ObjectNode>().invoke().also { committed = true }
+        coEvery { transactionManager.write<JsonObject>(any()) } coAnswers {
+            firstArg<suspend () -> JsonObject>().invoke().also { committed = true }
         }
         coEvery { channels.findForUpdate(11) } returns
             ChannelLifecycleProjection(11, 2, false, now, false, "TEXT")
@@ -120,7 +127,7 @@ class WebhookServiceTest {
     @Test
     fun `보안 웹훅 생성은 hash와 암호화된 재생 응답만 저장한다`() = runBlocking {
         val event = slot<PreferenceEvent>()
-        val response = slot<ObjectNode>()
+        val response = slot<JsonObject>()
         val requestHash = slot<String>()
         val ciphertext = slot<String>()
         coEvery { repository.create(11, 3, any(), any()) } coAnswers {
@@ -134,23 +141,26 @@ class WebhookServiceTest {
         val result = createWebhookService.execute(
             11,
             requester,
-            jsonMapper.createObjectNode().put("name", "bot").put("isSecure", true),
+            buildJsonObject {
+                put("name", "bot")
+                put("isSecure", true)
+            },
             "create",
         )
-        val token = requireNotNull(result.get("token")?.stringValue(null))
-        assertEquals(executionId.toString(), result.get("executionId")?.stringValue(null))
-        assertEquals(executionId.toString(), event.captured.payload.get("executionId")?.stringValue(null))
+        val token = requireNotNull(result["token"].stringOrNull())
+        assertEquals(executionId.toString(), result["executionId"].stringOrNull())
+        assertEquals(executionId.toString(), event.captured.payload["executionId"].stringOrNull())
         assertEquals(32, Base64.getUrlDecoder().decode(token).size)
-        assertEquals(WebhookSecrets.hash(token), event.captured.payload.get("secretHash")?.stringValue(null))
+        assertEquals(WebhookSecrets.hash(token), event.captured.payload["secretHash"].stringOrNull())
         assertFalse(event.captured.payload.toString().contains(token))
         assertEquals(
             WebhookSecrets.hash("""CREATE:11:{"name":"bot","avatarUrl":null,"isSecure":true,"isActive":true}"""),
             requestHash.captured,
         )
-        assertNull(response.captured.get("token")?.stringValue(null))
-        assertNull(response.captured.get("executionPath")?.stringValue(null))
-        assertNull(event.captured.payload.get("executionPath")?.stringValue(null))
-        assertEquals(urlSigner.executionPath(executionId.toString()), result.get("executionPath")?.stringValue(null))
+        assertNull(response.captured["token"].stringOrNull())
+        assertNull(response.captured["executionPath"].stringOrNull())
+        assertNull(event.captured.payload["executionPath"].stringOrNull())
+        assertEquals(urlSigner.executionPath(executionId.toString()), result["executionPath"].stringOrNull())
         assertFalse(ciphertext.captured.contains(token))
         assertTrue(committed)
     }
@@ -160,7 +170,7 @@ class WebhookServiceTest {
         coEvery { repository.create(11, 3, any(), null) } returns original.copy(id = 9_007_199_254_740_992L)
 
         val failure = runCatching {
-            createWebhookService.execute(11, requester, jsonMapper.createObjectNode().put("name", "bot"), "overflow")
+            createWebhookService.execute(11, requester, buildJsonObject { put("name", "bot") }, "overflow")
         }.exceptionOrNull()
 
         assertEquals(503, (failure as? WebhookRequestException)?.status)
@@ -177,7 +187,7 @@ class WebhookServiceTest {
                     11,
                     7,
                     requester,
-                    patch(jsonMapper.createObjectNode().put("isSecure", value).toString()),
+                    patch(buildJsonObject { put("isSecure", value) }.toString()),
                 )
             }.exceptionOrNull()
             assertEquals(400, (failure as WebhookRequestException).status)
@@ -195,9 +205,9 @@ class WebhookServiceTest {
         val cleared = updateWebhookService.execute(11, 7, requester, patch("""{"avatarUrl":null}"""))
         val unchanged = updateWebhookService.execute(11, 7, requester, patch("{}"))
 
-        assertEquals("avatar", renamed.get("avatarUrl")?.stringValue(null))
-        assertNull(cleared.get("avatarUrl")?.stringValue(null))
-        assertEquals("avatar", unchanged.get("avatarUrl")?.stringValue(null))
+        assertEquals("avatar", renamed["avatarUrl"].stringOrNull())
+        assertNull(cleared["avatarUrl"].stringOrNull())
+        assertEquals("avatar", unchanged["avatarUrl"].stringOrNull())
         coVerify(exactly = 1) { repository.updateDetails(existing.copy(name = "renamed")) }
         coVerify(exactly = 1) { repository.updateDetails(existing.copy(avatarUrl = null)) }
         coVerify(exactly = 2) { outbox.enqueue(any()) }
@@ -212,12 +222,12 @@ class WebhookServiceTest {
             11,
             7,
             requester,
-            jsonMapper.createObjectNode().put("isSecure", true),
+            buildJsonObject { put("isSecure", true) },
             "first",
         )
-        assertNotNull(result.get("token")?.stringValue(null))
-        assertEquals(urlSigner.executionPath(executionId.toString()), result.get("executionPath")?.stringValue(null))
-        assertEquals(executionId.toString(), result.get("executionId")?.stringValue(null))
+        assertNotNull(result["token"].stringOrNull())
+        assertEquals(urlSigner.executionPath(executionId.toString()), result["executionPath"].stringOrNull())
+        assertEquals(executionId.toString(), result["executionId"].stringOrNull())
         coVerify(exactly = 1) { repository.changeMode(original, true, any(), now) }
         coVerify(exactly = 2) { guard.requireSettingsManager(11, requester) }
     }
@@ -230,11 +240,11 @@ class WebhookServiceTest {
             11,
             7,
             requester,
-            jsonMapper.createObjectNode().put("isSecure", true),
+            buildJsonObject { put("isSecure", true) },
             "noop",
         )
-        assertEquals(true, result.get("isSecure")?.booleanValueOpt()?.orElse(null))
-        assertNull(result.get("token")?.stringValue(null))
+        assertEquals(true, result["isSecure"].booleanOrNull())
+        assertNull(result["token"].stringOrNull())
         coVerify(exactly = 0) { repository.changeMode(any(), any(), any(), any()) }
         coVerify(exactly = 0) { outbox.enqueue(any()) }
         coVerify(exactly = 0) { repository.now() }
@@ -243,7 +253,7 @@ class WebhookServiceTest {
     @Test
     fun `30초 미만 전환 거절은 commit되고 같은 key는 시간이 지나도 거절을 재생한다`() = runBlocking {
         val current = original.copy(modeChangedAt = now.minusSeconds(10))
-        val saved = slot<ObjectNode>()
+        val saved = slot<JsonObject>()
         val requestHash = slot<String>()
         coEvery { repository.findByIdForUpdate(7) } returns current
         coEvery {
@@ -255,7 +265,7 @@ class WebhookServiceTest {
                 11,
                 7,
                 requester,
-                jsonMapper.createObjectNode().put("isSecure", true),
+                buildJsonObject { put("isSecure", true) },
                 "cooldown",
             )
         }.exceptionOrNull() as WebhookRequestException
@@ -270,7 +280,7 @@ class WebhookServiceTest {
                 11,
                 7,
                 requester,
-                jsonMapper.createObjectNode().put("isSecure", true),
+                buildJsonObject { put("isSecure", true) },
                 "cooldown",
             )
         }.exceptionOrNull() as WebhookRequestException
@@ -288,7 +298,7 @@ class WebhookServiceTest {
                 11,
                 7,
                 requester,
-                jsonMapper.createObjectNode().put("isSecure", true),
+                buildJsonObject { put("isSecure", true) },
                 "boundary",
             )
         }.exceptionOrNull()
@@ -307,7 +317,7 @@ class WebhookServiceTest {
             11,
             7,
             requester,
-            jsonMapper.createObjectNode().put("isSecure", true),
+            buildJsonObject { put("isSecure", true) },
             "allowed",
         )
         coVerify { repository.changeMode(current, true, any(), now) }
@@ -327,12 +337,12 @@ class WebhookServiceTest {
             11,
             7,
             requester,
-            jsonMapper.createObjectNode().put("isSecure", true),
+            buildJsonObject { put("isSecure", true) },
             "retry",
         )
-        assertEquals(token, result.get("token")?.stringValue(null))
-        assertEquals(urlSigner.executionPath(executionId.toString()), result.get("executionPath")?.stringValue(null))
-        assertEquals(executionId.toString(), result.get("executionId")?.stringValue(null))
+        assertEquals(token, result["token"].stringOrNull())
+        assertEquals(urlSigner.executionPath(executionId.toString()), result["executionPath"].stringOrNull())
+        assertEquals(executionId.toString(), result["executionId"].stringOrNull())
         coVerify(exactly = 0) { repository.changeMode(any(), any(), any(), any()) }
         coVerify(exactly = 2) { guard.requireSettingsManager(11, requester) }
     }
@@ -350,11 +360,11 @@ class WebhookServiceTest {
             11,
             7,
             requester,
-            jsonMapper.createObjectNode().put("isSecure", true),
+            buildJsonObject { put("isSecure", true) },
             "expired",
         )
-        assertNull(result.get("token")?.stringValue(null))
-        assertEquals(true, result.get("isSecure")?.booleanValueOpt()?.orElse(null))
+        assertNull(result["token"].stringOrNull())
+        assertEquals(true, result["isSecure"].booleanOrNull())
         coVerify(exactly = 0) { repository.changeMode(any(), any(), any(), any()) }
         coVerify(exactly = 2) { guard.requireSettingsManager(11, requester) }
     }
@@ -369,18 +379,19 @@ class WebhookServiceTest {
         coEvery { operationRepository.save(3, "create-once", any(), any(), any()) } coAnswers {
             operation = WebhookOperation(arg(2), arg(3), arg(4), now)
         }
-        val input = jsonMapper.createObjectNode().put("name", "bot").put("isSecure", true)
+        val input = buildJsonObject {
+            put("name", "bot")
+            put("isSecure", true)
+        }
         val first = createWebhookService.execute(11, requester, input, "create-once")
-        assertNotNull(first.get("token")?.stringValue(null))
+        assertNotNull(first["token"].stringOrNull())
         coEvery { repository.now() } returns now.plusSeconds(24 * 60 * 60 + 1)
         repeat(2) {
             val retry = createWebhookService.execute(11, requester, input, "create-once")
-            assertNull(retry.get("token")?.stringValue(null))
+            assertNull(retry["token"].stringOrNull())
             assertEquals(
-                first.get("id")?.takeIf {
-                    it.isNumber
-                }?.longValue(),
-                retry.get("id")?.takeIf { it.isNumber }?.longValue(),
+                first["id"].integerOrNull(),
+                retry["id"].integerOrNull(),
             )
         }
         coVerify(exactly = 1) { repository.create(any(), any(), any(), any()) }
@@ -390,9 +401,9 @@ class WebhookServiceTest {
 
     @Test
     fun `실행 식별자는 생성이나 일반 수정에서 사용자가 지정할 수 없다`() = runBlocking {
-        val input = jsonMapper.createObjectNode().put("executionId", executionId.toString())
+        val input = buildJsonObject { put("executionId", executionId.toString()) }
         val createFailure = runCatching {
-            createWebhookService.execute(11, requester, input.deepCopy().put("name", "bot"), "chosen")
+            createWebhookService.execute(11, requester, JsonObject(input + ("name" to JsonPrimitive("bot"))), "chosen")
         }
             .exceptionOrNull() as WebhookRequestException
         val patchFailure = runCatching { updateWebhookService.execute(11, 7, requester, patch(input.toString())) }
@@ -406,7 +417,7 @@ class WebhookServiceTest {
     @Test
     fun `실행 식별자가 없는 저장 응답은 재생을 거부한다`() = runBlocking {
         val hash = WebhookSecrets.hash("MODE:11:7:true")
-        val oldResponse = original.copy(isSecure = true).response().also { it.remove("executionId") }
+        val oldResponse = JsonObject(original.copy(isSecure = true).response() - "executionId")
         coEvery { operationRepository.findByActorIdAndIdempotencyKey(3, "before-uuid") } returns WebhookOperation(
             hash,
             oldResponse,
@@ -419,7 +430,7 @@ class WebhookServiceTest {
                 11,
                 7,
                 requester,
-                jsonMapper.createObjectNode().put("isSecure", true),
+                buildJsonObject { put("isSecure", true) },
                 "before-uuid",
             )
         }.exceptionOrNull() as WebhookRequestException
@@ -444,7 +455,7 @@ class WebhookServiceTest {
                 11,
                 7,
                 requester,
-                jsonMapper.createObjectNode().put("isSecure", true),
+                buildJsonObject { put("isSecure", true) },
                 "obsolete",
             )
         }.exceptionOrNull()
@@ -466,12 +477,12 @@ class WebhookServiceTest {
         }
         val first = rotateWebhookExecutionIdService.execute(11, 7, requester, "rotate")
         val retry = rotateWebhookExecutionIdService.execute(11, 7, requester, "rotate")
-        assertEquals(nextExecutionId.toString(), first.get("executionId")?.stringValue(null))
-        assertEquals(urlSigner.executionPath(nextExecutionId.toString()), first.get("executionPath")?.stringValue(null))
-        assertEquals(original.id, first.get("id")?.takeIf { it.isNumber }?.longValue())
-        assertEquals(original.name, first.get("name")?.stringValue(null))
-        assertEquals(false, first.get("isSecure")?.booleanValueOpt()?.orElse(null))
-        assertNull(first.get("token")?.stringValue(null))
+        assertEquals(nextExecutionId.toString(), first["executionId"].stringOrNull())
+        assertEquals(urlSigner.executionPath(nextExecutionId.toString()), first["executionPath"].stringOrNull())
+        assertEquals(original.id, first["id"].integerOrNull())
+        assertEquals(original.name, first["name"].stringOrNull())
+        assertEquals(false, first["isSecure"].booleanOrNull())
+        assertNull(first["token"].stringOrNull())
         assertEquals(first, retry)
         coVerify(exactly = 1) { repository.rotateExecutionId(7) }
         coVerify(exactly = 1) { outbox.enqueue(any()) }
@@ -486,10 +497,10 @@ class WebhookServiceTest {
         coEvery { repository.rotateExecutionId(7) } returns updated
         coEvery { outbox.enqueue(capture(event)) } returns Unit
         val result = rotateWebhookExecutionIdService.execute(11, 7, requester, "secure-rotate")
-        assertEquals(nextExecutionId.toString(), result.get("executionId")?.stringValue(null))
-        assertEquals(true, result.get("isSecure")?.booleanValueOpt()?.orElse(null))
-        assertNull(result.get("token")?.stringValue(null))
-        assertEquals(current.secretHash, event.captured.payload.get("secretHash")?.stringValue(null))
+        assertEquals(nextExecutionId.toString(), result["executionId"].stringOrNull())
+        assertEquals(true, result["isSecure"].booleanOrNull())
+        assertNull(result["token"].stringOrNull())
+        assertEquals(current.secretHash, event.captured.payload["secretHash"].stringOrNull())
         coVerify(exactly = 0) { repository.changeMode(any(), any(), any(), any()) }
         coVerify(exactly = 1) { repository.rotateExecutionId(7) }
     }
@@ -522,7 +533,7 @@ class WebhookServiceTest {
         coEvery { operationRepository.save(3, "create-obsolete", any(), any(), null) } coAnswers {
             operation = WebhookOperation(arg(2), arg(3), null, now)
         }
-        val input = jsonMapper.createObjectNode().put("name", "bot")
+        val input = buildJsonObject { put("name", "bot") }
         createWebhookService.execute(11, requester, input, "create-obsolete")
         for (current in listOf(original.copy(executionId = nextExecutionId), original.copy(deleted = true))) {
             coEvery { repository.findByIdForUpdate(7) } returns current
@@ -578,7 +589,7 @@ class WebhookServiceTest {
             createWebhookService.execute(
                 11,
                 requester,
-                jsonMapper.createObjectNode().put("name", "bot"),
+                buildJsonObject { put("name", "bot") },
                 "archived-create",
             )
         }.exceptionOrNull()
@@ -601,7 +612,7 @@ class WebhookServiceTest {
                     createWebhookService.execute(
                         11,
                         requester,
-                        jsonMapper.createObjectNode().put("name", "bot"),
+                        buildJsonObject { put("name", "bot") },
                         "create",
                     )
                 },
@@ -611,7 +622,7 @@ class WebhookServiceTest {
                         11,
                         7,
                         requester,
-                        jsonMapper.createObjectNode().put("isSecure", true),
+                        buildJsonObject { put("isSecure", true) },
                         "mode",
                     )
                 },
@@ -642,9 +653,9 @@ class WebhookServiceTest {
         for (response in listOf(listed, patched, unchanged)) {
             assertEquals(
                 urlSigner.executionPath(executionId.toString()),
-                response.get("executionPath")?.stringValue(null),
+                response["executionPath"].stringOrNull(),
             )
-            assertNull(response.get("token")?.stringValue(null))
+            assertNull(response["token"].stringOrNull())
         }
     }
 
@@ -658,10 +669,10 @@ class WebhookServiceTest {
         val newSigner = WebhookUrlSigner(Base64.getEncoder().encodeToString(ByteArray(32) { 9 }))
         configureServices(newSigner)
         val retry = rotateWebhookExecutionIdService.execute(11, 7, requester, "signed-replay")
-        assertEquals(first.get("executionId")?.stringValue(null), retry.get("executionId")?.stringValue(null))
-        assertNotEquals(first.get("executionPath")?.stringValue(null), retry.get("executionPath")?.stringValue(null))
-        assertEquals(newSigner.executionPath(executionId.toString()), retry.get("executionPath")?.stringValue(null))
-        assertNull(saved.get("executionPath")?.stringValue(null))
+        assertEquals(first["executionId"].stringOrNull(), retry["executionId"].stringOrNull())
+        assertNotEquals(first["executionPath"].stringOrNull(), retry["executionPath"].stringOrNull())
+        assertEquals(newSigner.executionPath(executionId.toString()), retry["executionPath"].stringOrNull())
+        assertNull(saved["executionPath"].stringOrNull())
         coVerify(exactly = 0) { repository.rotateExecutionId(any()) }
     }
 
@@ -674,7 +685,7 @@ class WebhookServiceTest {
                     11,
                     7,
                     requester,
-                    jsonMapper.createObjectNode().put("isSecure", true),
+                    buildJsonObject { put("isSecure", true) },
                     "retry",
                 )
             }.exceptionOrNull() is ResourceAccessDeniedException,
@@ -683,22 +694,22 @@ class WebhookServiceTest {
     }
 
     private fun revokeManagementPermissionOnTransactionEntry() {
-        coEvery { transactionManager.write<ObjectNode>(any()) } coAnswers {
+        coEvery { transactionManager.write<JsonObject>(any()) } coAnswers {
             coEvery { guard.requireSettingsManager(11, requester) } throws ResourceAccessDeniedException("권한이 없습니다.")
-            firstArg<suspend () -> ObjectNode>().invoke()
+            firstArg<suspend () -> JsonObject>().invoke()
         }
     }
 
     @Test
     fun `같은 key의 다른 요청은 409로 거부한다`() = runBlocking {
         coEvery { operationRepository.findByActorIdAndIdempotencyKey(3, "reused") } returns
-            WebhookOperation("different", jsonMapper.createObjectNode(), null, now)
+            WebhookOperation("different", emptyJsonObject, null, now)
         val failure = runCatching {
             changeWebhookSecurityModeService.execute(
                 11,
                 7,
                 requester,
-                jsonMapper.createObjectNode().put("isSecure", true),
+                buildJsonObject { put("isSecure", true) },
                 "reused",
             )
         }.exceptionOrNull() as WebhookRequestException

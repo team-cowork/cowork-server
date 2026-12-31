@@ -7,11 +7,12 @@ import com.cowork.preference.domain.accountrole.presentation.data.request.Accoun
 import com.cowork.preference.domain.accountrole.repository.AccountRoleRepository
 import com.cowork.preference.domain.accountrole.service.AccountRoleAuthorization
 import com.cowork.preference.domain.accountrole.service.UpdateAccountRoleService
+import com.cowork.preference.global.json.booleanOrNull
 import com.cowork.preference.global.outbox.repository.PreferenceOutboxRepository
 import com.cowork.preference.global.security.RequesterContext
 import com.cowork.preference.global.validation.requireValid
-import io.vaxcer.core.Service
 import jakarta.validation.Validator
+import org.vaxcer.core.Service
 
 @Service
 class UpdateAccountRoleServiceImpl(
@@ -35,7 +36,7 @@ class UpdateAccountRoleServiceImpl(
             }
             require(
                 !role.isDefault || AccountRolePolicy.operationalActions.none {
-                    permissions.get(it)?.booleanValue(false) == true
+                    permissions[it].booleanOrNull() == true
                 },
             ) {
                 "기본 역할에는 운영 권한을 부여할 수 없습니다."

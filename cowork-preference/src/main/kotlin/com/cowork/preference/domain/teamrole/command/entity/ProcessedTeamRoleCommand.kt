@@ -1,6 +1,6 @@
 package com.cowork.preference.domain.teamrole.command.entity
 
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.JsonObject
 
 data class ProcessedTeamRoleCommand(
     val operationId: String,
@@ -9,5 +9,5 @@ data class ProcessedTeamRoleCommand(
     val requestHash: String,
     val commandType: String,
     val teamId: Long,
-    val result: ObjectNode,
+    val result: JsonObject,
 )

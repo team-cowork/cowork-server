@@ -4,7 +4,7 @@ import com.cowork.preference.domain.notification.model.NotificationLevel
 import com.cowork.preference.domain.setting.model.ResourceType
 import com.cowork.preference.domain.setting.model.SettingMetadata
 import com.cowork.preference.domain.setting.model.SettingSchema
-import io.vaxcer.openapi.OpenApiDocument
+import org.vaxcer.openapi.OpenApiDocument
 
 private const val EXAMPLE_TIMESTAMP = "2026-04-20T12:00:00Z"
 private val notificationLevels = NotificationLevel.entries.map { it.name }

@@ -1,8 +1,8 @@
 package com.cowork.preference.domain.access.repository.impl
 
 import com.cowork.preference.domain.access.repository.InitialResourceAccessRepository
-import io.vaxcer.core.Repository
-import io.vaxcer.data.DatabaseClient
+import org.vaxcer.core.Repository
+import org.vaxcer.data.DatabaseClient
 
 @Repository
 internal class InitialResourceAccessRepositoryImpl(private val databaseClient: DatabaseClient) :

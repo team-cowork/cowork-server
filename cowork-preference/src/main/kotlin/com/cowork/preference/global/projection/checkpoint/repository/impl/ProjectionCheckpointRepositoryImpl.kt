@@ -9,8 +9,8 @@ import com.cowork.preference.global.projection.checkpoint.ProjectionCheckpointRe
 import com.cowork.preference.global.projection.checkpoint.ProjectionPartitionRange
 import com.cowork.preference.global.projection.checkpoint.QuarantinedProjectionRecord
 import com.cowork.preference.global.projection.checkpoint.repository.ProjectionCheckpointRepository
-import io.vaxcer.core.Repository
-import io.vaxcer.data.DatabaseClient
+import org.vaxcer.core.Repository
+import org.vaxcer.data.DatabaseClient
 
 @Repository
 class ProjectionCheckpointRepositoryImpl(

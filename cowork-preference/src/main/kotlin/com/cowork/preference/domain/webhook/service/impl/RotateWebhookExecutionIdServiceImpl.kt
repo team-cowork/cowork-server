@@ -10,8 +10,8 @@ import com.cowork.preference.domain.webhook.validation.WebhookInput
 import com.cowork.preference.global.database.PreferenceTransactionManager
 import com.cowork.preference.global.outbox.repository.PreferenceOutboxRepository
 import com.cowork.preference.global.security.RequesterContext
-import io.vaxcer.core.Service
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.JsonObject
+import org.vaxcer.core.Service
 
 @Service
 class RotateWebhookExecutionIdServiceImpl(
@@ -27,7 +27,7 @@ class RotateWebhookExecutionIdServiceImpl(
         webhookId: Long,
         requester: RequesterContext,
         idempotencyKey: String?,
-    ): ObjectNode {
+    ): JsonObject {
         val key = WebhookInput.idempotencyKey(idempotencyKey)
         webhookAccess.authorize(channelId, requester)
         return preferenceTransactionManager.write {

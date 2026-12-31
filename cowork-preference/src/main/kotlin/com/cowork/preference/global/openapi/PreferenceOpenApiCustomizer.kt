@@ -2,9 +2,9 @@ package com.cowork.preference.global.openapi
 
 import com.cowork.preference.domain.setting.presentation.controller.PreferenceController
 import com.cowork.preference.domain.webhook.presentation.controller.WebhookController
-import io.vaxcer.core.Service
-import io.vaxcer.openapi.OpenApiDocument
-import io.vaxcer.openapi.OpenApiDocumentCustomizer
+import org.vaxcer.core.Service
+import org.vaxcer.openapi.OpenApiDocument
+import org.vaxcer.openapi.OpenApiDocumentCustomizer
 
 @Service
 class PreferenceOpenApiCustomizer : OpenApiDocumentCustomizer {

@@ -2,12 +2,12 @@ package com.cowork.preference.global.database
 
 import com.cowork.preference.global.outbox.PreferenceOutboxOrdering
 import io.r2dbc.spi.Connection
-import io.vaxcer.core.Component
-import io.vaxcer.data.DatabaseClient
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import org.vaxcer.core.Component
+import org.vaxcer.data.DatabaseClient
 
 @Component
 class PreferenceTransactionManager(private val databaseClient: DatabaseClient) {

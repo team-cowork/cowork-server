@@ -4,10 +4,10 @@ import com.cowork.preference.domain.notification.model.ChannelNotificationPrefer
 import com.cowork.preference.domain.notification.model.ChannelNotificationSettings
 import com.cowork.preference.domain.notification.repository.NotificationRepository
 import com.cowork.preference.global.json.readJsonObject
-import io.vaxcer.core.Repository
-import io.vaxcer.data.DatabaseClient
 import kotlinx.coroutines.flow.singleOrNull
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.JsonObject
+import org.vaxcer.core.Repository
+import org.vaxcer.data.DatabaseClient
 
 @Repository
 internal class NotificationRepositoryImpl(private val databaseClient: DatabaseClient) : NotificationRepository {

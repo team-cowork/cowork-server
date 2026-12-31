@@ -1,9 +1,9 @@
 package com.cowork.preference.global.config
 
 import io.r2dbc.spi.Option
-import io.vaxcer.VaxcerBuilder
-import io.vaxcer.core.env.EnvironmentLoader
-import io.vaxcer.data.DatabaseProperties
+import org.vaxcer.VaxcerBuilder
+import org.vaxcer.core.env.EnvironmentLoader
+import org.vaxcer.data.DatabaseProperties
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 

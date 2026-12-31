@@ -3,10 +3,10 @@ package com.cowork.preference.domain.webhook.repository.impl
 import com.cowork.preference.domain.webhook.model.WebhookOperation
 import com.cowork.preference.domain.webhook.repository.WebhookOperationRepository
 import com.cowork.preference.global.json.readJsonObject
-import io.vaxcer.core.Repository
-import io.vaxcer.data.DatabaseClient
-import io.vaxcer.data.SqlJson
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.JsonObject
+import org.vaxcer.core.Repository
+import org.vaxcer.data.DatabaseClient
+import org.vaxcer.data.SqlJson
 import java.time.Instant
 import java.time.ZoneOffset
 
@@ -49,7 +49,7 @@ internal class WebhookOperationRepositoryImpl(private val databaseClient: Databa
         actorId: Long,
         key: String,
         requestHash: String,
-        response: ObjectNode,
+        response: JsonObject,
         secretCiphertext: String?,
     ) {
         databaseClient.sql(

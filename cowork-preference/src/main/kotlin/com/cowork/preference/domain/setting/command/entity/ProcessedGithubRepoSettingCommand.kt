@@ -1,7 +1,7 @@
 package com.cowork.preference.domain.setting.command.entity
 
 import com.cowork.preference.domain.setting.command.model.GithubRepoSettingCommandType
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.JsonObject
 
 data class ProcessedGithubRepoSettingCommand(
     val operationId: String,
@@ -11,5 +11,5 @@ data class ProcessedGithubRepoSettingCommand(
     val requestedBy: Long?,
     val labelAutoApply: Boolean?,
     val commandOccurredAt: String,
-    val result: ObjectNode?,
+    val result: JsonObject?,
 )

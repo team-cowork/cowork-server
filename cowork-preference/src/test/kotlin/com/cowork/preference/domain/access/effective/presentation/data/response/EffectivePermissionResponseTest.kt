@@ -6,10 +6,10 @@ import com.cowork.preference.domain.access.permission.PermissionDecision
 import com.cowork.preference.domain.access.permission.PermissionDecisionReason
 import com.cowork.preference.domain.access.permission.PermissionSource
 import com.cowork.preference.domain.access.permission.PermissionSourceKind
-import com.cowork.preference.global.json.jsonMapper
 import com.cowork.preference.global.json.readJsonObject
 import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.shouldBe
+import org.vaxcer.web.json.KotlinxJsonCodec
 import java.time.Instant
 
 class EffectivePermissionResponseTest :
@@ -30,8 +30,9 @@ class EffectivePermissionResponseTest :
             channelArchived = true,
         )
 
-        fun response(explain: Boolean) =
-            jsonMapper.readTree(jsonMapper.writeValueAsBytes(EffectivePermissionResponse.from(result(explain))))
+        fun response(explain: Boolean) = readJsonObject(
+            KotlinxJsonCodec().write(EffectivePermissionResponse.from(result(explain))).decodeToString(),
+        )
 
         describe("유효 권한 응답은") {
             it("범위와 권한 값을 반환하고 explain이 false이면 근거를 생략한다") {
@@ -47,7 +48,7 @@ class EffectivePermissionResponseTest :
                 )
             }
             it("explain이 true이면 권한별 판정 근거를 포함한다") {
-                response(explain = true).get("explanations") shouldBe readJsonObject(
+                response(explain = true)["explanations"] shouldBe readJsonObject(
                     """
                     {
                       "message_send": {

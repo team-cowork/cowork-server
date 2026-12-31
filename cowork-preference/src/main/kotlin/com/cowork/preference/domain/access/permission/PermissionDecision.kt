@@ -1,6 +1,9 @@
 package com.cowork.preference.domain.access.permission
 
+import kotlinx.serialization.Serializable
+
 /** 권한 하나의 판정 결과와 판정에 쓰인 정책 값. 실제 인가 판정과 같은 resolver가 만든다. */
+@Serializable
 data class PermissionDecision(
     val allowed: Boolean,
     val decidedBy: PermissionDecisionReason,
@@ -56,6 +59,7 @@ enum class PermissionDecisionReason {
 }
 
 /** 판정에 쓰인 정책 값 하나. [value]가 null이면 해당 정책에 값이 없다. */
+@Serializable
 data class PermissionSource(
     val kind: PermissionSourceKind,
     val permission: String,

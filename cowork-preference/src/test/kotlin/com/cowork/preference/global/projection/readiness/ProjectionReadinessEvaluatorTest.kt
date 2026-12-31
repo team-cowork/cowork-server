@@ -4,9 +4,9 @@ import com.cowork.preference.global.projection.checkpoint.ProjectionBarrier
 import com.cowork.preference.global.projection.checkpoint.ProjectionCheckpoint
 import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.shouldBe
-import io.vaxcer.data.kafka.KafkaOffsetRange
-import io.vaxcer.data.kafka.KafkaTopicState
 import org.apache.kafka.common.Uuid
+import org.vaxcer.data.kafka.KafkaOffsetRange
+import org.vaxcer.data.kafka.KafkaTopicState
 
 class ProjectionReadinessEvaluatorTest :
     DescribeSpec({

@@ -1,14 +1,14 @@
 package com.cowork.preference.domain.access.projection.dm.parser
 
 import com.cowork.preference.domain.access.projection.dm.model.DmParticipantRecordDecision
-import com.cowork.preference.global.json.jsonMapper
 import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
+import org.vaxcer.web.json.KotlinxJsonCodec
 
 private const val OCCURRED_AT = "2026-10-13T01:00:00Z"
 
-private fun json(vararg fields: Pair<String, Any?>): String = jsonMapper.writeValueAsString(mapOf(*fields))
+private fun json(vararg fields: Pair<String, Any?>): String = KotlinxJsonCodec().write(mapOf(*fields)).decodeToString()
 
 class DmParticipantEventParserTest :
     DescribeSpec({

@@ -20,22 +20,22 @@ import com.cowork.preference.domain.setting.service.UpdateVoiceChannelSettingsSe
 import com.cowork.preference.global.coroutine.runCatchingCancellable
 import com.cowork.preference.global.logging.logger
 import com.cowork.preference.global.security.RequesterContext
-import io.vaxcer.openapi.ApiOperation
-import io.vaxcer.openapi.ApiResponse
-import io.vaxcer.openapi.Schema
-import io.vaxcer.web.annotation.Controller
-import io.vaxcer.web.annotation.ExceptionHandler
-import io.vaxcer.web.annotation.GetMapping
-import io.vaxcer.web.annotation.PathVariable
-import io.vaxcer.web.annotation.PutMapping
-import io.vaxcer.web.annotation.RequestBody
-import io.vaxcer.web.annotation.RequestMapping
-import io.vaxcer.web.annotation.RequestParam
-import io.vaxcer.web.error.BindingException
-import io.vaxcer.web.http.HttpRequest
-import io.vaxcer.web.http.HttpStatus
-import io.vaxcer.web.http.ResponseEntity
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.JsonObject
+import org.vaxcer.openapi.ApiOperation
+import org.vaxcer.openapi.ApiResponse
+import org.vaxcer.openapi.Schema
+import org.vaxcer.web.annotation.Controller
+import org.vaxcer.web.annotation.ExceptionHandler
+import org.vaxcer.web.annotation.GetMapping
+import org.vaxcer.web.annotation.PathVariable
+import org.vaxcer.web.annotation.PutMapping
+import org.vaxcer.web.annotation.RequestBody
+import org.vaxcer.web.annotation.RequestMapping
+import org.vaxcer.web.annotation.RequestParam
+import org.vaxcer.web.error.BindingException
+import org.vaxcer.web.http.HttpRequest
+import org.vaxcer.web.http.HttpStatus
+import org.vaxcer.web.http.ResponseEntity
 
 @Controller
 @RequestMapping("/preferences")
@@ -100,7 +100,7 @@ class PreferenceController(
     suspend fun updateAccountSettings(
         @PathVariable("id") accountId: String,
         requester: RequesterContext?,
-        @RequestBody body: ObjectNode?,
+        @RequestBody body: JsonObject?,
     ) = updateSettings(ResourceType.ACCOUNT, accountId, requester, body, updateAccountSettingsService::execute)
 
     @GetMapping("/team/{id}")
@@ -130,12 +130,12 @@ class PreferenceController(
     suspend fun updateTeamSettings(
         @PathVariable("id") teamId: String,
         requester: RequesterContext?,
-        @RequestBody body: ObjectNode?,
+        @RequestBody body: JsonObject?,
     ) = updateSettings(ResourceType.TEAM, teamId, requester, body, updateTeamSettingsService::execute)
 
     @GetMapping("/project/{id}")
     @ApiOperation(summary = "프로젝트 설정 조회", description = "팀 멤버의 프로젝트 read 권한 필요. 지원하는 일반 설정 없음", tags = ["preference"])
-    @ApiResponse(status = 200, description = "프로젝트 설정", type = ObjectNode::class)
+    @ApiResponse(status = 200, description = "프로젝트 설정", type = JsonObject::class)
     @ApiResponse(status = 400, description = "잘못된 요청")
     @ApiResponse(status = 401, description = "액세스 토큰이 없거나 유효하지 않음")
     @ApiResponse(status = 403, description = "접근 권한 없음")
@@ -146,7 +146,7 @@ class PreferenceController(
 
     @PutMapping("/project/{id}")
     @ApiOperation(summary = "프로젝트 설정 수정", description = "팀 멤버의 프로젝트 manage 권한 필요. 지원하는 일반 설정 없음", tags = ["preference"])
-    @ApiResponse(status = 200, description = "프로젝트 설정 수정 결과", type = ObjectNode::class)
+    @ApiResponse(status = 200, description = "프로젝트 설정 수정 결과", type = JsonObject::class)
     @ApiResponse(status = 400, description = "잘못된 요청")
     @ApiResponse(status = 401, description = "액세스 토큰이 없거나 유효하지 않음")
     @ApiResponse(status = 403, description = "접근 권한 없음")
@@ -155,7 +155,7 @@ class PreferenceController(
     suspend fun updateProjectSettings(
         @PathVariable("id") projectId: String,
         requester: RequesterContext?,
-        @RequestBody body: ObjectNode?,
+        @RequestBody body: JsonObject?,
     ) = updateSettings(ResourceType.PROJECT, projectId, requester, body, updateProjectSettingsService::execute)
 
     @GetMapping("/voice-channel/{id}")
@@ -190,7 +190,7 @@ class PreferenceController(
     suspend fun updateVoiceChannelSettings(
         @PathVariable("id") channelId: String,
         requester: RequesterContext?,
-        @RequestBody body: ObjectNode?,
+        @RequestBody body: JsonObject?,
     ) = updateSettings(
         ResourceType.VOICE_CHANNEL,
         channelId,
@@ -231,7 +231,7 @@ class PreferenceController(
     suspend fun updateTextChannelSettings(
         @PathVariable("id") channelId: String,
         requester: RequesterContext?,
-        @RequestBody body: ObjectNode?,
+        @RequestBody body: JsonObject?,
     ) = updateSettings(ResourceType.TEXT_CHANNEL, channelId, requester, body, updateTextChannelSettingsService::execute)
 
     @ExceptionHandler(BindingException::class)
@@ -245,7 +245,7 @@ class PreferenceController(
         resourceType: ResourceType,
         rawId: String,
         requester: RequesterContext?,
-        query: suspend (Long, RequesterContext) -> ObjectNode,
+        query: suspend (Long, RequesterContext) -> JsonObject,
     ): ResponseEntity<Any> {
         val resourceId = rawId.toLongOrNull()
         if (resourceId == null) {
@@ -265,8 +265,8 @@ class PreferenceController(
         resourceType: ResourceType,
         rawId: String,
         requester: RequesterContext?,
-        body: ObjectNode?,
-        update: suspend (Long, RequesterContext, ObjectNode) -> ObjectNode,
+        body: JsonObject?,
+        update: suspend (Long, RequesterContext, JsonObject) -> JsonObject,
     ): ResponseEntity<Any> {
         val resourceId = rawId.toLongOrNull()
         if (resourceId == null) {

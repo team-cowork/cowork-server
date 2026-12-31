@@ -1,6 +1,6 @@
 package com.cowork.preference.global.outbox
 
-import io.vaxcer.data.DatabaseClient
+import org.vaxcer.data.DatabaseClient
 
 object PreferenceOutboxOrdering {
     const val LOCK_ID = 0x434F574F524B5052L

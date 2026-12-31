@@ -11,10 +11,14 @@ import com.cowork.preference.domain.webhook.service.WebhookAccess
 import com.cowork.preference.domain.webhook.service.WebhookOperationReplay
 import com.cowork.preference.domain.webhook.validation.WebhookInput
 import com.cowork.preference.global.database.PreferenceTransactionManager
+import com.cowork.preference.global.json.orNull
+import com.cowork.preference.global.json.stringOrNull
+import com.cowork.preference.global.json.wholeIntOrNull
 import com.cowork.preference.global.outbox.repository.PreferenceOutboxRepository
 import com.cowork.preference.global.security.RequesterContext
-import io.vaxcer.core.Service
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import org.vaxcer.core.Service
 import java.time.Duration
 import java.time.Instant
 
@@ -32,9 +36,9 @@ class ChangeWebhookSecurityModeServiceImpl(
         channelId: Long,
         webhookId: Long,
         requester: RequesterContext,
-        raw: ObjectNode,
+        raw: JsonObject,
         idempotencyKey: String?,
-    ): ObjectNode {
+    ): JsonObject {
         val target = WebhookInput.securityMode(raw)
         val key = WebhookInput.idempotencyKey(idempotencyKey)
         webhookAccess.authorize(channelId, requester)
@@ -66,10 +70,8 @@ class ChangeWebhookSecurityModeServiceImpl(
                 updated.response(token)
             }.let(webhookUrlSigner::withExecutionPath)
         }
-        response.get("operationFailure")?.takeUnless { it.isNull }?.asObject()?.let { failure ->
-            val nextAllowedAt = failure.get("nextAllowedAt")?.takeUnless {
-                it.isNull
-            }?.stringValue()?.let(Instant::parse)
+        response["operationFailure"].orNull()?.jsonObject?.let { failure ->
+            val nextAllowedAt = failure["nextAllowedAt"].stringOrNull()?.let(Instant::parse)
             val retryAfter = nextAllowedAt?.let {
                 val remaining = Duration.between(Instant.now(), it)
                 if (remaining.isNegative ||
@@ -81,8 +83,8 @@ class ChangeWebhookSecurityModeServiceImpl(
                 }
             }
             throw WebhookRequestException(
-                requireNotNull(failure.get("status")?.takeIf { it.isNumber }?.intValue()),
-                requireNotNull(failure.get("message")?.stringValue(null)),
+                requireNotNull(failure["status"].wholeIntOrNull()),
+                requireNotNull(failure["message"].stringOrNull()),
                 retryAfter,
                 nextAllowedAt,
             )

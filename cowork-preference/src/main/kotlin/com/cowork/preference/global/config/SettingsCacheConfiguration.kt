@@ -1,10 +1,10 @@
 package com.cowork.preference.global.config
 
-import io.vaxcer.core.container.VaxelContainer
-import io.vaxcer.core.container.VaxelDefinition
-import io.vaxcer.data.redis.Redis
-import io.vaxcer.data.redis.RedisOperations
-import io.vaxcer.data.redis.RedisProperties
+import org.vaxcer.core.container.VaxelContainer
+import org.vaxcer.core.container.VaxelDefinition
+import org.vaxcer.data.redis.Redis
+import org.vaxcer.data.redis.RedisOperations
+import org.vaxcer.data.redis.RedisProperties
 import kotlin.time.Duration
 
 internal fun VaxelContainer.registerSettingsCache() {

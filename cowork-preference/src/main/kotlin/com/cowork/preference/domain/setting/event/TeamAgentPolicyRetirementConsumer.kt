@@ -2,15 +2,16 @@ package com.cowork.preference.domain.setting.event
 
 import com.cowork.preference.domain.setting.repository.TeamAgentPolicyAckRepository
 import com.cowork.preference.global.database.PreferenceTransactionManager
-import com.cowork.preference.global.json.jsonMapper
 import com.cowork.preference.global.json.readJsonObject
+import com.cowork.preference.global.json.stringOrNull
 import com.cowork.preference.global.messaging.command.CommandConsumer
 import com.cowork.preference.global.messaging.command.model.CommandDecision
 import com.cowork.preference.global.messaging.command.model.CommandQuarantineRecord
 import com.cowork.preference.global.messaging.event.PreferenceEvent
 import com.cowork.preference.global.outbox.repository.PreferenceOutboxRepository
-import io.vaxcer.core.Component
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import org.vaxcer.core.Component
 import java.time.Instant
 import java.util.UUID
 
@@ -25,7 +26,7 @@ internal class TeamAgentPolicyRetirementConsumer(
     "Chat policy generation retirement",
 ) {
     override fun parse(key: String?, value: String?): CommandDecision<UUID, Nothing> = runCatching {
-        val generation = readJsonObject(requireNotNull(value)).get("datasetGeneration")?.stringValue(null)
+        val generation = readJsonObject(requireNotNull(value))["datasetGeneration"].stringOrNull()
         require(generation != null && generation == key)
         UUID.fromString(generation).also { require(it.version() == 4 && it.toString() == generation) }
     }.fold(
@@ -40,7 +41,7 @@ internal class TeamAgentPolicyRetirementConsumer(
                 PreferenceEvent(
                     topic = "preference.agent-policy-generation-retirement.result.v1",
                     key = command.toString(),
-                    payload = jsonMapper.createObjectNode().put("datasetGeneration", command.toString()),
+                    payload = buildJsonObject { put("datasetGeneration", command.toString()) },
                     occurredAt = Instant.now(),
                 ),
             )

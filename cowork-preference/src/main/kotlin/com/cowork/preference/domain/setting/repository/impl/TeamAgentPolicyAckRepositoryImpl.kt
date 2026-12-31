@@ -2,8 +2,8 @@ package com.cowork.preference.domain.setting.repository.impl
 
 import com.cowork.preference.domain.setting.repository.TeamAgentPolicyAckRepository
 import com.cowork.preference.global.messaging.command.model.CommandQuarantineRecord
-import io.vaxcer.core.Repository
-import io.vaxcer.data.DatabaseClient
+import org.vaxcer.core.Repository
+import org.vaxcer.data.DatabaseClient
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.UUID

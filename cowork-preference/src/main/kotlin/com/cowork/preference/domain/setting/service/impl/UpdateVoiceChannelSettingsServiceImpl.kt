@@ -6,15 +6,15 @@ import com.cowork.preference.domain.setting.model.ResourceType
 import com.cowork.preference.domain.setting.service.PreferenceSettingsStore
 import com.cowork.preference.domain.setting.service.UpdateVoiceChannelSettingsService
 import com.cowork.preference.global.security.RequesterContext
-import io.vaxcer.core.Service
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.JsonObject
+import org.vaxcer.core.Service
 
 @Service
 class UpdateVoiceChannelSettingsServiceImpl(
     private val preferenceSettingsStore: PreferenceSettingsStore,
     private val channelAccessGuard: ChannelAccessGuard,
 ) : UpdateVoiceChannelSettingsService {
-    override suspend fun execute(channelId: Long, requester: RequesterContext, settings: ObjectNode): ObjectNode {
+    override suspend fun execute(channelId: Long, requester: RequesterContext, settings: JsonObject): JsonObject {
         if (channelAccessGuard.requireSettingsManager(channelId, requester).archived) throw ArchivedChannelException()
         return preferenceSettingsStore.updateSettings(ResourceType.VOICE_CHANNEL, channelId, settings).getOrThrow()
     }

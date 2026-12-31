@@ -3,7 +3,7 @@ package com.cowork.preference.global.openapi
 import com.cowork.preference.domain.access.permission.RolePermissionGroup
 import com.cowork.preference.domain.accountrole.policy.AccountRolePolicy
 import com.cowork.preference.domain.projectrole.model.ProjectPermissions
-import io.vaxcer.openapi.OpenApiDocument
+import org.vaxcer.openapi.OpenApiDocument
 
 internal fun OpenApiDocument.configureRoleSchemas() {
     val nameLimits = mapOf("minLength" to 1, "maxLength" to 50)

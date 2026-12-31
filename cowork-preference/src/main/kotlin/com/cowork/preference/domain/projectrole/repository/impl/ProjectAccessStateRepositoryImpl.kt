@@ -2,15 +2,17 @@ package com.cowork.preference.domain.projectrole.repository.impl
 
 import com.cowork.preference.domain.projectrole.model.ProjectPermissions
 import com.cowork.preference.domain.projectrole.repository.ProjectAccessStateRepository
-import com.cowork.preference.global.json.jsonMapper
+import com.cowork.preference.global.json.booleanOrNull
 import com.cowork.preference.global.json.readJsonObject
 import com.cowork.preference.global.messaging.event.PreferenceEvent
 import com.cowork.preference.global.messaging.event.PreferenceTopics
 import com.cowork.preference.global.outbox.repository.PreferenceOutboxRepository
-import io.vaxcer.core.Repository
-import io.vaxcer.data.DatabaseClient
-import io.vaxcer.data.SqlJson
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import org.vaxcer.core.Repository
+import org.vaxcer.data.DatabaseClient
+import org.vaxcer.data.SqlJson
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
@@ -55,7 +57,7 @@ internal class ProjectAccessStateRepositoryImpl(
             val active = !project.deleted && member != null
             val teamPermissions = defaults + assigned[accountId].orEmpty()
             val projectPermissions = projectRoles[accountId].orEmpty()
-            val manager = teamPermissions.any { it.get("administrator")?.booleanValue(false) == true }
+            val manager = teamPermissions.any { it["administrator"].booleanOrNull() == true }
             val permissions = if (!active) {
                 ProjectPermissions()
             } else {
@@ -224,8 +226,8 @@ internal class ProjectAccessStateRepositoryImpl(
 
     private data class TeamAccess(
         val members: Map<Long, Member>,
-        val defaults: List<ObjectNode>,
-        val assigned: Map<Long, List<ObjectNode>>,
+        val defaults: List<JsonObject>,
+        val assigned: Map<Long, List<JsonObject>>,
     )
 
     private fun event(row: ProjectState): PreferenceEvent {
@@ -236,20 +238,22 @@ internal class ProjectAccessStateRepositoryImpl(
         return PreferenceEvent(
             PreferenceTopics.PROJECT_ACCESS_STATE_TOPIC,
             "$projectId:$accountId",
-            jsonMapper.createObjectNode().put("eventType", "UPSERT")
-                .put("projectId", projectId).put("accountId", accountId)
-                .put("read", row.canRead).put("write", row.canWrite)
-                .put("manage", row.canManage).put("reorder", row.canReorder)
-                .put("channelArchive", row.canChannelArchive)
-                .put("boardRead", row.canBoardRead)
-                .put("boardWrite", row.canBoardWrite)
-                .put("readPrivate", row.canReadPrivate)
-                .put(
-                    "sourceMembershipVersion",
-                    row.sourceMembershipVersion.toInstant().toString(),
-                )
-                .put("sourceAuthorizationVersion", authorizationVersion?.toString())
-                .put("occurredAt", version.toString()),
+            buildJsonObject {
+                put("eventType", "UPSERT")
+                put("projectId", projectId)
+                put("accountId", accountId)
+                put("read", row.canRead)
+                put("write", row.canWrite)
+                put("manage", row.canManage)
+                put("reorder", row.canReorder)
+                put("channelArchive", row.canChannelArchive)
+                put("boardRead", row.canBoardRead)
+                put("boardWrite", row.canBoardWrite)
+                put("readPrivate", row.canReadPrivate)
+                put("sourceMembershipVersion", row.sourceMembershipVersion.toInstant().toString())
+                put("sourceAuthorizationVersion", authorizationVersion?.toString())
+                put("occurredAt", version.toString())
+            },
             version,
         )
     }

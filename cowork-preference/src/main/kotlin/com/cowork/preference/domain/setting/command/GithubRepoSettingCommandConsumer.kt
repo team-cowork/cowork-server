@@ -6,8 +6,8 @@ import com.cowork.preference.domain.setting.command.repository.GithubRepoSetting
 import com.cowork.preference.global.messaging.command.CommandConsumer
 import com.cowork.preference.global.messaging.command.model.CommandQuarantineRecord
 import com.cowork.preference.global.messaging.event.PreferenceTopics
-import io.vaxcer.core.Component
-import io.vaxcer.core.Value
+import org.vaxcer.core.Component
+import org.vaxcer.core.Value
 
 @Component
 class GithubRepoSettingCommandConsumer(

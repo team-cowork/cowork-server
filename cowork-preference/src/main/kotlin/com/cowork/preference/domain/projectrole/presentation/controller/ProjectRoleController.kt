@@ -13,25 +13,27 @@ import com.cowork.preference.domain.projectrole.service.DeleteProjectRoleService
 import com.cowork.preference.domain.projectrole.service.QueryProjectMemberRolesService
 import com.cowork.preference.domain.projectrole.service.QueryProjectRolesService
 import com.cowork.preference.domain.projectrole.service.RevokeProjectRoleService
+import com.cowork.preference.global.json.integerOrNull
+import com.cowork.preference.global.json.orNull
 import com.cowork.preference.global.logging.logger
 import com.cowork.preference.global.security.RequesterContext
-import io.vaxcer.openapi.ApiOperation
-import io.vaxcer.openapi.ApiResponse
-import io.vaxcer.openapi.Schema
-import io.vaxcer.web.annotation.Controller
-import io.vaxcer.web.annotation.DeleteMapping
-import io.vaxcer.web.annotation.ExceptionHandler
-import io.vaxcer.web.annotation.GetMapping
-import io.vaxcer.web.annotation.PathVariable
-import io.vaxcer.web.annotation.PostMapping
-import io.vaxcer.web.annotation.RequestBody
-import io.vaxcer.web.annotation.RequestMapping
-import io.vaxcer.web.annotation.ResponseStatus
-import io.vaxcer.web.http.HttpRequest
-import io.vaxcer.web.http.HttpStatus
-import io.vaxcer.web.http.ResponseEntity
 import kotlinx.coroutines.CancellationException
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.JsonObject
+import org.vaxcer.openapi.ApiOperation
+import org.vaxcer.openapi.ApiResponse
+import org.vaxcer.openapi.Schema
+import org.vaxcer.web.annotation.Controller
+import org.vaxcer.web.annotation.DeleteMapping
+import org.vaxcer.web.annotation.ExceptionHandler
+import org.vaxcer.web.annotation.GetMapping
+import org.vaxcer.web.annotation.PathVariable
+import org.vaxcer.web.annotation.PostMapping
+import org.vaxcer.web.annotation.RequestBody
+import org.vaxcer.web.annotation.RequestMapping
+import org.vaxcer.web.annotation.ResponseStatus
+import org.vaxcer.web.http.HttpRequest
+import org.vaxcer.web.http.HttpStatus
+import org.vaxcer.web.http.ResponseEntity
 
 @Controller
 @RequestMapping("/preferences/project/{projectId}/roles")
@@ -77,7 +79,7 @@ class ProjectRoleController(
     suspend fun createProjectRole(
         @PathVariable("projectId") projectIdText: String,
         requester: RequesterContext?,
-        @RequestBody body: ObjectNode?,
+        @RequestBody body: JsonObject?,
     ): ProjectRoleResponse {
         val projectId = id(projectIdText, "projectId")
         val actor = requester.required()
@@ -142,14 +144,14 @@ class ProjectRoleController(
         @PathVariable("projectId") projectIdText: String,
         requester: RequesterContext?,
         @PathVariable roleName: String,
-        @RequestBody body: ObjectNode?,
+        @RequestBody body: JsonObject?,
     ) {
         val projectId = id(projectIdText, "projectId")
         val actor = requester.required()
         requireNotNull(body) { "Invalid JSON body" }
-        val accountId = requireNotNull(body.get("accountId")?.takeUnless { it.isNull }) { "accountId is required" }
-        require(accountId.isIntegralNumber && accountId.canConvertToLong()) { "accountId는 정수여야 합니다." }
-        assignProjectRoleService.execute(accountId.longValue(), projectId, roleName, actor)
+        val accountId = requireNotNull(body["accountId"].orNull()) { "accountId is required" }
+            .let { requireNotNull(it.integerOrNull()) { "accountId는 정수여야 합니다." } }
+        assignProjectRoleService.execute(accountId, projectId, roleName, actor)
     }
 
     @DeleteMapping("/{roleName}/members/{accountId}")

@@ -8,19 +8,20 @@ import com.cowork.preference.domain.notification.repository.NotificationReposito
 import com.cowork.preference.domain.notification.service.impl.QueryChannelNotificationServiceImpl
 import com.cowork.preference.domain.notification.service.impl.UpdateChannelNotificationServiceImpl
 import com.cowork.preference.global.database.PreferenceTransactionManager
-import com.cowork.preference.global.json.jsonMapper
 import com.cowork.preference.global.outbox.repository.PreferenceOutboxRepository
 import com.cowork.preference.global.security.RequesterContext
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
-import tools.jackson.databind.node.ObjectNode
 import java.time.Instant
 import java.time.OffsetDateTime
 
@@ -78,7 +79,10 @@ class NotificationServiceTest {
 
         @Test
         fun `알림 값을 끄면 정규화된 설정을 저장하고 반환한다`() = runBlocking {
-            val requested = jsonMapper.createObjectNode().put("notification", false).put("unknown", true)
+            val requested = buildJsonObject {
+                put("notification", false)
+                put("unknown", true)
+            }
             val normalized = settings(notification = false, level = "NONE", mutedUntil = null)
             stubSave(NotificationLevel.NONE, null)
 
@@ -89,10 +93,11 @@ class NotificationServiceTest {
 
         @Test
         fun `알림 수준과 음소거 시각을 함께 보내면 알림 수준이 notification 값보다 우선한다`() = runBlocking {
-            val requested = jsonMapper.createObjectNode()
-                .put("notification", false)
-                .put("notification_level", "MENTIONS")
-                .put("muted_until", "2026-09-01T00:00:00Z")
+            val requested = buildJsonObject {
+                put("notification", false)
+                put("notification_level", "MENTIONS")
+                put("muted_until", "2026-09-01T00:00:00Z")
+            }
             val normalized = settings(notification = true, level = "MENTIONS", mutedUntil = "2026-09-01T00:00:00Z")
             stubSave(NotificationLevel.MENTIONS, Instant.parse("2026-09-01T00:00:00Z"))
 
@@ -103,7 +108,7 @@ class NotificationServiceTest {
 
         @Test
         fun `음소거 시각만 보내면 알림 수준은 DEFAULT로 저장한다`() = runBlocking {
-            val requested = jsonMapper.createObjectNode().put("muted_until", "2026-09-01T00:00:00Z")
+            val requested = buildJsonObject { put("muted_until", "2026-09-01T00:00:00Z") }
             val normalized = settings(notification = true, level = "DEFAULT", mutedUntil = "2026-09-01T00:00:00Z")
             stubSave(null, Instant.parse("2026-09-01T00:00:00Z"))
 
@@ -114,7 +119,7 @@ class NotificationServiceTest {
 
         @Test
         fun `지원하지 않는 알림 수준이면 저장하지 않는다`() {
-            val requested = jsonMapper.createObjectNode().put("notification_level", "SOMETIMES")
+            val requested = buildJsonObject { put("notification_level", "SOMETIMES") }
 
             assertThrows<IllegalArgumentException> {
                 runBlocking { update.execute(requester, 11L, 22L, requested) }
@@ -124,7 +129,7 @@ class NotificationServiceTest {
 
         @Test
         fun `음소거 시각이 ISO-8601이 아니면 저장하지 않는다`() {
-            val requested = jsonMapper.createObjectNode().put("muted_until", "tomorrow")
+            val requested = buildJsonObject { put("muted_until", "tomorrow") }
 
             assertThrows<IllegalArgumentException> {
                 runBlocking { update.execute(requester, 11L, 22L, requested) }
@@ -147,9 +152,9 @@ class NotificationServiceTest {
         }
     }
 
-    private fun settings(notification: Boolean, level: String, mutedUntil: String?): ObjectNode =
-        jsonMapper.createObjectNode()
-            .put("notification", notification)
-            .put("notification_level", level)
-            .put("muted_until", mutedUntil)
+    private fun settings(notification: Boolean, level: String, mutedUntil: String?): JsonObject = buildJsonObject {
+        put("notification", notification)
+        put("notification_level", level)
+        put("muted_until", mutedUntil)
+    }
 }

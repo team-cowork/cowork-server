@@ -3,12 +3,13 @@ package com.cowork.preference.domain.channelrole.repository.impl
 import com.cowork.preference.domain.channelrole.model.ChannelRolePermissionResolver
 import com.cowork.preference.domain.channelrole.model.ChannelRolePolicyState
 import com.cowork.preference.domain.channelrole.repository.ChannelRolePolicyRepository
+import com.cowork.preference.global.json.booleanOrNull
 import com.cowork.preference.global.json.readJsonObject
-import io.vaxcer.core.Repository
-import io.vaxcer.data.DatabaseClient
-import io.vaxcer.data.Row
-import io.vaxcer.data.SqlJson
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.JsonObject
+import org.vaxcer.core.Repository
+import org.vaxcer.data.DatabaseClient
+import org.vaxcer.data.Row
+import org.vaxcer.data.SqlJson
 import java.time.OffsetDateTime
 
 @Repository
@@ -66,7 +67,7 @@ internal class ChannelRolePolicyRepositoryImpl(private val databaseClient: Datab
         teamId: Long,
         channelId: Long,
         roleId: Long,
-        permissions: ObjectNode,
+        permissions: JsonObject,
     ): ChannelRolePolicyState = databaseClient.sql(
         """
             WITH removed_tombstone AS (
@@ -201,9 +202,8 @@ internal class ChannelRolePolicyRepositoryImpl(private val databaseClient: Datab
             .bind(0, teamId)
             .bind(1, channelId)
             .map { row ->
-                row.get<Long>("role_id") to readJsonObject(row.get<SqlJson>("permissions").text).properties()
-                    .filter { it.value.isBoolean }
-                    .associate { it.key to it.value.booleanValue() }
+                row.get<Long>("role_id") to readJsonObject(row.get<SqlJson>("permissions").text)
+                    .mapNotNull { (key, value) -> value.booleanOrNull()?.let { key to it } }.toMap()
             }.list().toMap()
 
     override suspend fun findPolicyPage(

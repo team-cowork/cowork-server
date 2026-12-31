@@ -3,15 +3,18 @@ package com.cowork.preference.domain.channelrole.repository.impl
 import com.cowork.preference.domain.channelrole.model.ChannelAccessPermissions
 import com.cowork.preference.domain.channelrole.repository.ChannelAccessStateRepository
 import com.cowork.preference.domain.teamrole.repository.impl.TeamAccessInputs
-import com.cowork.preference.global.json.jsonMapper
+import com.cowork.preference.global.json.booleanOrNull
 import com.cowork.preference.global.json.readJsonObject
 import com.cowork.preference.global.messaging.event.PreferenceEvent
 import com.cowork.preference.global.messaging.event.PreferenceTopics
 import com.cowork.preference.global.outbox.repository.PreferenceOutboxRepository
-import io.vaxcer.core.Repository
-import io.vaxcer.data.DatabaseClient
-import io.vaxcer.data.SqlJson
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import org.vaxcer.core.Repository
+import org.vaxcer.data.DatabaseClient
+import org.vaxcer.data.SqlJson
 import java.time.OffsetDateTime
 
 @Repository
@@ -52,9 +55,8 @@ internal class ChannelAccessStateRepositoryImpl(
             .mapTo<Overwrite>().list().groupBy { it.channelId }
             .mapValues { (_, rows) ->
                 rows.associate { overwrite ->
-                    overwrite.roleId to readJsonObject(overwrite.permissions.text).properties()
-                        .filter { it.value.isBoolean }
-                        .associate { it.key to it.value.booleanValue() }
+                    overwrite.roleId to readJsonObject(overwrite.permissions.text)
+                        .mapNotNull { (key, value) -> value.booleanOrNull()?.let { key to it } }.toMap()
                 }
             }
         val existing = databaseClient.sql(
@@ -95,7 +97,7 @@ internal class ChannelAccessStateRepositoryImpl(
         inputs: TeamAccessInputs,
         previous: ChannelState?,
     ) {
-        val permissions = jsonMapper.valueToTree<ObjectNode>(result.permissions)
+        val permissions = JsonObject(result.permissions.mapValues { JsonPrimitive(it.value) })
         val membershipVersion = inputs.membershipVersion(accountId)
         val authorizationVersion = inputs.authorizationVersion(accountId)
         if (previous != null && readJsonObject(previous.permissions.text) == permissions &&
@@ -172,20 +174,18 @@ internal class ChannelAccessStateRepositoryImpl(
         return PreferenceEvent(
             PreferenceTopics.CHANNEL_ACCESS_STATE_TOPIC,
             "$channelId:$accountId",
-            jsonMapper.createObjectNode().put("eventType", "UPSERT")
-                .put("channelId", channelId).put("accountId", accountId).put("teamId", row.teamId)
-                .set("permissions", readJsonObject(row.permissions.text))
-                .put("readPrivate", row.canReadPrivate)
-                .put(
-                    "sourceMembershipVersion",
-                    row.sourceMembershipVersion.toInstant().toString(),
-                )
-                .put(
-                    "sourceAuthorizationVersion",
-                    row.sourceAuthorizationVersion?.toInstant()?.toString(),
-                )
-                .put("occurredAt", version.toString())
-                .put("snapshot", snapshot),
+            buildJsonObject {
+                put("eventType", "UPSERT")
+                put("channelId", channelId)
+                put("accountId", accountId)
+                put("teamId", row.teamId)
+                put("permissions", readJsonObject(row.permissions.text))
+                put("readPrivate", row.canReadPrivate)
+                put("sourceMembershipVersion", row.sourceMembershipVersion.toInstant().toString())
+                put("sourceAuthorizationVersion", row.sourceAuthorizationVersion?.toInstant()?.toString())
+                put("occurredAt", version.toString())
+                put("snapshot", snapshot)
+            },
             version,
         )
     }

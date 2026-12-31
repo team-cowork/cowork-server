@@ -1,6 +1,6 @@
 package com.cowork.preference.global.security
 
-import io.vaxcer.web.http.HttpRequest
+import org.vaxcer.web.http.HttpRequest
 
 data class RequesterContext(val userId: Long) {
     companion object {

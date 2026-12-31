@@ -11,30 +11,30 @@ import com.cowork.preference.domain.webhook.service.RotateWebhookExecutionIdServ
 import com.cowork.preference.domain.webhook.service.UpdateWebhookService
 import com.cowork.preference.global.logging.logger
 import com.cowork.preference.global.security.RequesterContext
-import io.vaxcer.openapi.ApiHeader
-import io.vaxcer.openapi.ApiOperation
-import io.vaxcer.openapi.ApiResponse
-import io.vaxcer.openapi.Schema
-import io.vaxcer.web.annotation.Controller
-import io.vaxcer.web.annotation.DeleteMapping
-import io.vaxcer.web.annotation.ExceptionHandler
-import io.vaxcer.web.annotation.GetMapping
-import io.vaxcer.web.annotation.PatchMapping
-import io.vaxcer.web.annotation.PathVariable
-import io.vaxcer.web.annotation.PostMapping
-import io.vaxcer.web.annotation.PutMapping
-import io.vaxcer.web.annotation.RequestBody
-import io.vaxcer.web.annotation.RequestHeader
-import io.vaxcer.web.annotation.RequestMapping
-import io.vaxcer.web.annotation.ResponseStatus
-import io.vaxcer.web.error.BindingException
-import io.vaxcer.web.http.HttpRequest
-import io.vaxcer.web.http.HttpStatus
-import io.vaxcer.web.http.ResponseEntity
-import io.vaxcer.web.validation.ValidationException
 import jakarta.validation.constraints.Positive
 import kotlinx.coroutines.CancellationException
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.JsonObject
+import org.vaxcer.openapi.ApiHeader
+import org.vaxcer.openapi.ApiOperation
+import org.vaxcer.openapi.ApiResponse
+import org.vaxcer.openapi.Schema
+import org.vaxcer.web.annotation.Controller
+import org.vaxcer.web.annotation.DeleteMapping
+import org.vaxcer.web.annotation.ExceptionHandler
+import org.vaxcer.web.annotation.GetMapping
+import org.vaxcer.web.annotation.PatchMapping
+import org.vaxcer.web.annotation.PathVariable
+import org.vaxcer.web.annotation.PostMapping
+import org.vaxcer.web.annotation.PutMapping
+import org.vaxcer.web.annotation.RequestBody
+import org.vaxcer.web.annotation.RequestHeader
+import org.vaxcer.web.annotation.RequestMapping
+import org.vaxcer.web.annotation.ResponseStatus
+import org.vaxcer.web.error.BindingException
+import org.vaxcer.web.http.HttpRequest
+import org.vaxcer.web.http.HttpStatus
+import org.vaxcer.web.http.ResponseEntity
+import org.vaxcer.web.validation.ValidationException
 import java.math.BigInteger
 
 @Controller
@@ -80,7 +80,7 @@ class WebhookController(
     suspend fun createWebhook(
         @PathVariable @Positive channelId: Long,
         requester: RequesterContext?,
-        @RequestBody body: ObjectNode?,
+        @RequestBody body: JsonObject?,
         @Schema(description = "요청자별 고유 키. 같은 요청은 결과 재사용. 비밀키는 발급 후 24시간 미만에만 재반환하며 이후 token은 null. 요청 기록은 유지")
         @RequestHeader("Idempotency-Key") key: String?,
     ) = handle(requester, HttpStatus.CREATED) { actor ->
@@ -106,9 +106,9 @@ class WebhookController(
         @PathVariable @Positive channelId: Long,
         @PathVariable @Positive webhookId: Long,
         requester: RequesterContext?,
-        @RequestBody body: UpdateWebhookRequest?,
+        @RequestBody body: JsonObject?,
     ) = handle(requester) { actor ->
-        updateWebhookService.execute(channelId, webhookId, actor, requireBody(body))
+        updateWebhookService.execute(channelId, webhookId, actor, UpdateWebhookRequest(requireBody(body)))
     }
 
     @DeleteMapping("/{webhookId}")
@@ -181,7 +181,7 @@ class WebhookController(
         @PathVariable @Positive channelId: Long,
         @PathVariable @Positive webhookId: Long,
         requester: RequesterContext?,
-        @RequestBody body: ObjectNode?,
+        @RequestBody body: JsonObject?,
         @Schema(description = "요청자별 고유 키. 같은 요청은 결과 재사용. 비밀키는 발급 후 24시간 미만에만 재반환하며 이후 token은 null. 요청 기록은 유지")
         @RequestHeader("Idempotency-Key") key: String?,
     ) = handle(requester) { actor ->
@@ -236,6 +236,6 @@ class WebhookController(
         }
     }
 
-    private fun <T : Any> requireBody(body: T?): T = body
+    private fun requireBody(body: JsonObject?): JsonObject = body
         ?: throw WebhookRequestException(400, "올바른 JSON 객체가 필요합니다.")
 }

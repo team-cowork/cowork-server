@@ -7,21 +7,21 @@ import com.cowork.preference.domain.notification.service.QueryChannelNotificatio
 import com.cowork.preference.domain.notification.service.UpdateChannelNotificationService
 import com.cowork.preference.global.logging.logger
 import com.cowork.preference.global.security.RequesterContext
-import io.vaxcer.openapi.ApiOperation
-import io.vaxcer.openapi.ApiResponse
-import io.vaxcer.openapi.Schema
-import io.vaxcer.web.annotation.Controller
-import io.vaxcer.web.annotation.ExceptionHandler
-import io.vaxcer.web.annotation.GetMapping
-import io.vaxcer.web.annotation.PathVariable
-import io.vaxcer.web.annotation.PutMapping
-import io.vaxcer.web.annotation.RequestBody
-import io.vaxcer.web.annotation.RequestMapping
-import io.vaxcer.web.http.HttpRequest
-import io.vaxcer.web.http.HttpStatus
-import io.vaxcer.web.http.ResponseEntity
 import kotlinx.coroutines.CancellationException
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.JsonObject
+import org.vaxcer.openapi.ApiOperation
+import org.vaxcer.openapi.ApiResponse
+import org.vaxcer.openapi.Schema
+import org.vaxcer.web.annotation.Controller
+import org.vaxcer.web.annotation.ExceptionHandler
+import org.vaxcer.web.annotation.GetMapping
+import org.vaxcer.web.annotation.PathVariable
+import org.vaxcer.web.annotation.PutMapping
+import org.vaxcer.web.annotation.RequestBody
+import org.vaxcer.web.annotation.RequestMapping
+import org.vaxcer.web.http.HttpRequest
+import org.vaxcer.web.http.HttpStatus
+import org.vaxcer.web.http.ResponseEntity
 
 @Controller
 @RequestMapping("/preferences/account/{accountId}/channels/{channelId}/notification")
@@ -44,7 +44,7 @@ class NotificationController(
         @Schema(description = "채널 ID")
         @PathVariable channelId: String,
         requester: RequesterContext?,
-    ): ObjectNode = queryChannelNotificationService.execute(
+    ): JsonObject = queryChannelNotificationService.execute(
         accountId = pathId(accountId),
         channelId = pathId(channelId),
         requester = requester.required(),
@@ -73,8 +73,8 @@ class NotificationController(
         @Schema(description = "채널 ID")
         @PathVariable channelId: String,
         requester: RequesterContext?,
-        @RequestBody body: ObjectNode?,
-    ): ObjectNode = updateChannelNotificationService.execute(
+        @RequestBody body: JsonObject?,
+    ): JsonObject = updateChannelNotificationService.execute(
         accountId = pathId(accountId),
         channelId = pathId(channelId),
         requester = requester.required(),

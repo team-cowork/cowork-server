@@ -3,9 +3,9 @@ package com.cowork.preference.domain.access.projection.team.repository.impl
 import com.cowork.preference.domain.access.projection.team.model.TeamMemberEvent
 import com.cowork.preference.domain.access.projection.team.model.TeamMemberProjection
 import com.cowork.preference.domain.access.projection.team.repository.TeamMemberProjectionRepository
-import io.vaxcer.core.Repository
-import io.vaxcer.data.DatabaseClient
 import kotlinx.coroutines.flow.singleOrNull
+import org.vaxcer.core.Repository
+import org.vaxcer.data.DatabaseClient
 import java.time.ZoneOffset
 
 @Repository

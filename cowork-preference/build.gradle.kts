@@ -1,6 +1,7 @@
 plugins {
     application
     alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.ktlint)
 }
@@ -35,7 +36,6 @@ dependencies {
     implementation(libs.vaxcer) {
         exclude(group = "ch.qos.logback", module = "logback-classic")
     }
-    implementation(libs.vaxcer.openapi)
     implementation(libs.vaxcer.metrics)
     implementation(libs.vaxcer.data)
     implementation(libs.vaxcer.data.flyway)

@@ -2,8 +2,8 @@ package com.cowork.preference.domain.access.projection.dm.repository.impl
 
 import com.cowork.preference.domain.access.projection.dm.model.DmParticipantEvent
 import com.cowork.preference.domain.access.projection.dm.repository.DmParticipantProjectionRepository
-import io.vaxcer.core.Repository
-import io.vaxcer.data.DatabaseClient
+import org.vaxcer.core.Repository
+import org.vaxcer.data.DatabaseClient
 import java.time.ZoneOffset
 
 @Repository

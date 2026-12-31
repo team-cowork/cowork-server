@@ -6,10 +6,10 @@ import com.cowork.preference.domain.setting.command.repository.GithubRepoSetting
 import com.cowork.preference.global.json.readJsonObject
 import com.cowork.preference.global.messaging.command.model.CommandQuarantineRecord
 import com.cowork.preference.global.messaging.command.model.ProcessedCommandMatches
-import io.vaxcer.core.Repository
-import io.vaxcer.data.DatabaseClient
 import kotlinx.coroutines.flow.toList
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.JsonObject
+import org.vaxcer.core.Repository
+import org.vaxcer.data.DatabaseClient
 
 @Repository
 internal class GithubRepoSettingCommandInboxRepositoryImpl(private val databaseClient: DatabaseClient) :
@@ -18,7 +18,7 @@ internal class GithubRepoSettingCommandInboxRepositoryImpl(private val databaseC
         "tb_github_repo_setting_command_inbox",
         ProcessedGithubRepoSettingCommand::operationId,
     ) {
-        json(ProcessedGithubRepoSettingCommand::result, ObjectNode::toString, ::readJsonObject)
+        json(ProcessedGithubRepoSettingCommand::result, JsonObject::toString, ::readJsonObject)
     }
 
     override suspend fun findMatches(
@@ -42,7 +42,7 @@ internal class GithubRepoSettingCommandInboxRepositoryImpl(private val databaseC
         )
     }
 
-    override suspend fun insert(command: GithubRepoSettingCommand, result: ObjectNode?) {
+    override suspend fun insert(command: GithubRepoSettingCommand, result: JsonObject?) {
         commands.insert(
             ProcessedGithubRepoSettingCommand(
                 operationId = command.operationId,

@@ -3,8 +3,8 @@ package com.cowork.preference.domain.access.projection.project.repository.impl
 import com.cowork.preference.domain.access.projection.project.entity.ProjectLifecycleProjection
 import com.cowork.preference.domain.access.projection.project.model.ProjectLifecycleEvent
 import com.cowork.preference.domain.access.projection.project.repository.ProjectLifecycleProjectionRepository
-import io.vaxcer.core.Repository
-import io.vaxcer.data.DatabaseClient
+import org.vaxcer.core.Repository
+import org.vaxcer.data.DatabaseClient
 import java.time.ZoneOffset
 
 @Repository

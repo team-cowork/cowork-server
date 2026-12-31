@@ -1,8 +1,8 @@
 package com.cowork.preference.global.projection.snapshot
 
-import com.cowork.preference.global.json.jsonMapper
 import com.cowork.preference.global.messaging.event.PreferenceEvent
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.time.Instant
 
 object ProjectionSnapshotContract {
@@ -15,13 +15,14 @@ object ProjectionSnapshotContract {
         return PreferenceEvent(
             topic = topic,
             key = "$KEY_PREFIX$partition",
-            payload = jsonMapper.createObjectNode()
-                .put("eventType", EVENT_TYPE)
-                .put("topic", topic)
-                .put("partition", partition)
-                .put("snapshotId", snapshotId)
-                .put("occurredAt", occurredAt.toString())
-                .put("source", "cowork-preference"),
+            payload = buildJsonObject {
+                put("eventType", EVENT_TYPE)
+                put("topic", topic)
+                put("partition", partition)
+                put("snapshotId", snapshotId)
+                put("occurredAt", occurredAt.toString())
+                put("source", "cowork-preference")
+            },
             occurredAt = occurredAt,
             partition = partition,
         )

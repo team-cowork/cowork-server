@@ -9,8 +9,8 @@ import com.cowork.preference.domain.webhook.exception.WebhookRequestException
 import com.cowork.preference.domain.webhook.repository.WebhookRepository
 import com.cowork.preference.global.projection.readiness.ProjectionReadinessView
 import com.cowork.preference.global.security.RequesterContext
-import io.vaxcer.core.Component
-import io.vaxcer.core.Qualifier
+import org.vaxcer.core.Component
+import org.vaxcer.core.Qualifier
 
 @Component
 class WebhookAccess(

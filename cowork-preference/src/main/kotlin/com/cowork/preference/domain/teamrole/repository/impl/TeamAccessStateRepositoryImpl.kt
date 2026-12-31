@@ -3,16 +3,19 @@ package com.cowork.preference.domain.teamrole.repository.impl
 import com.cowork.preference.domain.access.permission.PermissionKeys
 import com.cowork.preference.domain.teamrole.model.TeamAccessPermissions
 import com.cowork.preference.domain.teamrole.repository.TeamAccessStateRepository
-import com.cowork.preference.global.json.jsonMapper
+import com.cowork.preference.global.json.booleanOrNull
 import com.cowork.preference.global.json.readJsonObject
 import com.cowork.preference.global.messaging.event.PreferenceEvent
 import com.cowork.preference.global.messaging.event.PreferenceTopics
 import com.cowork.preference.global.outbox.repository.PreferenceOutboxRepository
-import io.vaxcer.core.Repository
-import io.vaxcer.data.DatabaseClient
-import io.vaxcer.data.SqlJson
-import tools.jackson.databind.node.ArrayNode
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
+import org.vaxcer.core.Repository
+import org.vaxcer.data.DatabaseClient
+import org.vaxcer.data.SqlJson
 import java.time.OffsetDateTime
 
 @Repository
@@ -35,8 +38,10 @@ internal class TeamAccessStateRepositoryImpl(
             val active = inputs.isActive(memberId) && authorizationVersion != null
             val roles = inputs.roles(memberId)
             // 기본 권한만 바뀌어도 판정 버전을 갱신한다.
-            val permissions = jsonMapper.valueToTree<ObjectNode>(TeamAccessPermissions.resolve(roles, active))
-            TeamAccessPermissions.baseGrants(roles, active).forEach { permissions.put(it, true) }
+            val permissions = buildJsonObject {
+                TeamAccessPermissions.resolve(roles, active).forEach { (key, allowed) -> put(key, allowed) }
+                TeamAccessPermissions.baseGrants(roles, active).forEach { put(it, true) }
+            }
             val previous = existing[memberId]
             if (previous != null && readJsonObject(previous.permissions.text) == permissions &&
                 previous.sourceMembershipVersion.toInstant() ==
@@ -96,38 +101,24 @@ internal class TeamAccessStateRepositoryImpl(
         val accountId = row.accountId
         val version = row.stateOccurredAt.toInstant()
         val permissions = readJsonObject(row.permissions.text)
-        val (teamKeys, baseGrants) = permissions.propertyNames().partition { it in PermissionKeys.TEAM_SCOPED }
+        val (teamKeys, baseGrants) = permissions.keys.partition { it in PermissionKeys.TEAM_SCOPED }
         return PreferenceEvent(
             PreferenceTopics.TEAM_ACCESS_STATE_TOPIC,
             "$teamId:$accountId",
-            jsonMapper.createObjectNode().put("eventType", "UPSERT")
-                .put("teamId", teamId).put("accountId", accountId)
-                .set(
-                    "permissions",
-                    jsonMapper.valueToTree<ObjectNode>(
-                        teamKeys.associateWith {
-                            permissions.get(it)?.booleanValueOpt()?.orElse(null)
-                        },
-                    ),
-                )
-                .set(
-                    "baseGrants",
-                    jsonMapper.valueToTree<ArrayNode>(
-                        baseGrants.filter {
-                            permissions.get(it)?.booleanValueOpt()?.orElse(null) ==
-                                true
-                        }.sorted(),
-                    ),
-                )
-                .put(
-                    "sourceMembershipVersion",
-                    row.sourceMembershipVersion.toInstant().toString(),
-                )
-                .put(
-                    "sourceAuthorizationVersion",
-                    row.sourceAuthorizationVersion?.toInstant()?.toString(),
-                )
-                .put("occurredAt", version.toString()),
+            buildJsonObject {
+                put("eventType", "UPSERT")
+                put("teamId", teamId)
+                put("accountId", accountId)
+                putJsonObject("permissions") {
+                    teamKeys.forEach { put(it, permissions[it].booleanOrNull()) }
+                }
+                putJsonArray("baseGrants") {
+                    baseGrants.filter { permissions[it].booleanOrNull() == true }.sorted().forEach { add(it) }
+                }
+                put("sourceMembershipVersion", row.sourceMembershipVersion.toInstant().toString())
+                put("sourceAuthorizationVersion", row.sourceAuthorizationVersion?.toInstant()?.toString())
+                put("occurredAt", version.toString())
+            },
             version,
         )
     }

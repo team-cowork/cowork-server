@@ -5,7 +5,8 @@ import com.cowork.preference.domain.access.permission.PermissionDecisionReason
 import com.cowork.preference.domain.access.permission.PermissionSource
 import com.cowork.preference.domain.access.permission.PermissionSourceKind
 import com.cowork.preference.domain.access.permission.PolicyRole
-import tools.jackson.databind.node.ObjectNode
+import com.cowork.preference.global.json.booleanOrNull
+import kotlinx.serialization.json.JsonObject
 
 /** Account-wide actions are granted to roles, including the automatically assigned default role. */
 object AccountRolePolicy {
@@ -40,10 +41,10 @@ object AccountRolePolicy {
         }
     }
 
-    fun validatePermissions(permissions: ObjectNode) {
+    fun validatePermissions(permissions: JsonObject) {
         require(
-            permissions.properties().all { (key, value) ->
-                key in actions && value.isBoolean
+            permissions.all { (key, value) ->
+                key in actions && value.booleanOrNull() != null
             },
         ) { "지원하지 않는 계정 역할 권한입니다." }
     }

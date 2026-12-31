@@ -9,8 +9,8 @@ import com.cowork.preference.domain.webhook.service.WebhookAccess
 import com.cowork.preference.global.database.PreferenceTransactionManager
 import com.cowork.preference.global.outbox.repository.PreferenceOutboxRepository
 import com.cowork.preference.global.security.RequesterContext
-import io.vaxcer.core.Service
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.JsonObject
+import org.vaxcer.core.Service
 
 @Service
 class UpdateWebhookServiceImpl(
@@ -25,7 +25,7 @@ class UpdateWebhookServiceImpl(
         webhookId: Long,
         requester: RequesterContext,
         request: UpdateWebhookRequest,
-    ): ObjectNode {
+    ): JsonObject {
         val input = request.toPatch()
         webhookAccess.authorize(channelId, requester)
         return preferenceTransactionManager.write {

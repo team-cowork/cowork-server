@@ -16,7 +16,7 @@ import com.cowork.preference.domain.channelrole.repository.ChannelRolePolicyRepo
 import com.cowork.preference.domain.projectrole.repository.ProjectRoleRepository
 import com.cowork.preference.domain.teamrole.model.TeamRoleDefinition
 import com.cowork.preference.domain.teamrole.repository.TeamRoleRepository
-import com.cowork.preference.global.json.jsonMapper
+import com.cowork.preference.global.json.booleanOrNull
 import com.cowork.preference.global.messaging.event.PreferenceEvent
 import com.cowork.preference.global.outbox.repository.PreferenceOutboxRepository
 import com.cowork.preference.global.projection.readiness.ProjectionReadiness
@@ -26,6 +26,9 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertSame
@@ -33,7 +36,6 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
-import tools.jackson.databind.node.ObjectNode
 import java.time.Instant
 
 class InitialResourceAccessServiceTest {
@@ -77,14 +79,10 @@ class InitialResourceAccessServiceTest {
 
         service.channel(channelEvent, channel)
 
-        coVerify { policies.upsertPolicy(TEAM, CHANNEL, ROLE, jsonMapper.createObjectNode().put("message_read", true)) }
+        coVerify { policies.upsertPolicy(TEAM, CHANNEL, ROLE, buildJsonObject { put("message_read", true) }) }
         assertEquals(
             true,
-            (
-                event.captured.payload.get(
-                    "permissions",
-                ) as? ObjectNode
-                )?.get("message_read")?.booleanValueOpt()?.orElse(null),
+            (event.captured.payload["permissions"] as? JsonObject)?.get("message_read").booleanOrNull(),
         )
     }
 
@@ -94,7 +92,10 @@ class InitialResourceAccessServiceTest {
             overwrites = listOf(
                 InitialChannelRoleOverwrite(
                     ROLE,
-                    jsonMapper.createObjectNode().put("message_read", true).put("message_manage", false),
+                    buildJsonObject {
+                        put("message_read", true)
+                        put("message_manage", false)
+                    },
                 ),
             ),
         )
@@ -109,7 +110,7 @@ class InitialResourceAccessServiceTest {
         coEvery { roles.findRoles(TEAM) } returns listOf(role, role.copy(id = ROLE + 1, isDefault = false))
         val seed = channelSeed.copy(
             overwrites = listOf(
-                InitialChannelRoleOverwrite(ROLE + 1, jsonMapper.createObjectNode().put("message_read", true)),
+                InitialChannelRoleOverwrite(ROLE + 1, buildJsonObject { put("message_read", true) }),
             ),
         )
 
@@ -122,13 +123,13 @@ class InitialResourceAccessServiceTest {
     fun `초기 정책의 일부 역할이 삭제됐어도 남은 정책이 생성자 접근을 허용하면 적용한다`() = runBlocking {
         val seed = channelSeed.copy(
             overwrites = channelSeed.overwrites +
-                InitialChannelRoleOverwrite(ROLE + 1, jsonMapper.createObjectNode().put("message_manage", true)),
+                InitialChannelRoleOverwrite(ROLE + 1, buildJsonObject { put("message_manage", true) }),
         )
 
         service.channel(channelEvent.copy(initialRolePolicySeed = seed), channel)
 
         coVerify(exactly = 1) {
-            policies.upsertPolicy(TEAM, CHANNEL, ROLE, jsonMapper.createObjectNode().put("message_read", true))
+            policies.upsertPolicy(TEAM, CHANNEL, ROLE, buildJsonObject { put("message_read", true) })
         }
         coVerify(exactly = 0) { policies.upsertPolicy(TEAM, CHANNEL, ROLE + 1, any()) }
     }
@@ -138,8 +139,8 @@ class InitialResourceAccessServiceTest {
         coEvery { roles.findRoles(TEAM) } returns listOf(role, role.copy(id = ROLE + 2, isDefault = false))
         val seed = channelSeed.copy(
             overwrites = listOf(
-                InitialChannelRoleOverwrite(ROLE + 1, jsonMapper.createObjectNode().put("message_read", true)),
-                InitialChannelRoleOverwrite(ROLE + 2, jsonMapper.createObjectNode().put("message_read", true)),
+                InitialChannelRoleOverwrite(ROLE + 1, buildJsonObject { put("message_read", true) }),
+                InitialChannelRoleOverwrite(ROLE + 2, buildJsonObject { put("message_read", true) }),
             ),
         )
 
@@ -152,7 +153,7 @@ class InitialResourceAccessServiceTest {
     fun `초기 정책의 모든 대상 역할이 삭제됐으면 권한을 만들지 않는다`() = runBlocking {
         val seed = channelSeed.copy(
             overwrites = listOf(
-                InitialChannelRoleOverwrite(ROLE + 1, jsonMapper.createObjectNode().put("message_read", true)),
+                InitialChannelRoleOverwrite(ROLE + 1, buildJsonObject { put("message_read", true) }),
             ),
         )
 
@@ -167,8 +168,8 @@ class InitialResourceAccessServiceTest {
             listOf(role.copy(permissions = mapOf("administrator" to true)))
         val seed = channelSeed.copy(
             overwrites = listOf(
-                InitialChannelRoleOverwrite(ROLE, jsonMapper.createObjectNode().put("message_read", false)),
-                InitialChannelRoleOverwrite(ROLE + 1, jsonMapper.createObjectNode().put("message_read", true)),
+                InitialChannelRoleOverwrite(ROLE, buildJsonObject { put("message_read", false) }),
+                InitialChannelRoleOverwrite(ROLE + 1, buildJsonObject { put("message_read", true) }),
             ),
         )
         listOf("OWNER", "ADMIN").forEach { builtInRole ->
@@ -179,7 +180,7 @@ class InitialResourceAccessServiceTest {
         }
 
         coVerify(exactly = 2) {
-            policies.upsertPolicy(TEAM, CHANNEL, ROLE, jsonMapper.createObjectNode().put("message_read", false))
+            policies.upsertPolicy(TEAM, CHANNEL, ROLE, buildJsonObject { put("message_read", false) })
         }
         coVerify(exactly = 0) { policies.upsertPolicy(TEAM, CHANNEL, ROLE + 1, any()) }
     }
@@ -405,7 +406,7 @@ class InitialResourceAccessServiceTest {
         assertTrue(service.project(projectEvent, project))
 
         coVerify {
-            projectRoles.insertRole(PROJECT, "초기 접근", jsonMapper.createObjectNode().put("read", true), 0)
+            projectRoles.insertRole(PROJECT, "초기 접근", buildJsonObject { put("read", true) }, 0)
             projectRoles.assignRole(ACTOR, PROJECT, "초기 접근")
         }
     }
@@ -486,7 +487,7 @@ class InitialResourceAccessServiceTest {
         private val channelSeed = InitialChannelRolePolicySeed(
             ACTOR,
             VERSION,
-            listOf(InitialChannelRoleOverwrite(ROLE, jsonMapper.createObjectNode().put("message_read", true))),
+            listOf(InitialChannelRoleOverwrite(ROLE, buildJsonObject { put("message_read", true) })),
             VERSION,
         )
         private val channelEvent = ChannelLifecycleEvent(
