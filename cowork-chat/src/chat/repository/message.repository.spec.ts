@@ -185,7 +185,7 @@ describe('MessageRepository 메시지 위치 조회', () => {
 		expect(calledStages(0).map(stage => (stage.$match as {threadId?: unknown}).threadId)).toEqual([7, 7]);
 	});
 
-	it('음성 채널 로그를 숨기면 목록과 답장 미리보기에서 SYSTEM 메시지를 뺀다', async () => {
+	it('음성 채널 로그를 숨기면 목록 조회에서 SYSTEM 메시지를 뺀다', async () => {
 		aggregate.mockResolvedValue([]);
 
 		await repository.findMessagesAround(1, ids[2].toHexString(), {shouldExcludeSystem: true});
@@ -195,7 +195,7 @@ describe('MessageRepository 메시지 위치 조회', () => {
 		for (const [pipeline] of aggregate.mock.calls) {
 			const serialized = JSON.stringify(pipeline);
 			expect(pipeline[0].$match).toMatchObject({type: {$ne: 'SYSTEM'}});
-			expect(serialized.match(/"type":\{"\$ne":"SYSTEM"\}/gv)).toHaveLength(2);
+			expect(serialized.match(/"type":\{"\$ne":"SYSTEM"\}/gv)).toHaveLength(1);
 		}
 	});
 
@@ -239,5 +239,94 @@ describe('MessageRepository 메시지 수정', () => {
 
 		const [, [stage]] = findOneAndUpdate.mock.calls[0] as [unknown, Array<{$set: {content: unknown}}>];
 		expect(stage.$set.content).toEqual({$literal: '$attachments'});
+	});
+});
+
+describe('MessageRepository 부모 메시지 요약', () => {
+	const parentId = new Types.ObjectId();
+	const createdAt = new Date('2026-12-01T00:00:00.000Z');
+	const snapshot = {
+		_id: parentId, authorId: 7, content: '부모', type: 'TEXT', createdAt, updatedAt: createdAt,
+	};
+
+	it('저장된 요약은 비교용 updatedAt을 빼고 돌려주며 $lookup 없이 부모를 다시 읽지 않는다', async () => {
+		const find = jest.fn();
+		const aggregate = jest.fn().mockResolvedValue([
+			{_id: new Types.ObjectId(), parentMessageId: parentId, mentionedMessage: snapshot},
+			{_id: new Types.ObjectId(), parentMessageId: parentId, mentionedMessage: null},
+			{_id: new Types.ObjectId(), parentMessageId: null},
+		]);
+		const repository = new MessageRepository({aggregate, find} as unknown as Model<Message>);
+
+		const rows = await repository.findMessages(1);
+
+		expect(rows.map(row => row.mentionedMessage)).toEqual([
+			{
+				_id: parentId, authorId: 7, content: '부모', type: 'TEXT', createdAt,
+			},
+			null,
+			null,
+		]);
+		expect(find).not.toHaveBeenCalled();
+		expect(JSON.stringify(aggregate.mock.calls)).not.toContain('$lookup');
+	});
+
+	it('음성 로그를 볼 수 없는 사용자에게는 SYSTEM 부모 요약을 숨긴다', async () => {
+		const aggregate = jest.fn().mockResolvedValue([
+			{_id: new Types.ObjectId(), parentMessageId: parentId, mentionedMessage: {...snapshot, type: 'SYSTEM'}},
+		]);
+		const repository = new MessageRepository({aggregate} as unknown as Model<Message>);
+
+		const [hidden] = await repository.findMessages(1, undefined, {shouldExcludeSystem: true});
+		const [shown] = await repository.findMessages(1);
+
+		expect(hidden.mentionedMessage).toBeNull();
+		expect(shown.mentionedMessage?.type).toBe('SYSTEM');
+	});
+
+	it('요약 필드가 없는 기존 답글은 부모를 한 번에 조회해 채우고, 없는 부모는 null로 둔다', async () => {
+		const missingParentId = new Types.ObjectId();
+		const lean = jest.fn().mockResolvedValue([snapshot]);
+		const find = jest.fn().mockReturnValue({lean});
+		const aggregate = jest.fn().mockResolvedValue([
+			{_id: new Types.ObjectId(), parentMessageId: parentId},
+			{_id: new Types.ObjectId(), parentMessageId: missingParentId},
+		]);
+		const repository = new MessageRepository({aggregate, find} as unknown as Model<Message>);
+
+		const rows = await repository.findMessages(1);
+
+		expect(rows.map(row => row.mentionedMessage?.content ?? null)).toEqual(['부모', null]);
+		expect(find).toHaveBeenCalledTimes(1);
+		expect(find).toHaveBeenCalledWith({_id: {$in: [parentId, missingParentId]}, channelId: 1, webhookDeleted: {$ne: true}}, expect.anything());
+	});
+
+	it('답글 생성 시 같은 채널의 부모 요약을 함께 저장한다', async () => {
+		const lean = jest.fn().mockResolvedValue(snapshot);
+		const findOne = jest.fn().mockReturnValue({lean});
+		const create = jest.fn().mockResolvedValue({});
+		const repository = new MessageRepository({findOne, create} as unknown as Model<Message>);
+
+		await repository.createMessage({
+			teamId: 1, projectId: null, channelId: 1, authorId: 2, content: '답글', type: 'TEXT', attachments: [], parentMessageId: parentId, threadId: null, mentions: [], notificationStatus: 'PENDING',
+		});
+
+		expect(findOne).toHaveBeenCalledWith({_id: parentId, channelId: 1, webhookDeleted: {$ne: true}}, expect.anything());
+		expect(create).toHaveBeenCalledWith(expect.objectContaining({mentionedMessage: snapshot}));
+	});
+
+	it('부모 수정은 더 오래된 요약만 갱신하고 답글의 updatedAt은 바꾸지 않는다', async () => {
+		const updated = {_id: parentId, channelId: 1};
+		const findOneAndUpdate = jest.fn().mockResolvedValue(updated);
+		const updateMany = jest.fn().mockResolvedValue({});
+		const repository = new MessageRepository({findOneAndUpdate, updateMany} as unknown as Model<Message>);
+
+		await repository.applyEdit(parentId.toHexString(), '$수정본', false);
+
+		const [filter, update, options] = updateMany.mock.calls[0] as [Record<string, unknown>, {$set: Record<string, unknown>}, unknown];
+		const editedAt = update.$set['mentionedMessage.updatedAt'];
+		expect(filter).toEqual({channelId: 1, parentMessageId: parentId, 'mentionedMessage.updatedAt': {$lt: editedAt}});
+		expect(update.$set['mentionedMessage.content']).toBe('$수정본');
+		expect(options).toEqual({timestamps: false});
 	});
 });

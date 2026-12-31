@@ -49,12 +49,19 @@ describe('WebhookMessageRepository delivery decisions', () => {
 
 	it('deletes an accepted delivery atomically while retaining only the durable receipt', async () => {
 		const deletionModel = {
+			findOne: jest.fn().mockReturnValue({lean: jest.fn().mockResolvedValue({_id: 'accepted', channelId: 3})}),
 			updateOne: jest.fn().mockResolvedValue({acknowledged: true, matchedCount: 1}),
+			updateMany: jest.fn().mockResolvedValue({}),
 			deleteOne: jest.fn(),
 		};
 		const messages = new MessageRepository(deletionModel as never);
 		await expect(messages.deleteById('accepted')).resolves.toEqual({acknowledged: true, deletedCount: 1});
 		expect(deletionModel.deleteOne).not.toHaveBeenCalled();
+		expect(deletionModel.updateMany).toHaveBeenCalledWith(
+			{channelId: 3, parentMessageId: 'accepted', mentionedMessage: {$type: 'object'}},
+			{$set: {mentionedMessage: null}},
+			{timestamps: false},
+		);
 		expect(deletionModel.updateOne).toHaveBeenCalledWith(
 			{_id: 'accepted', webhookDeliveryKey: {$type: 'string'}},
 			[{

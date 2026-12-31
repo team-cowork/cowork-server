@@ -111,6 +111,20 @@ export class WebhookMessageAuthor {
 }
 
 /**
+ Parent summary copied into a reply so message lists can skip `$lookup`.
+ `updatedAt` orders edit propagation so an older edit never overwrites a newer one. (jyx-07, 2026-12-30T14:35:43Z)
+ */
+export type MentionedMessageSnapshot = {
+	_id: Types.ObjectId;
+	authorId: Nullable<number>;
+	webhook?: WebhookMessageAuthor;
+	content: string;
+	type: string;
+	createdAt: Date;
+	updatedAt: Date;
+};
+
+/**
  채팅 메시지를 나타내는 MongoDB 도큐먼트 스키마.
 
  - `timestamps: true` 옵션으로 `createdAt`, `updatedAt` 필드가 자동 관리됩니다.
@@ -187,6 +201,12 @@ export class Message {
      `Types.ObjectId` 선언은 `Mixed` 경로로 생성되므로 스키마가 ObjectId 타입을 강제하지 않습니다.
      */
 	@prop({type: Types.ObjectId, default: null}) parentMessageId!: Nullable<Types.ObjectId>;
+
+	/**
+     Copied parent summary. It is `null` when the parent is missing or deleted.
+     A missing field means the reply predates this copy, and reads fill it from the parent. (jyx-07, 2026-12-30T14:35:43Z)
+     */
+	@prop({type: Object, default: undefined}) mentionedMessage?: Nullable<MentionedMessageSnapshot>;
 
 	/**
      메시지가 속한 스레드의 식별자 (`cowork-channel`의 `tb_threads.id`).

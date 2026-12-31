@@ -4,13 +4,31 @@ import {BadRequestException, Injectable as injectable} from '@nestjs/common';
 import {InjectModel as injectModel} from '@nestjs/mongoose';
 import {Model, PipelineStage, Types} from 'mongoose';
 import {ConfirmedAttachment} from '../../storage/attachment-upload.schema.js';
-import {Message, MessageDocument, type WebhookMessageAuthor} from '../schema/index.js';
+import {
+	type MentionedMessageSnapshot,
+	Message,
+	MessageDocument,
+	type WebhookMessageAuthor,
+} from '../schema/index.js';
 // 검색 배럴은 이 저장소를 사용하는 서비스를 다시 불러오므로 직접 import한다.
 import {isSearchIndexed} from '../search/message-index-scope.js';
 import {type Nullable} from '../../common/type/nullable.js';
 import {type Embed} from '../schema/message.schema.js';
 
 const MESSAGE_FETCH_LIMIT = 100;
+
+const MENTIONED_MESSAGE_SNAPSHOT_FIELDS = {
+	_id: 1, authorId: 1, webhook: 1, content: 1, type: 1, createdAt: 1, updatedAt: 1,
+} as const;
+
+function toMentionedMessageRow(snapshot: MentionedMessageSnapshot): MentionedMessageRow {
+	const {
+		_id, authorId, webhook, content, type, createdAt,
+	} = snapshot;
+	return {
+		_id, authorId, ...(webhook && {webhook}), content, type, createdAt,
+	};
+}
 
 const OBJECT_ID_PATTERN = /^[\da-f]{24}$/iv;
 
@@ -127,8 +145,7 @@ const NOT_SYSTEM_MESSAGE = {type: {$ne: 'SYSTEM'}};
 export type NotificationMessage = Message & {_id: Types.ObjectId; createdAt: Date};
 
 /**
- `$lookup`으로 조인된 부모(스레드 원본) 메시지의 요약 정보.
- 메시지 목록 응답에서 `mentionedMessage` 필드로 포함됩니다.
+ Parent summary returned as `mentionedMessage` in message lists, read from the copy stored in the reply. (jyx-07, 2026-12-30T14:35:43Z)
  */
 export type MentionedMessageRow = {
 	_id: Types.ObjectId;
@@ -176,7 +193,7 @@ export type MessageAttachmentsRow = Pick<MessageRow, '_id' | 'channelId' | 'atta
 
 /**
  신규 메시지 생성 직후 WebSocket으로 브로드캐스트할 때 사용하는 필드 집합.
- `MessageRow`에서 `$lookup`으로만 채워지는 `mentionedMessage`를 제외한 나머지와 동일합니다.
+ It equals `MessageRow` without `mentionedMessage`, which only message lists resolve. (jyx-07, 2026-12-30T14:35:43Z)
  */
 export type MessageBroadcastPayload = Omit<MessageRow, 'mentionedMessage'>;
 
@@ -186,7 +203,7 @@ export type MessageBroadcastPayload = Omit<MessageRow, 'mentionedMessage'>;
  `notificationStatus`, `searchIndexStatus` 등 아웃박스 처리용 내부 필드는 클라이언트가 쓰지 않으므로
  제외합니다. `findMessages`의 {@link MESSAGE_ROW_PROJECTION}과 `mentionedMessage`를 제외한
  나머지 필드 집합을 유지해 REST 응답과 WebSocket 브로드캐스트의 메시지 형태를 맞춥니다.
- `mentionedMessage`(스레드 부모 메시지 요약)는 `$lookup` 조인 결과라 여기서는 채우지 않습니다.
+ The broadcast omits `mentionedMessage` because only message lists resolve it. (jyx-07, 2026-12-30T14:35:43Z)
  */
 export function toMessageBroadcastPayload(doc: MessageDocument): MessageBroadcastPayload {
 	const {
@@ -323,45 +340,57 @@ export class MessageRepository {
 			...(shouldExcludeSystem === true && NOT_SYSTEM_MESSAGE),
 		};
 
-		const lookupStages = parentMessageId !== undefined && parentMessageId !== ''
-			? [{$addFields: {mentionedMessage: null}}]
-			: [
-				{
-					$lookup: {
-						from: this.messageModel.collection.name,
-						localField: 'parentMessageId',
-						foreignField: '_id',
-						as: 'mentionedMessage',
-						pipeline: [
-							// 답장 미리보기로 숨긴 SYSTEM 메시지 내용이 드러나지 않게 같은 조건을 건다.
-							{$match: {webhookDeleted: {$ne: true}, channelId, ...(shouldExcludeSystem === true && NOT_SYSTEM_MESSAGE)}},
-							{
-								$project: {
-									_id: 1,
-									authorId: 1,
-									webhook: 1,
-									content: 1,
-									type: 1,
-									createdAt: 1,
-								},
-							},
-						],
-					},
-				},
-				{
-					$addFields: {
-						mentionedMessage: {$arrayElemAt: ['$mentionedMessage', 0]},
-					},
-				},
-			];
-
-		return this.messageModel.aggregate([
+		const isReplyList = parentMessageId !== undefined && parentMessageId !== '';
+		const rows: MessageRow[] = await this.messageModel.aggregate([
 			{$match: query},
 			{$sort: {_id: sortDirection}},
 			{$limit: limit},
-			...lookupStages,
+			// Every row in a reply list shares one parent, so the list omits its summary. (jyx-07, 2026-12-30T14:35:43Z)
+			...(isReplyList ? [{$set: {mentionedMessage: null}}] : []),
 			MESSAGE_ROW_PROJECTION,
 		]);
+		return this.resolveMentionedMessages(rows, channelId, shouldExcludeSystem === true);
+	}
+
+	private async resolveMentionedMessages(rows: MessageRow[], channelId: number, shouldExcludeSystem: boolean): Promise<MessageRow[]> {
+		// eslint-disable-next-line no-warning-comments -- The documentation rule requires a TODO on temporary fallback code.
+		// TODO(jyx-07, 2026-12-30T14:35:43Z) Remove this parent read once no stored reply lacks the `mentionedMessage` field.
+		const legacyParentIds = rows
+			.filter(row => row.parentMessageId && row.mentionedMessage === undefined)
+			.map(row => row.parentMessageId!);
+		const foundParents = legacyParentIds.length === 0
+			? []
+			: await this.messageModel
+				.find({_id: {$in: legacyParentIds}, channelId, webhookDeleted: {$ne: true}}, MENTIONED_MESSAGE_SNAPSHOT_FIELDS)
+				.lean<MentionedMessageSnapshot[]>();
+		const legacyParents = new Map(foundParents.map(parent => [parent._id.toString(), parent]));
+
+		return rows.map(row => {
+			const snapshot = row.mentionedMessage === undefined
+				? (row.parentMessageId ? legacyParents.get(row.parentMessageId.toString()) : undefined)
+				: row.mentionedMessage as Nullable<MentionedMessageSnapshot>;
+			// A user who cannot read voice logs must not see a hidden SYSTEM parent in the preview. (jyx-07, 2026-12-30T14:35:43Z)
+			const isVisible = snapshot && !(shouldExcludeSystem && snapshot.type === 'SYSTEM');
+			return {...row, mentionedMessage: isVisible ? toMentionedMessageRow(snapshot) : null};
+		});
+	}
+
+	private async deleteMessageDocument(messageId: string) {
+		// Keep the unique delivery key atomically with deletion; a retry must never recreate a deleted message.
+		const retained = await this.messageModel.updateOne(
+			{_id: messageId, webhookDeliveryKey: {$type: 'string'}},
+			[{
+				$replaceWith: {
+					_id: '$_id',
+					webhook: {id: '$webhook.id'},
+					webhookDeliveryKey: '$webhookDeliveryKey',
+					webhookRequestHash: '$webhookRequestHash',
+					webhookDeleted: true,
+				},
+			}],
+			{timestamps: false, updatePipeline: true},
+		);
+		return retained.matchedCount > 0 ? {acknowledged: retained.acknowledged, deletedCount: 1} : this.messageModel.deleteOne({_id: messageId, webhookDeliveryKey: {$exists: false}});
 	}
 
 	/**
@@ -370,8 +399,7 @@ export class MessageRepository {
      `before`가 주어지면 해당 ObjectId보다 작은(이전) 메시지만 조회하여
      커서 기반 무한 스크롤을 구현합니다.
 
-     `$lookup`으로 `parentMessageId`에 해당하는 부모 메시지를 `mentionedMessage` 필드에
-     조인합니다. 부모 메시지가 없거나 삭제된 경우 `mentionedMessage`는 `null`입니다.
+     `mentionedMessage` is the parent summary stored in the reply, or `null` when the parent is missing or deleted. (jyx-07, 2026-12-30T14:35:43Z)
 
      `after`가 주어지면 해당 ObjectId보다 큰(이후) 메시지 중 가장 가까운 100개를 조회합니다.
      반환 순서는 `before`와 같은 최신순입니다.
@@ -450,21 +478,18 @@ export class MessageRepository {
 	}
 
 	async deleteById(messageId: string) {
-		// Keep the unique delivery key atomically with deletion; a retry must never recreate a deleted message.
-		const retained = await this.messageModel.updateOne(
-			{_id: messageId, webhookDeliveryKey: {$type: 'string'}},
-			[{
-				$replaceWith: {
-					_id: '$_id',
-					webhook: {id: '$webhook.id'},
-					webhookDeliveryKey: '$webhookDeliveryKey',
-					webhookRequestHash: '$webhookRequestHash',
-					webhookDeleted: true,
-				},
-			}],
-			{timestamps: false, updatePipeline: true},
-		);
-		return retained.matchedCount > 0 ? {acknowledged: retained.acknowledged, deletedCount: 1} : this.messageModel.deleteOne({_id: messageId, webhookDeliveryKey: {$exists: false}});
+		const target = await this.messageModel.findOne({_id: messageId}, {channelId: 1}).lean<{_id: Types.ObjectId; channelId?: number}>();
+		const result = await this.deleteMessageDocument(messageId);
+		if (target?.channelId !== undefined) {
+			// The channelId lets the (channelId, parentMessageId) index find only the replies. (jyx-07, 2026-12-30T14:35:43Z)
+			await this.messageModel.updateMany(
+				{channelId: target.channelId, parentMessageId: target._id, mentionedMessage: {$type: 'object'}},
+				{$set: {mentionedMessage: null}},
+				{timestamps: false},
+			);
+		}
+
+		return result;
 	}
 
 	/**
@@ -475,8 +500,16 @@ export class MessageRepository {
      */
 	async createMessage(input: CreateMessageInput) {
 		const isIndexed = isSearchIndexed(input);
+		// Shortcut: an edit or delete of the parent between this read and the insert leaves an old summary in this reply.
+		// The summary is display-only; compare the parent's updatedAt after the insert if it must be exact. (jyx-07, 2026-12-30T14:35:43Z)
+		const mentionedMessage = input.parentMessageId === null
+			? undefined
+			: await this.messageModel
+				.findOne({_id: input.parentMessageId, channelId: input.channelId, webhookDeleted: {$ne: true}}, MENTIONED_MESSAGE_SNAPSHOT_FIELDS)
+				.lean<MentionedMessageSnapshot>();
 		return this.messageModel.create({
 			...input,
+			...(mentionedMessage !== undefined && {mentionedMessage}),
 			searchIndexStatus: isIndexed ? 'PENDING' : 'SKIPPED',
 			searchIndexVersion: isIndexed ? 1 : 0,
 			searchIndexNextAttemptAt: isIndexed ? new Date() : null,
@@ -494,7 +527,7 @@ export class MessageRepository {
      */
 	async applyEdit(messageId: string, content: string, isIndexed: boolean): Promise<Nullable<MessageDocument>> {
 		const now = new Date();
-		return this.messageModel.findOneAndUpdate(
+		const updated = await this.messageModel.findOneAndUpdate(
 			{_id: messageId, webhookDeleted: {$ne: true}, searchIndexStatus: {$ne: 'DELETING'}},
 			[{
 				$set: {
@@ -518,6 +551,16 @@ export class MessageRepository {
 			}],
 			{returnDocument: 'after', timestamps: false, updatePipeline: true},
 		);
+		if (updated) {
+			// Reply updatedAt stays unchanged so the search rebuild catch-up does not rescan the replies. (jyx-07, 2026-12-30T14:35:43Z)
+			await this.messageModel.updateMany(
+				{channelId: updated.channelId, parentMessageId: updated._id, 'mentionedMessage.updatedAt': {$lt: now}},
+				{$set: {'mentionedMessage.content': content, 'mentionedMessage.updatedAt': now}},
+				{timestamps: false},
+			);
+		}
+
+		return updated;
 	}
 
 	async updateEmbeds(messageId: string, content: string, embeds: Embed[]) {
@@ -772,10 +815,10 @@ export class MessageRepository {
 	/**
      채널의 고정 메시지 목록을 최신순으로 최대 100개 조회합니다.
 
-     `findMessages`와 동일한 `$lookup` 집계로 부모 메시지를 `mentionedMessage`에 조인합니다.
+     Like `findMessages`, it returns the parent summary stored in each reply as `mentionedMessage`. (jyx-07, 2026-12-30T14:35:43Z)
      */
 	async findPinnedMessages(channelId: number, options: {shouldExcludeSystem?: boolean} = {}): Promise<MessageRow[]> {
-		return this.messageModel.aggregate([
+		const rows: MessageRow[] = await this.messageModel.aggregate([
 			{
 				$match: {
 					webhookDeleted: {$ne: true}, channelId, isPinned: true, ...(options.shouldExcludeSystem === true && NOT_SYSTEM_MESSAGE),
@@ -783,34 +826,9 @@ export class MessageRepository {
 			},
 			{$sort: {_id: -1}},
 			{$limit: MESSAGE_FETCH_LIMIT},
-			{
-				$lookup: {
-					from: this.messageModel.collection.name,
-					localField: 'parentMessageId',
-					foreignField: '_id',
-					as: 'mentionedMessage',
-					pipeline: [
-						{$match: {webhookDeleted: {$ne: true}, channelId, ...(options.shouldExcludeSystem === true && NOT_SYSTEM_MESSAGE)}},
-						{
-							$project: {
-								_id: 1,
-								authorId: 1,
-								webhook: 1,
-								content: 1,
-								type: 1,
-								createdAt: 1,
-							},
-						},
-					],
-				},
-			},
-			{
-				$addFields: {
-					mentionedMessage: {$arrayElemAt: ['$mentionedMessage', 0]},
-				},
-			},
 			MESSAGE_ROW_PROJECTION,
 		]);
+		return this.resolveMentionedMessages(rows, channelId, options.shouldExcludeSystem === true);
 	}
 
 	/**
