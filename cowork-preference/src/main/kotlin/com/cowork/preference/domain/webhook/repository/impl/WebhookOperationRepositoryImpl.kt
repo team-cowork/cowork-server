@@ -3,29 +3,27 @@ package com.cowork.preference.domain.webhook.repository.impl
 import com.cowork.preference.domain.webhook.model.WebhookOperation
 import com.cowork.preference.domain.webhook.repository.WebhookOperationRepository
 import com.cowork.preference.global.json.readJsonObject
-import io.vaxcer.core.Repository
-import io.vaxcer.data.DatabaseClient
-import io.vaxcer.data.SqlJson
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.coroutines.flow.singleOrNull
+import kotlinx.serialization.json.JsonObject
+import org.vaxcer.core.Repository
+import org.vaxcer.data.DatabaseClient
 import java.time.Instant
 import java.time.ZoneOffset
 
 @Repository
 internal class WebhookOperationRepositoryImpl(private val databaseClient: DatabaseClient) : WebhookOperationRepository {
+    private val operations = databaseClient.table(
+        "tb_webhook_operations",
+        primaryKey = listOf(WebhookOperation::actorId, WebhookOperation::idempotencyKey),
+    ) {
+        json(WebhookOperation::response, JsonObject::toString, ::readJsonObject)
+    }
+
     override suspend fun findByActorIdAndIdempotencyKey(actorId: Long, key: String): WebhookOperation? =
-        databaseClient.sql(
-            """
-            SELECT request_hash, response, secret_ciphertext, created_at FROM tb_webhook_operations
-            WHERE actor_id = :actorId AND idempotency_key = :key
-            """.trimIndent(),
-        ).bind("actorId", actorId).bind("key", key).map { row ->
-            WebhookOperation(
-                requestHash = row.get<String>("request_hash"),
-                response = readJsonObject(row.get<SqlJson>("response").text),
-                secretCiphertext = row.getOrNull<String>("secret_ciphertext"),
-                createdAt = row.get<Instant>("created_at"),
-            )
-        }.oneOrNull()
+        operations.find {
+            where(WebhookOperation::actorId, actorId)
+            where(WebhookOperation::idempotencyKey, key)
+        }.singleOrNull()
 
     override suspend fun clearSecret(actorId: Long, key: String) {
         databaseClient.sql(
@@ -49,15 +47,15 @@ internal class WebhookOperationRepositoryImpl(private val databaseClient: Databa
         actorId: Long,
         key: String,
         requestHash: String,
-        response: ObjectNode,
+        response: JsonObject,
         secretCiphertext: String?,
     ) {
-        databaseClient.sql(
-            """
-            INSERT INTO tb_webhook_operations (actor_id, idempotency_key, request_hash, response, secret_ciphertext)
-            VALUES (:actorId, :key, :requestHash, :response::jsonb, :secretCiphertext)
-            """.trimIndent(),
-        ).bind("actorId", actorId).bind("key", key).bind("requestHash", requestHash)
-            .bind("response", response.toString()).bindNullable("secretCiphertext", secretCiphertext).execute()
+        operations.insert {
+            set(WebhookOperation::actorId, actorId)
+            set(WebhookOperation::idempotencyKey, key)
+            set(WebhookOperation::requestHash, requestHash)
+            set(WebhookOperation::response, response)
+            set(WebhookOperation::secretCiphertext, secretCiphertext)
+        }
     }
 }

@@ -13,28 +13,28 @@ import com.cowork.preference.domain.accountrole.service.RevokeAccountRoleService
 import com.cowork.preference.domain.accountrole.service.UpdateAccountRoleService
 import com.cowork.preference.global.logging.logger
 import com.cowork.preference.global.security.RequesterContext
-import io.vaxcer.openapi.ApiOperation
-import io.vaxcer.openapi.ApiResponse
-import io.vaxcer.web.annotation.Controller
-import io.vaxcer.web.annotation.DeleteMapping
-import io.vaxcer.web.annotation.ExceptionHandler
-import io.vaxcer.web.annotation.GetMapping
-import io.vaxcer.web.annotation.PathVariable
-import io.vaxcer.web.annotation.PostMapping
-import io.vaxcer.web.annotation.PutMapping
-import io.vaxcer.web.annotation.RequestBody
-import io.vaxcer.web.annotation.RequestMapping
-import io.vaxcer.web.annotation.ResponseStatus
-import io.vaxcer.web.error.BindingException
-import io.vaxcer.web.http.HttpHeader
-import io.vaxcer.web.http.HttpRequest
-import io.vaxcer.web.http.HttpStatus
-import io.vaxcer.web.http.ResponseEntity
-import io.vaxcer.web.json.JsonCodec
-import io.vaxcer.web.validation.ValidationException
 import jakarta.validation.constraints.Positive
 import kotlinx.coroutines.CancellationException
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.JsonObject
+import org.vaxcer.openapi.ApiOperation
+import org.vaxcer.openapi.ApiResponse
+import org.vaxcer.web.annotation.Controller
+import org.vaxcer.web.annotation.DeleteMapping
+import org.vaxcer.web.annotation.ExceptionHandler
+import org.vaxcer.web.annotation.GetMapping
+import org.vaxcer.web.annotation.PathVariable
+import org.vaxcer.web.annotation.PostMapping
+import org.vaxcer.web.annotation.PutMapping
+import org.vaxcer.web.annotation.RequestBody
+import org.vaxcer.web.annotation.RequestMapping
+import org.vaxcer.web.annotation.ResponseStatus
+import org.vaxcer.web.error.BindingException
+import org.vaxcer.web.http.HttpHeader
+import org.vaxcer.web.http.HttpRequest
+import org.vaxcer.web.http.HttpStatus
+import org.vaxcer.web.http.ResponseEntity
+import org.vaxcer.web.json.JsonCodec
+import org.vaxcer.web.validation.ValidationException
 
 @Controller
 @RequestMapping("/preferences/account-roles")
@@ -50,6 +50,7 @@ class AccountRoleController(
 ) {
     @GetMapping
     @ApiOperation(summary = "전역 역할 목록 조회", tags = ["account-role"])
+    @ApiResponse(status = 200, description = "성공", inferReturnType = true)
     @ApiResponse(status = 400, description = "잘못된 입력")
     @ApiResponse(status = 401, description = "인증 필요")
     @ApiResponse(status = 403, description = "권한 없음")
@@ -59,6 +60,7 @@ class AccountRoleController(
 
     @GetMapping("/me")
     @ApiOperation(summary = "내 부여 역할 ID 조회", tags = ["account-role"])
+    @ApiResponse(status = 200, description = "성공", inferReturnType = true)
     @ApiResponse(status = 400, description = "잘못된 입력")
     @ApiResponse(status = 401, description = "인증 필요")
     @ApiResponse(status = 403, description = "권한 없음")
@@ -72,6 +74,7 @@ class AccountRoleController(
         description = "본인 조회 또는 manage_account_roles 권한 필요",
         tags = ["account-role"],
     )
+    @ApiResponse(status = 200, description = "성공", inferReturnType = true)
     @ApiResponse(status = 400, description = "잘못된 입력")
     @ApiResponse(status = 401, description = "인증 필요")
     @ApiResponse(status = 403, description = "권한 없음")
@@ -94,7 +97,7 @@ class AccountRoleController(
     @ApiResponse(status = 403, description = "권한 없음")
     @ApiResponse(status = 500, description = "서버 오류")
     @ResponseStatus(201)
-    suspend fun createAccountRole(requester: RequesterContext, @RequestBody body: ObjectNode?): AccountRoleResponse =
+    suspend fun createAccountRole(requester: RequesterContext, @RequestBody body: JsonObject?): AccountRoleResponse =
         AccountRoleResponse.from(createAccountRoleService.execute(requester, AccountRoleRequest.from(body)))
 
     @PutMapping("/{roleId}")
@@ -112,7 +115,7 @@ class AccountRoleController(
     suspend fun updateAccountRole(
         @PathVariable roleId: String,
         requester: RequesterContext,
-        @RequestBody body: ObjectNode?,
+        @RequestBody body: JsonObject?,
     ): AccountRoleResponse {
         val request = AccountRoleRequest.from(body)
         val id = requireNotNull(roleId.toLongOrNull()?.takeIf { it > 0 }) { "ID는 양수여야 합니다." }

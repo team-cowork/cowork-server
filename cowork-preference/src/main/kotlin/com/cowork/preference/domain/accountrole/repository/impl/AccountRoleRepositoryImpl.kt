@@ -4,18 +4,18 @@ import com.cowork.preference.domain.access.permission.PolicyRole
 import com.cowork.preference.domain.accountrole.entity.AccountRoleAssignment
 import com.cowork.preference.domain.accountrole.entity.AccountRoleDefinition
 import com.cowork.preference.domain.accountrole.repository.AccountRoleRepository
+import com.cowork.preference.global.json.booleanOrNull
 import com.cowork.preference.global.json.readJsonObject
-import io.vaxcer.core.Repository
-import io.vaxcer.data.DatabaseClient
-import io.vaxcer.data.SqlJson
 import kotlinx.coroutines.flow.singleOrNull
 import kotlinx.coroutines.flow.toList
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.JsonObject
+import org.vaxcer.core.Repository
+import org.vaxcer.data.DatabaseClient
 
 @Repository
 class AccountRoleRepositoryImpl(private val databaseClient: DatabaseClient) : AccountRoleRepository {
     private val roleDefinitions = databaseClient.table("tb_account_role_definitions", AccountRoleDefinition::id) {
-        json(AccountRoleDefinition::permissions, ObjectNode::toString, ::readJsonObject)
+        json(AccountRoleDefinition::permissions, JsonObject::toString, ::readJsonObject)
     }
 
     private val assignments = databaseClient.table(
@@ -36,30 +36,27 @@ class AccountRoleRepositoryImpl(private val databaseClient: DatabaseClient) : Ac
 
     override suspend fun findPolicyRolesByAccountId(accountId: Long): List<PolicyRole> = databaseClient.sql(
         """
-        SELECT r.id, r.name, r.is_default, r.permissions FROM tb_account_role_definitions r
+        SELECT r.* FROM tb_account_role_definitions r
         WHERE NOT r.deleted AND (r.is_default OR EXISTS (
             SELECT 1 FROM tb_account_role_assignments a
             WHERE a.role_id = r.id AND a.account_id = :accountId AND NOT a.deleted
         ))
         ORDER BY r.id
         """.trimIndent(),
-    ).bind("accountId", accountId).map { row ->
+    ).bind("accountId", accountId).map(roleDefinitions.rowMapper).list().map { role ->
         PolicyRole(
-            roleId = row.get<Long>("id"),
-            roleName = row.get<String>("name"),
-            permissions = readJsonObject(row.get<SqlJson>("permissions").text).properties().associate { (key, value) ->
-                key to
-                    value.booleanValue(false)
-            },
-            isDefault = row.get<Boolean>("is_default"),
+            roleId = role.id,
+            roleName = role.name,
+            permissions = role.permissions.mapValues { (_, value) -> value.booleanOrNull() ?: false },
+            isDefault = role.isDefault,
         )
-    }.list()
+    }
 
-    override suspend fun create(name: String, permissions: ObjectNode): AccountRoleDefinition = databaseClient.sql(
+    override suspend fun create(name: String, permissions: JsonObject): AccountRoleDefinition = databaseClient.sql(
         "INSERT INTO tb_account_role_definitions (name, permissions) VALUES (:name, :permissions::jsonb) RETURNING *",
     ).bind("name", name).bind("permissions", permissions.toString()).map(roleDefinitions.rowMapper).one()
 
-    override suspend fun update(roleId: Long, name: String, permissions: ObjectNode): AccountRoleDefinition? =
+    override suspend fun update(roleId: Long, name: String, permissions: JsonObject): AccountRoleDefinition? =
         databaseClient.sql(
             """
             UPDATE tb_account_role_definitions SET name = :name, permissions = :permissions::jsonb,

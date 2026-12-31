@@ -1,5 +1,5 @@
 package com.cowork.preference.domain.access.model
 
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.JsonObject
 
-data class InitialChannelRoleOverwrite(val roleId: Long, val permissions: ObjectNode)
+data class InitialChannelRoleOverwrite(val roleId: Long, val permissions: JsonObject)

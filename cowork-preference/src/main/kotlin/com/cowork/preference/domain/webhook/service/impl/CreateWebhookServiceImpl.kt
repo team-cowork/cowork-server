@@ -12,8 +12,8 @@ import com.cowork.preference.domain.webhook.validation.WebhookInput
 import com.cowork.preference.global.database.PreferenceTransactionManager
 import com.cowork.preference.global.outbox.repository.PreferenceOutboxRepository
 import com.cowork.preference.global.security.RequesterContext
-import io.vaxcer.core.Service
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.JsonObject
+import org.vaxcer.core.Service
 
 @Service
 class CreateWebhookServiceImpl(
@@ -28,9 +28,9 @@ class CreateWebhookServiceImpl(
     override suspend fun execute(
         channelId: Long,
         requester: RequesterContext,
-        raw: ObjectNode,
+        raw: JsonObject,
         idempotencyKey: String?,
-    ): ObjectNode {
+    ): JsonObject {
         val input = WebhookInput.create(raw)
         val key = WebhookInput.idempotencyKey(idempotencyKey)
         webhookAccess.authorize(channelId, requester)

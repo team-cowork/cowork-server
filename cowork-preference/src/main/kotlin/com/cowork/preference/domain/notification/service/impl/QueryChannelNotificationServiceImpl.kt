@@ -6,7 +6,7 @@ import com.cowork.preference.domain.notification.model.ChannelNotificationSettin
 import com.cowork.preference.domain.notification.repository.NotificationRepository
 import com.cowork.preference.domain.notification.service.QueryChannelNotificationService
 import com.cowork.preference.global.security.RequesterContext
-import io.vaxcer.core.Service
+import org.vaxcer.core.Service
 
 @Service
 class QueryChannelNotificationServiceImpl(

@@ -3,11 +3,11 @@ package com.cowork.preference.domain.webhook.repository.impl
 import com.cowork.preference.domain.webhook.entity.Webhook
 import com.cowork.preference.domain.webhook.model.NewWebhook
 import com.cowork.preference.domain.webhook.repository.WebhookRepository
-import io.vaxcer.core.Repository
-import io.vaxcer.data.Comparison
-import io.vaxcer.data.DatabaseClient
 import kotlinx.coroutines.flow.singleOrNull
 import kotlinx.coroutines.flow.toList
+import org.vaxcer.core.Repository
+import org.vaxcer.data.Comparison
+import org.vaxcer.data.DatabaseClient
 import java.time.Instant
 import java.time.ZoneOffset
 

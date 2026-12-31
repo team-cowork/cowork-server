@@ -9,10 +9,10 @@ import com.cowork.preference.global.projection.readiness.ProjectionReadiness
 import io.micrometer.prometheusmetrics.PrometheusConfig
 import io.micrometer.prometheusmetrics.PrometheusMeterRegistry
 import io.prometheus.metrics.model.registry.PrometheusRegistry
-import io.vaxcer.core.Configuration
-import io.vaxcer.core.Qualifier
-import io.vaxcer.core.Value
-import io.vaxcer.core.Vaxel
+import org.vaxcer.core.Configuration
+import org.vaxcer.core.Qualifier
+import org.vaxcer.core.Value
+import org.vaxcer.core.Vaxel
 import java.time.Clock
 import io.micrometer.core.instrument.Clock as MicrometerClock
 

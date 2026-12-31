@@ -2,12 +2,14 @@ package com.cowork.preference.global.database
 
 import com.cowork.preference.global.outbox.PreferenceOutboxOrdering
 import io.r2dbc.spi.Connection
-import io.vaxcer.core.Component
-import io.vaxcer.data.DatabaseClient
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import org.vaxcer.core.Component
+import org.vaxcer.data.DatabaseClient
+import kotlin.time.Duration.Companion.seconds
 
 @Component
 class PreferenceTransactionManager(private val databaseClient: DatabaseClient) {
@@ -40,10 +42,14 @@ class PreferenceTransactionManager(private val databaseClient: DatabaseClient) {
                 block(SnapshotSession(databaseClient, session))
                 true
             } finally {
+                // After a transaction cleanup timeout, vaxcer discards this connection only once the block returns. An unanswered
+                // unlock must not block that. PostgreSQL releases the lock with the session. (Claude, 2026-12-31T03:59:17Z)
                 withContext(NonCancellable) {
-                    check(snapshotLockResult(session, "SELECT pg_advisory_unlock(:lockId)")) {
-                        "Preference projection snapshot lock was not owned"
+                    val released = withTimeoutOrNull(UNLOCK_TIMEOUT) {
+                        snapshotLockResult(session, "SELECT pg_advisory_unlock(:lockId)")
                     }
+                    check(released != null) { "Preference projection snapshot unlock timed out" }
+                    check(released) { "Preference projection snapshot lock was not owned" }
                 }
             }
         }
@@ -53,5 +59,6 @@ class PreferenceTransactionManager(private val databaseClient: DatabaseClient) {
 
     private companion object {
         const val PROJECTION_SNAPSHOT_LOCK_ID = 0x434F574F524B5053L
+        val UNLOCK_TIMEOUT = 5.seconds
     }
 }

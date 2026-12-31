@@ -16,7 +16,7 @@ import com.cowork.preference.domain.teamrole.model.TeamRoleDefinition
 import com.cowork.preference.domain.teamrole.repository.TeamRoleAssignmentRepository
 import com.cowork.preference.domain.teamrole.repository.TeamRoleRepository
 import com.cowork.preference.global.database.PreferenceTransactionManager
-import com.cowork.preference.global.json.jsonMapper
+import com.cowork.preference.global.json.stringOrNull
 import com.cowork.preference.global.messaging.command.model.ProcessedCommandMatches
 import com.cowork.preference.global.outbox.repository.PreferenceOutboxRepository
 import com.cowork.preference.global.projection.readiness.ProjectionReadinessView
@@ -26,12 +26,14 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
-import tools.jackson.databind.node.ObjectNode
 import java.time.Instant
 import java.time.OffsetDateTime
 
@@ -79,21 +81,21 @@ class ChannelRolePolicyCommandProcessorTest {
 
         @Test
         fun `명령 처리 전에 역할 관리 권한이 회수되면 정책 변경을 거부한다`() = runBlocking {
-            val result = slot<ObjectNode>()
+            val result = slot<JsonObject>()
             fixture.stubActiveCommand(actorRole = "MEMBER")
             coEvery { fixture.assignmentRepository.findMemberRoles(command.teamId) } returns emptyList()
             coEvery { fixture.roleRepository.findRoles(command.teamId) } returns emptyList()
             coEvery { fixture.inboxRepository.insert(command, capture(result)) } returns Unit
             fixture.processor.process(command)
-            assertEquals("FORBIDDEN", result.captured.at("/error/code").stringValue())
+            assertEquals("FORBIDDEN", result.captured.errorCode())
             coVerify(exactly = 0) { fixture.policyRepository.upsertPolicy(any(), any(), any(), any()) }
             coVerify(exactly = 0) { fixture.initialAccess.claim(any(), any()) }
         }
 
         @Test
         fun `역할 관리자가 자신의 현재 채널 권한에 없는 허용을 추가할 수 없다`() = runBlocking {
-            val grantCommand = command.copy(permissions = jsonMapper.createObjectNode().put("message_send", true))
-            val result = slot<ObjectNode>()
+            val grantCommand = command.copy(permissions = buildJsonObject { put("message_send", true) })
+            val result = slot<JsonObject>()
             fixture.stubActiveCommand(
                 command = grantCommand,
                 actorRole = "MEMBER",
@@ -114,56 +116,59 @@ class ChannelRolePolicyCommandProcessorTest {
             } returns true
             coEvery { fixture.inboxRepository.insert(grantCommand, capture(result)) } returns Unit
             fixture.processor.process(grantCommand)
-            assertEquals("FORBIDDEN", result.captured.at("/error/code").stringValue())
+            assertEquals("FORBIDDEN", result.captured.errorCode())
             coVerify(exactly = 0) { fixture.policyRepository.upsertPolicy(any(), any(), any(), any()) }
         }
 
         @Test
         fun `거부만 추가할 때 변경하지 않는 대상 역할의 기본 허용은 요구하지 않는다`() = runBlocking {
-            val denyCommand = command.copy(permissions = jsonMapper.createObjectNode().put("message_send", false))
+            val denyCommand = command.copy(permissions = buildJsonObject { put("message_send", false) })
             fixture.stubPolicyManagerCommand(
                 denyCommand,
                 sameTeamRole.copy(permissions = mapOf("message_manage" to true)),
             )
-            val result = slot<ObjectNode>()
+            val result = slot<JsonObject>()
             coEvery { fixture.inboxRepository.insert(denyCommand, capture(result)) } returns Unit
 
             fixture.processor.process(denyCommand)
 
-            assertEquals("SUCCEEDED", result.captured.get("status")?.stringValue(null))
+            assertEquals("SUCCEEDED", result.captured["status"].stringOrNull())
         }
 
         @Test
         fun `기존 거부를 유지하는 요청은 미보유 권한도 거부 상태로 저장할 수 있다`() = runBlocking {
             val denyCommand = command.copy(
-                permissions = jsonMapper.createObjectNode().put("message_send", false).put("message_manage", false),
+                permissions = buildJsonObject {
+                    put("message_send", false)
+                    put("message_manage", false)
+                },
             )
             fixture.stubPolicyManagerCommand(
                 denyCommand,
                 sameTeamRole.copy(permissions = mapOf("message_manage" to true)),
-                jsonMapper.createObjectNode().put("message_manage", false),
+                buildJsonObject { put("message_manage", false) },
             )
-            val result = slot<ObjectNode>()
+            val result = slot<JsonObject>()
             coEvery { fixture.inboxRepository.insert(denyCommand, capture(result)) } returns Unit
 
             fixture.processor.process(denyCommand)
 
-            assertEquals("SUCCEEDED", result.captured.get("status")?.stringValue(null))
+            assertEquals("SUCCEEDED", result.captured["status"].stringOrNull())
         }
 
         @Test
         fun `기존 거부 키를 누락하여 다른 역할의 미보유 권한을 복원할 수 없다`() = runBlocking {
-            val denyCommand = command.copy(permissions = jsonMapper.createObjectNode().put("message_send", false))
+            val denyCommand = command.copy(permissions = buildJsonObject { put("message_send", false) })
             fixture.stubPolicyManagerCommand(
                 denyCommand,
-                existingPermissions = jsonMapper.createObjectNode().put("message_manage", false),
+                existingPermissions = buildJsonObject { put("message_manage", false) },
             )
-            val result = slot<ObjectNode>()
+            val result = slot<JsonObject>()
             coEvery { fixture.inboxRepository.insert(denyCommand, capture(result)) } returns Unit
 
             fixture.processor.process(denyCommand)
 
-            assertEquals("FORBIDDEN", result.captured.at("/error/code").stringValue())
+            assertEquals("FORBIDDEN", result.captured.errorCode())
             coVerify(exactly = 0) { fixture.policyRepository.upsertPolicy(any(), any(), any(), any()) }
         }
 
@@ -172,20 +177,20 @@ class ChannelRolePolicyCommandProcessorTest {
             val deleteCommand = command.copy(commandType = ChannelRolePolicyCommandType.DELETE, permissions = null)
             fixture.stubPolicyManagerCommand(
                 deleteCommand,
-                existingPermissions = jsonMapper.createObjectNode().put("message_manage", false),
+                existingPermissions = buildJsonObject { put("message_manage", false) },
             )
-            val result = slot<ObjectNode>()
+            val result = slot<JsonObject>()
             coEvery { fixture.inboxRepository.insert(deleteCommand, capture(result)) } returns Unit
 
             fixture.processor.process(deleteCommand)
 
-            assertEquals("FORBIDDEN", result.captured.at("/error/code").stringValue())
+            assertEquals("FORBIDDEN", result.captured.errorCode())
             coVerify(exactly = 0) { fixture.policyRepository.deletePolicy(any(), any(), any()) }
         }
 
         @Test
         fun `요청한 역할이 같은 팀에 없으면 정책을 변경하지 않는다`() = runBlocking {
-            val result = slot<ObjectNode>()
+            val result = slot<JsonObject>()
             fixture.stubActiveCommand(role = null)
             coEvery { fixture.inboxRepository.insert(command, capture(result)) } returns Unit
 
@@ -193,14 +198,14 @@ class ChannelRolePolicyCommandProcessorTest {
 
             assertEquals(
                 "ROLE_NOT_FOUND",
-                result.captured.at("/error/code").stringValue(),
+                result.captured.errorCode(),
             )
             coVerify(exactly = 0) { fixture.policyRepository.upsertPolicy(any(), any(), any(), any()) }
         }
 
         @Test
         fun `요청자가 팀에서 제거됐으면 정책을 변경하지 않는다`() = runBlocking {
-            val result = slot<ObjectNode>()
+            val result = slot<JsonObject>()
             fixture.stubActiveCommand(actorDeleted = true)
             coEvery { fixture.inboxRepository.insert(command, capture(result)) } returns Unit
 
@@ -208,23 +213,23 @@ class ChannelRolePolicyCommandProcessorTest {
 
             assertEquals(
                 "ACTOR_NOT_MEMBER",
-                result.captured.at("/error/code").stringValue(),
+                result.captured.errorCode(),
             )
             coVerify(exactly = 0) { fixture.policyRepository.upsertPolicy(any(), any(), any(), any()) }
         }
 
         @Test
         fun `채널 삭제가 먼저 반영됐으면 대기하던 UPSERT를 CHANNEL_DELETED로 종료한다`() = runBlocking {
-            val result = slot<ObjectNode>()
+            val result = slot<JsonObject>()
             fixture.stubActiveCommand(channel = deletedChannel)
             coEvery { fixture.inboxRepository.insert(command, capture(result)) } returns Unit
 
             fixture.processor.process(command)
 
-            assertEquals("FAILED", result.captured.get("status")?.stringValue(null))
+            assertEquals("FAILED", result.captured["status"].stringOrNull())
             assertEquals(
                 "CHANNEL_DELETED",
-                result.captured.at("/error/code").stringValue(),
+                result.captured.errorCode(),
             )
             coVerify(exactly = 0) { fixture.policyRepository.upsertPolicy(any(), any(), any(), any()) }
         }
@@ -232,7 +237,7 @@ class ChannelRolePolicyCommandProcessorTest {
         @Test
         fun `채널 삭제가 먼저 반영됐으면 대기하던 DELETE도 CHANNEL_DELETED로 종료한다`() = runBlocking {
             val deleteCommand = command.copy(commandType = ChannelRolePolicyCommandType.DELETE, permissions = null)
-            val result = slot<ObjectNode>()
+            val result = slot<JsonObject>()
             fixture.stubActiveCommand(command = deleteCommand, channel = deletedChannel)
             coEvery {
                 fixture.inboxRepository.insert(deleteCommand, capture(result))
@@ -242,14 +247,14 @@ class ChannelRolePolicyCommandProcessorTest {
 
             assertEquals(
                 "CHANNEL_DELETED",
-                result.captured.at("/error/code").stringValue(),
+                result.captured.errorCode(),
             )
             coVerify(exactly = 0) { fixture.policyRepository.deletePolicy(any(), any(), any()) }
         }
 
         @Test
         fun `채널이 요청한 팀에 속하지 않으면 정책을 변경하지 않는다`() = runBlocking {
-            val result = slot<ObjectNode>()
+            val result = slot<JsonObject>()
             fixture.stubActiveCommand(channel = activeChannel.copy(teamId = command.teamId + 1))
             coEvery { fixture.inboxRepository.insert(command, capture(result)) } returns Unit
 
@@ -257,7 +262,7 @@ class ChannelRolePolicyCommandProcessorTest {
 
             assertEquals(
                 "CHANNEL_TEAM_MISMATCH",
-                result.captured.at("/error/code").stringValue(),
+                result.captured.errorCode(),
             )
             coVerify(exactly = 0) { fixture.policyRepository.upsertPolicy(any(), any(), any(), any()) }
         }
@@ -340,7 +345,7 @@ class ChannelRolePolicyCommandProcessorTest {
         fun stubPolicyManagerCommand(
             command: ChannelRolePolicyCommand,
             target: TeamRoleDefinition = sameTeamRole,
-            existingPermissions: ObjectNode? = null,
+            existingPermissions: JsonObject? = null,
         ) {
             stubActiveCommand(
                 command,
@@ -386,7 +391,7 @@ class ChannelRolePolicyCommandProcessorTest {
             roleId = 9L,
             actorId = 10L,
             actorMembershipVersion = Instant.parse("2026-08-30T01:02:03Z"),
-            permissions = jsonMapper.createObjectNode().put("message_read", false),
+            permissions = buildJsonObject { put("message_read", false) },
             submittedAt = Instant.parse("2026-08-30T01:02:04Z"),
         )
         val activeChannel = ChannelLifecycleProjection(
@@ -414,3 +419,5 @@ class ChannelRolePolicyCommandProcessorTest {
         )
     }
 }
+
+private fun JsonObject.errorCode(): String? = (this["error"] as? JsonObject)?.get("code").stringOrNull()

@@ -9,10 +9,11 @@ import com.cowork.preference.domain.projectrole.presentation.data.request.Create
 import com.cowork.preference.domain.projectrole.repository.ProjectRoleRepository
 import com.cowork.preference.domain.projectrole.service.CreateProjectRoleService
 import com.cowork.preference.global.database.PreferenceTransactionManager
+import com.cowork.preference.global.json.booleanOrNull
 import com.cowork.preference.global.security.RequesterContext
 import com.cowork.preference.global.validation.requireValid
-import io.vaxcer.core.Service
 import jakarta.validation.Validator
+import org.vaxcer.core.Service
 
 @Service
 class CreateProjectRoleServiceImpl(
@@ -30,22 +31,21 @@ class CreateProjectRoleServiceImpl(
         validator.requireValid(request)
         val (roleName, permissions, priority) = request
         require(
-            permissions.properties().all { (key, value) -> key in ProjectPermissions.ROLE_KEYS && value.isBoolean },
+            permissions.all { (key, value) -> key in ProjectPermissions.ROLE_KEYS && value.booleanOrNull() != null },
         ) {
             "Project permissions must use read, write, manage, reorder, channel_archive, board_read or board_write boolean values"
         }
-        val canonical = permissions.deepCopy()
         preferenceTransactionManager.write {
-            projectAccessGuard.requireRoleCreation(projectId, requester, canonical)
+            projectAccessGuard.requireRoleCreation(projectId, requester, permissions)
             if (projectRoleRepository.findRole(projectId, roleName) !=
                 null
             ) {
                 throw ProjectRoleAlreadyExistsException()
             }
-            projectRoleRepository.insertRole(projectId, roleName, canonical, priority)
+            projectRoleRepository.insertRole(projectId, roleName, permissions, priority)
             initialResourceAccessRepository.claim("PROJECT", projectId)
             Unit
         }
-        return ProjectRoleDefinition(projectId, roleName, canonical, priority)
+        return ProjectRoleDefinition(projectId, roleName, permissions, priority)
     }
 }

@@ -5,13 +5,13 @@ import com.cowork.preference.domain.projectrole.model.AccountProjectRole
 import com.cowork.preference.domain.projectrole.model.ProjectPermissions
 import com.cowork.preference.domain.projectrole.model.ProjectRoleDefinition
 import com.cowork.preference.domain.projectrole.repository.ProjectRoleRepository
+import com.cowork.preference.global.json.booleanOrNull
 import com.cowork.preference.global.json.readJsonObject
-import io.vaxcer.core.Repository
-import io.vaxcer.data.DatabaseClient
-import io.vaxcer.data.SqlJson
 import kotlinx.coroutines.flow.singleOrNull
 import kotlinx.coroutines.flow.toList
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.JsonObject
+import org.vaxcer.core.Repository
+import org.vaxcer.data.DatabaseClient
 import java.time.OffsetDateTime
 
 @Repository
@@ -20,7 +20,7 @@ internal class ProjectRoleRepositoryImpl(private val databaseClient: DatabaseCli
         "project_role_definition",
         primaryKey = listOf(ProjectRoleDefinition::projectId, ProjectRoleDefinition::roleName),
     ) {
-        json(ProjectRoleDefinition::permissions, ObjectNode::toString, ::readJsonObject)
+        json(ProjectRoleDefinition::permissions, JsonObject::toString, ::readJsonObject)
     }
 
     private val memberRoles = databaseClient.table(
@@ -70,7 +70,7 @@ internal class ProjectRoleRepositoryImpl(private val databaseClient: DatabaseCli
         where(ProjectRoleDefinition::roleName, roleName)
     }.singleOrNull()
 
-    override suspend fun insertRole(projectId: Long, roleName: String, permissions: ObjectNode, priority: Int) {
+    override suspend fun insertRole(projectId: Long, roleName: String, permissions: JsonObject, priority: Int) {
         roles.insert {
             set(ProjectRoleDefinition::projectId, projectId)
             set(ProjectRoleDefinition::roleName, roleName)
@@ -90,21 +90,21 @@ internal class ProjectRoleRepositoryImpl(private val databaseClient: DatabaseCli
         memberRoles.findBy(AccountProjectRole::projectId, projectId).toList()
 
     override suspend fun findAccountRoles(projectId: Long, accountId: Long): List<PolicyRole> = databaseClient.sql(
-        "SELECT d.role_name, d.permissions FROM account_project_role a " +
+        "SELECT d.project_id, d.role_name, d.permissions, d.priority FROM account_project_role a " +
             "JOIN project_role_definition d USING (project_id, role_name) " +
             "WHERE a.project_id = $1 AND a.account_id = $2 ORDER BY d.priority DESC, d.role_name",
     )
         .bind(0, projectId)
         .bind(1, accountId)
-        .map { row ->
+        .map(roles.rowMapper).list()
+        .map { role ->
             PolicyRole(
                 roleId = null,
-                roleName = row.get<String>("role_name"),
-                permissions = readJsonObject(row.get<SqlJson>("permissions").text).properties()
-                    .filter { it.value.isBoolean }
-                    .associate { it.key to it.value.booleanValue() },
+                roleName = role.roleName,
+                permissions = role.permissions
+                    .mapNotNull { (key, value) -> value.booleanOrNull()?.let { key to it } }.toMap(),
             )
-        }.list()
+        }
 
     override suspend fun assignRole(accountId: Long, projectId: Long, roleName: String) {
         val member = databaseClient.sql(

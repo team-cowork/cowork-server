@@ -9,7 +9,7 @@ import com.cowork.preference.domain.teamrole.repository.TeamRoleAssignmentReposi
 import com.cowork.preference.domain.teamrole.repository.TeamRoleRepository
 import com.cowork.preference.global.messaging.event.PreferenceEvent
 import com.cowork.preference.global.outbox.repository.PreferenceOutboxRepository
-import io.vaxcer.core.Service
+import org.vaxcer.core.Service
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 

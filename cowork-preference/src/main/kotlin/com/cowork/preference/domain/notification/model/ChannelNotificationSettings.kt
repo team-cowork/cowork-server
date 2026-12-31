@@ -1,7 +1,11 @@
 package com.cowork.preference.domain.notification.model
 
-import com.cowork.preference.global.json.jsonMapper
-import tools.jackson.databind.node.ObjectNode
+import com.cowork.preference.global.json.booleanOrNull
+import com.cowork.preference.global.json.orNull
+import com.cowork.preference.global.json.stringOrNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.time.Instant
 import java.time.format.DateTimeParseException
 
@@ -15,10 +19,11 @@ data class ChannelNotificationSettings(
     val notification: Boolean get() = notificationLevel != NotificationLevel.NONE
     val notificationLevelName: String get() = notificationLevel?.name ?: DEFAULT_LEVEL
 
-    fun toJson(): ObjectNode = jsonMapper.createObjectNode()
-        .put(NOTIFICATION, notification)
-        .put(NOTIFICATION_LEVEL, notificationLevelName)
-        .put(MUTED_UNTIL, mutedUntil?.toString())
+    fun toJson(): JsonObject = buildJsonObject {
+        put(NOTIFICATION, notification)
+        put(NOTIFICATION_LEVEL, notificationLevelName)
+        put(MUTED_UNTIL, mutedUntil?.toString())
+    }
 
     companion object {
         private const val NOTIFICATION = "notification"
@@ -30,22 +35,22 @@ data class ChannelNotificationSettings(
          * PUT 전체 교체 요청을 저장 형태로 바꾼다. `notification_level`이 `notification`보다 우선하고,
          * 둘 다 없으면 `DEFAULT`로 저장한다.
          */
-        fun fromRequest(raw: ObjectNode): ChannelNotificationSettings {
+        fun fromRequest(raw: JsonObject): ChannelNotificationSettings {
             val level = when {
-                raw.has(NOTIFICATION_LEVEL) -> parseLevel(raw.get(NOTIFICATION_LEVEL).stringValue(null))
+                NOTIFICATION_LEVEL in raw -> parseLevel(raw[NOTIFICATION_LEVEL].stringOrNull())
 
-                raw.has(NOTIFICATION) -> {
-                    val enabled = raw.get(NOTIFICATION)
-                    require(enabled.isBoolean) { "$NOTIFICATION must be a boolean" }
-                    if (enabled.booleanValue()) NotificationLevel.ALL else NotificationLevel.NONE
+                NOTIFICATION in raw -> {
+                    val enabled = raw[NOTIFICATION].booleanOrNull()
+                    requireNotNull(enabled) { "$NOTIFICATION must be a boolean" }
+                    if (enabled) NotificationLevel.ALL else NotificationLevel.NONE
                 }
 
                 else -> null
             }
-            val mutedUntil = raw.get(MUTED_UNTIL)?.takeUnless { it.isNull }?.let { value ->
-                require(value.isString) { "$MUTED_UNTIL must be an ISO-8601 datetime string" }
+            val mutedUntil = raw[MUTED_UNTIL].orNull()?.let { value ->
+                val text = requireNotNull(value.stringOrNull()) { "$MUTED_UNTIL must be an ISO-8601 datetime string" }
                 try {
-                    Instant.parse(value.stringValue())
+                    Instant.parse(text)
                 } catch (_: DateTimeParseException) {
                     throw IllegalArgumentException(
                         "$MUTED_UNTIL must be a valid ISO-8601 datetime (e.g. 2026-04-19T12:00:00Z)",
@@ -55,19 +60,19 @@ data class ChannelNotificationSettings(
             return ChannelNotificationSettings(level, mutedUntil)
         }
 
-        fun fromStored(settings: ObjectNode): ChannelNotificationSettings {
-            val stored = settings.get(NOTIFICATION_LEVEL)?.stringValue(null)
+        fun fromStored(settings: JsonObject): ChannelNotificationSettings {
+            val stored = settings[NOTIFICATION_LEVEL].stringOrNull()
             val level = when (stored) {
                 DEFAULT_LEVEL -> null
 
                 else -> NotificationLevel.entries.firstOrNull { it.name == stored }
-                    ?: if (settings.get(NOTIFICATION)?.booleanValue(true) == false) {
+                    ?: if (settings[NOTIFICATION].booleanOrNull() == false) {
                         NotificationLevel.NONE
                     } else {
                         NotificationLevel.ALL
                     }
             }
-            val mutedUntil = settings.get(MUTED_UNTIL)?.stringValue(null)?.let {
+            val mutedUntil = settings[MUTED_UNTIL].stringOrNull()?.let {
                 runCatching { Instant.parse(it) }.getOrNull()
             }
             return ChannelNotificationSettings(level, mutedUntil)

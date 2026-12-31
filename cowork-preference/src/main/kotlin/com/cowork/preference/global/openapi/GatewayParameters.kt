@@ -7,7 +7,7 @@ import com.cowork.preference.domain.projectrole.presentation.controller.ProjectR
 import com.cowork.preference.domain.setting.presentation.controller.PreferenceController
 import com.cowork.preference.domain.webhook.presentation.controller.WebhookController
 import com.cowork.preference.domain.webhook.validation.WebhookInput
-import io.vaxcer.openapi.OpenApiDocument
+import org.vaxcer.openapi.OpenApiDocument
 
 private val idParameter = mapOf("schema" to integer64Schema)
 private val positiveIdParameter = mapOf("schema" to integer64Schema + ("minimum" to 1))

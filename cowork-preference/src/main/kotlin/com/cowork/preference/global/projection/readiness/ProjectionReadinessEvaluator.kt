@@ -2,7 +2,7 @@ package com.cowork.preference.global.projection.readiness
 
 import com.cowork.preference.global.projection.checkpoint.ProjectionBarrier
 import com.cowork.preference.global.projection.checkpoint.ProjectionCheckpoint
-import io.vaxcer.data.kafka.KafkaTopicState
+import org.vaxcer.data.kafka.KafkaTopicState
 
 object ProjectionReadinessEvaluator {
     fun evaluate(

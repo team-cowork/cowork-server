@@ -1,6 +1,14 @@
 [vaxcer.server]
 port = 9001
 
+# The banner prints plain text to stdout, where every line must be JSON. (Claude, 2026-12-31T03:59:17Z)
+[vaxcer.banner]
+mode = "off"
+
+# TODO(Claude, 2026-12-31T03:59:17Z) Remove this exclusion when vaxcer is 1.6.0 or later, which drops the notice.
+[vaxcer.startup]
+exclude = ["namespace-migration"]
+
 [vaxcer.metrics]
 enabled = true
 

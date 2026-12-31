@@ -2,13 +2,19 @@ package com.cowork.preference.domain.access.projection.dm.repository.impl
 
 import com.cowork.preference.domain.access.projection.dm.model.DmParticipantEvent
 import com.cowork.preference.domain.access.projection.dm.repository.DmParticipantProjectionRepository
-import io.vaxcer.core.Repository
-import io.vaxcer.data.DatabaseClient
+import kotlinx.coroutines.flow.singleOrNull
+import org.vaxcer.core.Repository
+import org.vaxcer.data.DatabaseClient
 import java.time.ZoneOffset
 
 @Repository
 internal class DmParticipantProjectionRepositoryImpl(private val databaseClient: DatabaseClient) :
     DmParticipantProjectionRepository {
+    private val participants = databaseClient.table(
+        "tb_dm_participant_projections",
+        primaryKey = listOf(DmParticipant::channelId, DmParticipant::accountId),
+    )
+
     override suspend fun apply(event: DmParticipantEvent): Boolean {
         val rows = databaseClient.sql(
             """
@@ -34,10 +40,11 @@ internal class DmParticipantProjectionRepositoryImpl(private val databaseClient:
         return rows == 1L
     }
 
-    override suspend fun isActiveParticipant(channelId: Long, accountId: Long): Boolean = databaseClient.sql(
-        "SELECT deleted FROM tb_dm_participant_projections WHERE channel_id = $1 AND account_id = $2",
-    )
-        .bind(0, channelId)
-        .bind(1, accountId)
-        .map { it.get<Boolean>("deleted") }.oneOrNull() == false
+    override suspend fun isActiveParticipant(channelId: Long, accountId: Long): Boolean = participants.find {
+        where(DmParticipant::channelId, channelId)
+        where(DmParticipant::accountId, accountId)
+        where(DmParticipant::deleted, false)
+    }.singleOrNull() != null
+
+    private data class DmParticipant(val channelId: Long, val accountId: Long, val deleted: Boolean)
 }

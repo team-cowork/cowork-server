@@ -5,8 +5,8 @@ import com.cowork.preference.domain.webhook.security.WebhookUrlSigner
 import com.cowork.preference.domain.webhook.service.QueryWebhooksService
 import com.cowork.preference.domain.webhook.service.WebhookAccess
 import com.cowork.preference.global.security.RequesterContext
-import io.vaxcer.core.Service
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.JsonObject
+import org.vaxcer.core.Service
 
 @Service
 class QueryWebhooksServiceImpl(
@@ -14,7 +14,7 @@ class QueryWebhooksServiceImpl(
     private val webhookUrlSigner: WebhookUrlSigner,
     private val webhookRepository: WebhookRepository,
 ) : QueryWebhooksService {
-    override suspend fun execute(channelId: Long, requester: RequesterContext): List<ObjectNode> {
+    override suspend fun execute(channelId: Long, requester: RequesterContext): List<JsonObject> {
         webhookAccess.authorize(channelId, requester)
         webhookUrlSigner.requireReady()
         webhookAccess.requireTextChannel(channelId, lock = false, writable = false)

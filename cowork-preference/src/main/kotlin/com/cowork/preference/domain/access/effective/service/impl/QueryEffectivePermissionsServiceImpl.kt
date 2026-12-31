@@ -19,7 +19,7 @@ import com.cowork.preference.domain.projectrole.repository.ProjectRoleRepository
 import com.cowork.preference.domain.teamrole.model.TeamRoleDefinition
 import com.cowork.preference.domain.teamrole.repository.TeamRoleRepository
 import com.cowork.preference.global.security.RequesterContext
-import io.vaxcer.core.Service
+import org.vaxcer.core.Service
 import java.time.Clock
 
 /**

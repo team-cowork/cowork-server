@@ -6,10 +6,10 @@ import com.cowork.preference.domain.channelrole.command.repository.ChannelRolePo
 import com.cowork.preference.global.json.readJsonObject
 import com.cowork.preference.global.messaging.command.model.CommandQuarantineRecord
 import com.cowork.preference.global.messaging.command.model.ProcessedCommandMatches
-import io.vaxcer.core.Repository
-import io.vaxcer.data.DatabaseClient
 import kotlinx.coroutines.flow.toList
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.JsonObject
+import org.vaxcer.core.Repository
+import org.vaxcer.data.DatabaseClient
 
 @Repository
 internal class ChannelRolePolicyCommandInboxRepositoryImpl(private val databaseClient: DatabaseClient) :
@@ -18,8 +18,8 @@ internal class ChannelRolePolicyCommandInboxRepositoryImpl(private val databaseC
         "tb_channel_role_policy_command_inbox",
         ProcessedChannelRolePolicyCommand::operationId,
     ) {
-        json(ProcessedChannelRolePolicyCommand::result, ObjectNode::toString, ::readJsonObject)
-        json(ProcessedChannelRolePolicyCommand::permissions, ObjectNode::toString, ::readJsonObject)
+        json(ProcessedChannelRolePolicyCommand::result, JsonObject::toString, ::readJsonObject)
+        json(ProcessedChannelRolePolicyCommand::permissions, JsonObject::toString, ::readJsonObject)
     }
 
     override suspend fun findMatches(
@@ -43,7 +43,7 @@ internal class ChannelRolePolicyCommandInboxRepositoryImpl(private val databaseC
         )
     }
 
-    override suspend fun insert(command: ChannelRolePolicyCommand, result: ObjectNode) {
+    override suspend fun insert(command: ChannelRolePolicyCommand, result: JsonObject) {
         commands.insert(
             ProcessedChannelRolePolicyCommand(
                 operationId = command.operationId,

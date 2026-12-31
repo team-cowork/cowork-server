@@ -4,7 +4,7 @@ import com.cowork.preference.domain.access.permission.PolicyRole
 import com.cowork.preference.domain.projectrole.model.AccountProjectRole
 import com.cowork.preference.domain.projectrole.model.ProjectPermissions
 import com.cowork.preference.domain.projectrole.model.ProjectRoleDefinition
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.JsonObject
 
 interface ProjectRoleRepository {
     suspend fun effectivePermissions(projectId: Long, accountId: Long): ProjectPermissions
@@ -17,7 +17,7 @@ interface ProjectRoleRepository {
 
     suspend fun findRole(projectId: Long, roleName: String): ProjectRoleDefinition?
 
-    suspend fun insertRole(projectId: Long, roleName: String, permissions: ObjectNode, priority: Int)
+    suspend fun insertRole(projectId: Long, roleName: String, permissions: JsonObject, priority: Int)
 
     suspend fun deleteRole(projectId: Long, roleName: String)
 

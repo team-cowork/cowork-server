@@ -1,11 +1,13 @@
 package com.cowork.preference.domain.setting.event
 
 import com.cowork.preference.domain.setting.repository.TeamAgentPolicyAckRepository
+import com.cowork.preference.global.json.integerOrNull
+import com.cowork.preference.global.json.orNull
 import com.cowork.preference.global.json.readJsonObject
+import com.cowork.preference.global.json.stringOrNull
 import com.cowork.preference.global.messaging.command.CommandConsumer
 import com.cowork.preference.global.messaging.command.model.CommandDecision
 import com.cowork.preference.global.messaging.command.model.CommandQuarantineRecord
-import tools.jackson.databind.node.ObjectNode
 import java.time.Instant
 import java.util.UUID
 
@@ -26,15 +28,14 @@ internal class TeamAgentPolicyAckConsumer(
 ) {
     override fun parse(key: String?, value: String?): CommandDecision<TeamAgentPolicyAck, Nothing> = runCatching {
         val payload = readJsonObject(requireNotNull(value))
-        val id = payload.get("teamId")
-        require(id != null && (id.isInt || id.isLong)) { "teamId must be an integer" }
-        val teamId = id.longValue()
+        val teamId = requireNotNull(payload["teamId"].integerOrNull()) { "teamId must be an integer" }
         require(teamId > 0 && key == teamId.toString()) { "teamId does not match the record key" }
-        val version = Instant.parse(payload.get("version")?.stringValue(null))
+        val version = Instant.parse(payload["version"].stringOrNull())
         require(version > Instant.EPOCH && version.nano % 1000 == 0) { "invalid policy version" }
-        val attemptId =
-            parseUuid(requireNotNull(payload.get("attemptId")?.stringValue(null)) { "attemptId is required" })
-        val generation = payload.get("datasetGeneration")?.takeUnless { it.isNull }?.stringValue()?.let(::parseUuid)
+        val attemptId = parseUuid(requireNotNull(payload["attemptId"].stringOrNull()) { "attemptId is required" })
+        val generation = payload["datasetGeneration"].orNull()?.let {
+            parseUuid(requireNotNull(it.stringOrNull()) { "datasetGeneration must be a string" })
+        }
         require((consumerService == "chat") == (generation != null)) { "datasetGeneration is required only for chat" }
         TeamAgentPolicyAck(teamId, version, attemptId, generation)
     }.fold(

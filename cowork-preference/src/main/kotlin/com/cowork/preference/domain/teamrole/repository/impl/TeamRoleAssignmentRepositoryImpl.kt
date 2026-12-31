@@ -6,9 +6,11 @@ import com.cowork.preference.domain.teamrole.model.TeamRoleDefinition
 import com.cowork.preference.domain.teamrole.model.TeamRoleMemberFence
 import com.cowork.preference.domain.teamrole.repository.TeamRoleAssignmentRepository
 import com.cowork.preference.domain.teamrole.repository.TeamRoleRepository
-import io.vaxcer.core.Repository
-import io.vaxcer.data.DatabaseClient
-import io.vaxcer.data.Row
+import kotlinx.coroutines.flow.singleOrNull
+import kotlinx.coroutines.flow.toList
+import org.vaxcer.core.Repository
+import org.vaxcer.data.DatabaseClient
+import org.vaxcer.data.Row
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
@@ -18,28 +20,20 @@ internal class TeamRoleAssignmentRepositoryImpl(
     private val databaseClient: DatabaseClient,
     private val teamRoleRepository: TeamRoleRepository,
 ) : TeamRoleAssignmentRepository {
-    override suspend fun findMemberRoles(teamId: Long): List<AccountTeamRole> = databaseClient.sql(
-        """
-            SELECT account_id, team_id, role_id, source_membership_version, updated_at
-            FROM tb_account_team_roles
-            WHERE team_id = $1
-        """.trimIndent(),
+    private val assignments = databaseClient.table(
+        "tb_account_team_roles",
+        primaryKey = listOf(AccountTeamRole::accountId, AccountTeamRole::teamId, AccountTeamRole::roleId),
     )
-        .bind(0, teamId)
-        .map { it.toAccountTeamRole() }.list()
+
+    override suspend fun findMemberRoles(teamId: Long): List<AccountTeamRole> =
+        assignments.findBy(AccountTeamRole::teamId, teamId).toList()
 
     override suspend fun findAssignment(accountId: Long, teamId: Long, roleId: Long): AccountTeamRole? =
-        databaseClient.sql(
-            """
-            SELECT account_id, team_id, role_id, source_membership_version, updated_at
-            FROM tb_account_team_roles
-            WHERE account_id = $1 AND team_id = $2 AND role_id = $3
-            """.trimIndent(),
-        )
-            .bind(0, accountId)
-            .bind(1, teamId)
-            .bind(2, roleId)
-            .map { it.toAccountTeamRole() }.oneOrNull()
+        assignments.find {
+            where(AccountTeamRole::accountId, accountId)
+            where(AccountTeamRole::teamId, teamId)
+            where(AccountTeamRole::roleId, roleId)
+        }.singleOrNull()
 
     override suspend fun findAssignmentStatePage(
         afterTeamId: Long,
@@ -105,7 +99,7 @@ internal class TeamRoleAssignmentRepositoryImpl(
         .bind(0, afterTeamId)
         .bind(1, afterAccountId)
         .bind(2, limit)
-        .map { it.toTeamRoleMemberFence() }.list()
+        .mapTo<TeamRoleMemberFence>().list()
 
     override suspend fun assignRole(
         accountId: Long,
@@ -246,7 +240,7 @@ internal class TeamRoleAssignmentRepositoryImpl(
         .bind(0, accountId)
         .bind(1, teamId)
         .bind(2, membershipVersion.atOffset(ZoneOffset.UTC))
-        .map { it.toAccountTeamRole() }.list()
+        .map(assignments.rowMapper).list()
 
     override suspend fun upsertMemberFence(
         teamId: Long,
@@ -287,15 +281,7 @@ internal class TeamRoleAssignmentRepositoryImpl(
         .bind(0, teamId)
         .bind(1, accountId)
         .bind(2, minimumOccurredAt.atOffset(ZoneOffset.UTC))
-        .map { it.toTeamRoleMemberFence() }.one()
-
-    private fun Row.toAccountTeamRole(): AccountTeamRole = AccountTeamRole(
-        accountId = get<Long>("account_id"),
-        teamId = get<Long>("team_id"),
-        roleId = get<Long>("role_id"),
-        sourceMembershipVersion = get<OffsetDateTime>("source_membership_version").toInstant(),
-        updatedAt = get<OffsetDateTime>("updated_at"),
-    )
+        .mapTo<TeamRoleMemberFence>().one()
 
     private fun Row.toTeamRoleAssignmentState(): TeamRoleAssignmentState {
         val deleted = get<Boolean>("deleted")
@@ -318,10 +304,4 @@ internal class TeamRoleAssignmentRepositoryImpl(
             stateOccurredAt = stateOccurredAt.toInstant(),
         )
     }
-
-    private fun Row.toTeamRoleMemberFence(): TeamRoleMemberFence = TeamRoleMemberFence(
-        teamId = get<Long>("team_id"),
-        accountId = get<Long>("account_id"),
-        stateOccurredAt = get<OffsetDateTime>("state_occurred_at").toInstant(),
-    )
 }

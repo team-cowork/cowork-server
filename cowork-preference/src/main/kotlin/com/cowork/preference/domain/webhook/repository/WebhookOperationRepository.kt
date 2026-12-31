@@ -1,7 +1,7 @@
 package com.cowork.preference.domain.webhook.repository
 
 import com.cowork.preference.domain.webhook.model.WebhookOperation
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.JsonObject
 import java.time.Instant
 
 interface WebhookOperationRepository {
@@ -11,5 +11,5 @@ interface WebhookOperationRepository {
 
     suspend fun clearExpiredSecrets(cutoff: Instant)
 
-    suspend fun save(actorId: Long, key: String, requestHash: String, response: ObjectNode, secretCiphertext: String?)
+    suspend fun save(actorId: Long, key: String, requestHash: String, response: JsonObject, secretCiphertext: String?)
 }

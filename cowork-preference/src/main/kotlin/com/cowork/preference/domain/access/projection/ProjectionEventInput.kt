@@ -1,25 +1,27 @@
 package com.cowork.preference.domain.access.projection
 
-import tools.jackson.databind.node.ObjectNode
+import com.cowork.preference.global.json.integerOrNull
+import com.cowork.preference.global.json.isNullOrMissing
+import com.cowork.preference.global.json.orNull
+import com.cowork.preference.global.json.stringOrNull
+import kotlinx.serialization.json.JsonObject
 import java.time.Instant
 
 internal object ProjectionEventInput {
-    fun positiveLong(payload: ObjectNode, field: String): Long {
-        val value = payload.path(field)
-        require(value.isIntegralNumber && value.canConvertToLong()) { "$field must be an integer" }
-        val parsed = value.longValue()
+    fun positiveLong(payload: JsonObject, field: String): Long {
+        val parsed = requireNotNull(payload[field].integerOrNull()) { "$field must be an integer" }
         require(parsed > 0) { "$field must be positive" }
         return parsed
     }
 
-    fun optionalPositiveLong(payload: ObjectNode, field: String): Long? =
-        if (payload.hasNonNull(field)) positiveLong(payload, field) else null
+    fun optionalPositiveLong(payload: JsonObject, field: String): Long? =
+        if (payload[field].isNullOrMissing) null else positiveLong(payload, field)
 
-    fun optionalObject(payload: ObjectNode, field: String): ObjectNode? =
-        payload.get(field)?.takeUnless { it.isNull }?.asObject()
+    fun optionalObject(payload: JsonObject, field: String): JsonObject? =
+        payload[field].orNull()?.let { it as? JsonObject ?: error("$field must be an object") }
 
-    fun occurredAt(payload: ObjectNode): Instant {
-        val occurredAtValue = payload.path("occurredAt").stringValue(null)
+    fun occurredAt(payload: JsonObject): Instant {
+        val occurredAtValue = payload["occurredAt"].stringOrNull()
             ?: error("occurredAt must be an RFC3339 string")
         return runCatching { Instant.parse(occurredAtValue) }
             .getOrElse { error("occurredAt must be an RFC3339 instant") }

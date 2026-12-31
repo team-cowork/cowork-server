@@ -1,7 +1,7 @@
 package com.cowork.preference.domain.channelrole.repository
 
 import com.cowork.preference.domain.channelrole.model.ChannelRolePolicyState
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.JsonObject
 
 interface ChannelRolePolicyRepository {
     suspend fun canAccess(
@@ -18,7 +18,7 @@ interface ChannelRolePolicyRepository {
         teamId: Long,
         channelId: Long,
         roleId: Long,
-        permissions: ObjectNode,
+        permissions: JsonObject,
     ): ChannelRolePolicyState
 
     suspend fun deletePolicy(teamId: Long, channelId: Long, roleId: Long): ChannelRolePolicyState

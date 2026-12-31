@@ -6,7 +6,7 @@ import com.cowork.preference.domain.access.service.ChannelLifecycleService
 import com.cowork.preference.global.projection.checkpoint.ProjectionCheckpoint
 import com.cowork.preference.global.projection.checkpoint.repository.ProjectionCheckpointRepository
 import com.cowork.preference.global.projection.consumer.ProjectionRecordHandler
-import io.vaxcer.core.Component
+import org.vaxcer.core.Component
 
 @Component
 class ChannelLifecycleProjectionHandler(

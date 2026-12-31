@@ -6,16 +6,16 @@ import com.cowork.preference.domain.teamrole.command.repository.TeamRoleCommandI
 import com.cowork.preference.global.json.readJsonObject
 import com.cowork.preference.global.messaging.command.model.CommandQuarantineRecord
 import com.cowork.preference.global.messaging.command.model.ProcessedCommandMatches
-import io.vaxcer.core.Repository
-import io.vaxcer.data.DatabaseClient
 import kotlinx.coroutines.flow.toList
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.JsonObject
+import org.vaxcer.core.Repository
+import org.vaxcer.data.DatabaseClient
 
 @Repository
 internal class TeamRoleCommandInboxRepositoryImpl(private val databaseClient: DatabaseClient) :
     TeamRoleCommandInboxRepository {
     private val commands = databaseClient.table("tb_team_role_command_inbox", ProcessedTeamRoleCommand::operationId) {
-        json(ProcessedTeamRoleCommand::result, ObjectNode::toString, ::readJsonObject)
+        json(ProcessedTeamRoleCommand::result, JsonObject::toString, ::readJsonObject)
     }
 
     override suspend fun findMatches(command: TeamRoleCommand): ProcessedCommandMatches<ProcessedTeamRoleCommand> {
@@ -37,7 +37,7 @@ internal class TeamRoleCommandInboxRepositoryImpl(private val databaseClient: Da
         )
     }
 
-    override suspend fun insert(command: TeamRoleCommand, result: ObjectNode) {
+    override suspend fun insert(command: TeamRoleCommand, result: JsonObject) {
         commands.insert(
             ProcessedTeamRoleCommand(
                 operationId = command.operationId,

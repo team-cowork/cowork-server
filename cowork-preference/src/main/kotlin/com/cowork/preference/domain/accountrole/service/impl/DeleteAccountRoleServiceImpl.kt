@@ -6,7 +6,7 @@ import com.cowork.preference.domain.accountrole.service.AccountRoleAuthorization
 import com.cowork.preference.domain.accountrole.service.DeleteAccountRoleService
 import com.cowork.preference.global.outbox.repository.PreferenceOutboxRepository
 import com.cowork.preference.global.security.RequesterContext
-import io.vaxcer.core.Service
+import org.vaxcer.core.Service
 
 @Service
 class DeleteAccountRoleServiceImpl(

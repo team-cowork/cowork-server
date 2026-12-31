@@ -6,11 +6,11 @@ import com.cowork.preference.domain.setting.model.ResourceSettingState
 import com.cowork.preference.domain.setting.model.ResourceType
 import com.cowork.preference.domain.setting.repository.PreferenceRepository
 import com.cowork.preference.global.json.readJsonObject
-import io.vaxcer.core.Repository
-import io.vaxcer.data.DatabaseClient
-import io.vaxcer.data.Row
-import io.vaxcer.data.SqlJson
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.JsonObject
+import org.vaxcer.core.Repository
+import org.vaxcer.data.DatabaseClient
+import org.vaxcer.data.Row
+import org.vaxcer.data.SqlJson
 import java.time.Instant
 
 @Repository
@@ -38,7 +38,7 @@ internal class PreferenceRepositoryImpl(private val databaseClient: DatabaseClie
     override suspend fun upsertSettings(
         resourceId: Long,
         resourceType: ResourceType,
-        settings: ObjectNode,
+        settings: JsonObject,
         fetchPreviousStatus: Boolean,
     ): PreferenceSettingsUpdate {
         val query = if (fetchPreviousStatus) {
@@ -68,7 +68,7 @@ internal class PreferenceRepositoryImpl(private val databaseClient: DatabaseClie
             .bind("settings", settings.toString()).map { it.toSettingsUpdate() }.one()
     }
 
-    override suspend fun upsertGithubRepoSettings(repoId: Long, settings: ObjectNode): PreferenceSettingsUpdate =
+    override suspend fun upsertGithubRepoSettings(repoId: Long, settings: JsonObject): PreferenceSettingsUpdate =
         databaseClient.sql(
             """
             WITH removed_tombstone AS (

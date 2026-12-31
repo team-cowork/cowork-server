@@ -9,8 +9,8 @@ import com.cowork.preference.domain.access.projection.team.repository.TeamMember
 import com.cowork.preference.domain.teamrole.repository.TeamRoleRepository
 import com.cowork.preference.global.projection.readiness.ProjectionReadinessView
 import com.cowork.preference.global.security.RequesterContext
-import io.vaxcer.core.Component
-import io.vaxcer.core.Qualifier
+import org.vaxcer.core.Component
+import org.vaxcer.core.Qualifier
 
 /**
  * 팀 범위 Preference API 호출자가 대상 팀에 접근할 권한이 있는지 [TeamMemberProjectionRepository] projection으로 검증한다.

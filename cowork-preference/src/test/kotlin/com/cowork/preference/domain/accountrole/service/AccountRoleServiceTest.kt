@@ -12,7 +12,7 @@ import com.cowork.preference.domain.accountrole.service.impl.QueryMemberAccountR
 import com.cowork.preference.domain.accountrole.service.impl.QueryMyAccountRolesServiceImpl
 import com.cowork.preference.domain.accountrole.service.impl.UpdateAccountRoleServiceImpl
 import com.cowork.preference.global.database.PreferenceTransactionManager
-import com.cowork.preference.global.json.jsonMapper
+import com.cowork.preference.global.json.emptyJsonObject
 import com.cowork.preference.global.outbox.repository.PreferenceOutboxRepository
 import com.cowork.preference.global.security.RequesterContext
 import io.kotest.assertions.throwables.shouldThrow
@@ -22,8 +22,9 @@ import io.mockk.clearMocks
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
-import io.vaxcer.web.validation.JakartaBodyValidator
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import org.vaxcer.web.validation.JakartaBodyValidator
 import java.time.Instant
 
 class AccountRoleServiceTest :
@@ -57,7 +58,7 @@ class AccountRoleServiceTest :
 
         it("관리 권한이 회수되면 역할을 관리할 수 없다") {
             shouldThrow<ResourceAccessDeniedException> {
-                create.execute(requester, AccountRoleRequest("themoment-admin", jsonMapper.createObjectNode()))
+                create.execute(requester, AccountRoleRequest("themoment-admin", emptyJsonObject))
             }
             coVerify(exactly = 0) { repository.create(any(), any()) }
         }
@@ -67,7 +68,7 @@ class AccountRoleServiceTest :
             shouldThrow<ResourceAccessDeniedException> {
                 create.execute(
                     requester,
-                    AccountRoleRequest("creator", jsonMapper.createObjectNode().put("create_team", true)),
+                    AccountRoleRequest("creator", buildJsonObject { put("create_team", true) }),
                 )
             }
         }
@@ -75,14 +76,14 @@ class AccountRoleServiceTest :
         it("역할 이름과 무관하게 보유한 권한을 조립해서 역할을 만든다") {
             coEvery { repository.findPermissionsByAccountId(7L) } returns
                 listOf(mapOf("manage_account_roles" to true), mapOf("create_team" to true))
-            val permissions = jsonMapper.createObjectNode().put("create_team", true)
+            val permissions = buildJsonObject { put("create_team", true) }
             val result = AccountRoleDefinition(3L, "themoment-admin", permissions, false, false, Instant.EPOCH)
             coEvery { repository.create("themoment-admin", permissions) } returns result
             create.execute(requester, AccountRoleRequest("themoment-admin", permissions)) shouldBe result
         }
 
         it("기본 역할의 팀 생성 권한을 바꾸면 변경 이벤트를 기록한다") {
-            val permissions = jsonMapper.createObjectNode().put(AccountRolePolicy.CREATE_TEAM, true)
+            val permissions = buildJsonObject { put(AccountRolePolicy.CREATE_TEAM, true) }
             val role = AccountRoleDefinition(3L, "member", permissions, true, false, Instant.EPOCH)
             coEvery { repository.findPermissionsByAccountId(requester.userId) } returns
                 listOf(mapOf(AccountRolePolicy.MANAGE_ROLES to true, AccountRolePolicy.CREATE_TEAM to true))
@@ -94,7 +95,7 @@ class AccountRoleServiceTest :
         }
 
         it("기본 역할에 운영 권한을 부여하면 변경 이벤트를 기록하지 않는다") {
-            val permissions = jsonMapper.createObjectNode().put("manage_global_roadmaps", true)
+            val permissions = buildJsonObject { put("manage_global_roadmaps", true) }
             val role = AccountRoleDefinition(3L, "member", permissions, true, false, Instant.EPOCH)
             coEvery { repository.findPermissionsByAccountId(requester.userId) } returns
                 listOf(mapOf(AccountRolePolicy.MANAGE_ROLES to true, "manage_global_roadmaps" to true))
@@ -110,30 +111,38 @@ class AccountRoleServiceTest :
         it("역할 이름이 공백이거나 50자를 초과하면 권한 검사 전에 거부한다") {
             for (name in listOf("", "\u00A0", "가".repeat(51))) {
                 shouldThrow<IllegalArgumentException> {
-                    create.execute(requester, AccountRoleRequest(name, jsonMapper.createObjectNode()))
+                    create.execute(requester, AccountRoleRequest(name, emptyJsonObject))
                 }.message shouldBe "역할 이름은 1자 이상 50자 이하여야 합니다."
             }
-            validator.validate(AccountRoleRequest("가".repeat(50), jsonMapper.createObjectNode())).isEmpty() shouldBe
+            validator.validate(AccountRoleRequest("가".repeat(50), emptyJsonObject)).isEmpty() shouldBe
                 true
         }
 
         it("문자열이 아닌 이름과 JSON 객체가 아닌 권한은 입력 오류를 반환한다") {
             shouldThrow<IllegalArgumentException> {
                 AccountRoleRequest.from(
-                    jsonMapper.createObjectNode().put("name", 7).set("permissions", jsonMapper.createObjectNode()),
+                    buildJsonObject {
+                        put("name", 7)
+                        put("permissions", emptyJsonObject)
+                    },
                 )
             }.message shouldBe "역할 이름이 필요합니다."
             shouldThrow<IllegalArgumentException> {
-                AccountRoleRequest.from(jsonMapper.createObjectNode().put("name", "member").put("permissions", "true"))
+                AccountRoleRequest.from(
+                    buildJsonObject {
+                        put("name", "member")
+                        put("permissions", "true")
+                    },
+                )
             }.message shouldBe "역할 권한이 필요합니다."
         }
 
         it("지원하지 않는 정책과 불리언이 아닌 권한을 거부한다") {
             shouldThrow<IllegalArgumentException> {
-                AccountRolePolicy.validatePermissions(jsonMapper.createObjectNode().put("unknown", true))
+                AccountRolePolicy.validatePermissions(buildJsonObject { put("unknown", true) })
             }
             shouldThrow<IllegalArgumentException> {
-                AccountRolePolicy.validatePermissions(jsonMapper.createObjectNode().put("create_team", "true"))
+                AccountRolePolicy.validatePermissions(buildJsonObject { put("create_team", "true") })
             }
             AccountRolePolicy.allows(listOf(mapOf("unknown" to true)), "unknown") shouldBe false
         }

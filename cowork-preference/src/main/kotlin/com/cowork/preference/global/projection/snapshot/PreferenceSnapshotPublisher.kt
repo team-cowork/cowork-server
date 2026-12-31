@@ -29,9 +29,9 @@ import com.cowork.preference.global.outbox.repository.PreferenceOutboxRepository
 import com.cowork.preference.global.projection.broker.inspectProjectionTopic
 import com.cowork.preference.global.projection.readiness.ProjectionReadinessView
 import com.cowork.preference.global.projection.snapshot.ProjectionSnapshotCompletionEvents
-import io.vaxcer.core.Component
-import io.vaxcer.core.Qualifier
-import io.vaxcer.data.kafka.KafkaTopicInspector
+import org.vaxcer.core.Component
+import org.vaxcer.core.Qualifier
+import org.vaxcer.data.kafka.KafkaTopicInspector
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID

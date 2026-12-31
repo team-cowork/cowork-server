@@ -8,9 +8,11 @@ import com.cowork.preference.domain.setting.model.ResourceType
 import com.cowork.preference.domain.setting.model.SettingSchema
 import com.cowork.preference.domain.setting.repository.PreferenceRepository
 import com.cowork.preference.global.database.PreferenceTransactionManager
+import com.cowork.preference.global.json.stringOrNull
 import com.cowork.preference.global.outbox.repository.PreferenceOutboxRepository
-import io.vaxcer.core.Component
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.vaxcer.core.Component
 import java.time.Instant
 import java.util.UUID
 
@@ -23,15 +25,15 @@ class PreferenceSettingsStore internal constructor(
     private val teamAgentPolicyConfirmation: TeamAgentPolicyConfirmation,
 ) {
 
-    suspend fun getSettings(resourceType: ResourceType, resourceId: Long): ObjectNode {
+    suspend fun getSettings(resourceType: ResourceType, resourceId: Long): JsonObject {
         preferenceCache.getSettings(resourceType, resourceId)?.let { return normalizeSettings(resourceType, it) }
         val stored = versioned(resourceType, preferenceRepository.findSettings(resourceId, resourceType))
         preferenceCache.populateSettings(resourceType, resourceId, stored)
         return stored.settings
     }
 
-    suspend fun updateSettings(resourceType: ResourceType, resourceId: Long, raw: ObjectNode): Result<ObjectNode> {
-        if (resourceType == ResourceType.TEXT_CHANNEL && raw.has("webhook")) {
+    suspend fun updateSettings(resourceType: ResourceType, resourceId: Long, raw: JsonObject): Result<JsonObject> {
+        if (resourceType == ResourceType.TEXT_CHANNEL && "webhook" in raw) {
             return Result.failure(IllegalArgumentException("웹훅 설정은 웹훅 관리 API에서 변경해야 합니다."))
         }
         val filtered = SettingSchema.filter(resourceType, raw)
@@ -39,7 +41,7 @@ class PreferenceSettingsStore internal constructor(
         val validationError = SettingSchema.validate(resourceType, validationTarget)
         if (validationError != null) return Result.failure(IllegalArgumentException(validationError))
 
-        val needPrevStatus = resourceType == ResourceType.ACCOUNT && filtered.has("status")
+        val needPrevStatus = resourceType == ResourceType.ACCOUNT && "status" in filtered
         val attemptId = if (resourceType == ResourceType.TEAM && SettingSchema.hasAgentPolicy(filtered)) {
             UUID.randomUUID()
         } else {
@@ -49,7 +51,7 @@ class PreferenceSettingsStore internal constructor(
             if (attemptId != null) {
                 val current = preferenceRepository.findTeamSettingsForUpdate(resourceId)
                 if (current != null &&
-                    filtered.properties().all { (key, value) -> current.settings.get(key) == value }
+                    filtered.all { (key, value) -> current.settings[key] == value }
                 ) {
                     enqueueTeamSettings(resourceId, current.settings, current.stateOccurredAt, attemptId)
                     return@write versioned(resourceType, current)
@@ -67,7 +69,7 @@ class PreferenceSettingsStore internal constructor(
                     SettingEvents.statusChanged(
                         accountId = resourceId,
                         previousStatus = result.previousStatus,
-                        newStatus = filtered.get("status")?.stringValue(null),
+                        newStatus = filtered["status"].stringOrNull(),
                         reason = "MANUAL",
                         occurredAt = result.updatedAt,
                     ),
@@ -167,35 +169,39 @@ class PreferenceSettingsStore internal constructor(
         return clearedStates.map { it.resourceId }
     }
 
-    private suspend fun enqueueTeamSettings(teamId: Long, settings: ObjectNode, version: Instant, attemptId: UUID?) {
+    private suspend fun enqueueTeamSettings(teamId: Long, settings: JsonObject, version: Instant, attemptId: UUID?) {
         val event = SettingEvents.teamSettingState(teamId, settings, version, snapshot = false)
-        if (attemptId != null) {
-            event.payload.put("agentPolicyAttemptId", attemptId.toString())
-                .put("agentPolicyAttemptExpiresAt", Instant.now().plusSeconds(60).toString())
+        val attempt = if (attemptId == null) {
+            emptyMap()
+        } else {
+            mapOf(
+                "agentPolicyAttemptId" to JsonPrimitive(attemptId.toString()),
+                "agentPolicyAttemptExpiresAt" to JsonPrimitive(Instant.now().plusSeconds(60).toString()),
+            )
         }
-        preferenceOutboxRepository.enqueue(event)
+        preferenceOutboxRepository.enqueue(event.copy(payload = JsonObject(event.payload + attempt)))
     }
 
     private suspend fun validationTarget(
         resourceType: ResourceType,
         resourceId: Long,
-        filtered: ObjectNode,
-    ): ObjectNode {
+        filtered: JsonObject,
+    ): JsonObject {
         if (resourceType != ResourceType.TEAM || !containsNicknameFormatSettings(filtered)) return filtered
-        return getSettings(resourceType, resourceId).deepCopy().setAll(filtered)
+        return JsonObject(getSettings(resourceType, resourceId) + filtered)
     }
 
-    private fun containsNicknameFormatSettings(settings: ObjectNode): Boolean =
-        settings.has(NICKNAME_FORMAT_ENFORCED) || settings.has(NICKNAME_FORMAT_EXAMPLE)
+    private fun containsNicknameFormatSettings(settings: JsonObject): Boolean =
+        NICKNAME_FORMAT_ENFORCED in settings || NICKNAME_FORMAT_EXAMPLE in settings
 
     /** 행이 없으면 어떤 변경보다 오래된 version으로 기본값을 채워, 이후 변경의 기록을 막지 않게 한다. */
     private fun versioned(resourceType: ResourceType, state: ResourceSettingState?) =
         VersionedSettings(normalizeSettings(resourceType, state?.settings), state?.stateOccurredAt ?: Instant.EPOCH)
 
-    private fun normalizeSettings(resourceType: ResourceType, settings: ObjectNode?): ObjectNode {
+    private fun normalizeSettings(resourceType: ResourceType, settings: JsonObject?): JsonObject {
         val resolved = SettingSchema.applyDefaults(resourceType, settings)
         return when (resourceType) {
-            ResourceType.TEXT_CHANNEL -> resolved.apply { remove("webhook") }
+            ResourceType.TEXT_CHANNEL -> JsonObject(resolved - "webhook")
             ResourceType.GITHUB_REPO -> SettingSchema.filter(resourceType, resolved)
             else -> resolved
         }

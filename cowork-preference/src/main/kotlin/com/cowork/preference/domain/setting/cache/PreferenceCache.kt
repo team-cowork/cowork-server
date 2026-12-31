@@ -7,13 +7,13 @@ import io.lettuce.core.ExperimentalLettuceCoroutinesApi
 import io.lettuce.core.ScriptOutputType
 import io.micrometer.core.instrument.Counter
 import io.micrometer.core.instrument.MeterRegistry
-import io.vaxcer.core.Component
-import io.vaxcer.data.redis.Redis
-import io.vaxcer.data.redis.RedisOperations
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.JsonObject
+import org.vaxcer.core.Component
+import org.vaxcer.data.redis.Redis
+import org.vaxcer.data.redis.RedisOperations
 import java.time.Duration
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -59,7 +59,7 @@ class PreferenceCache(
             .register(meterRegistry)
     }
 
-    suspend fun getSettings(resourceType: ResourceType, resourceId: Long): ObjectNode? {
+    suspend fun getSettings(resourceType: ResourceType, resourceId: Long): JsonObject? {
         val key = settingKey(resourceType, resourceId)
         if (repairQueue.contains(key)) return null
         return attempt(CacheOperation.GET, key) {

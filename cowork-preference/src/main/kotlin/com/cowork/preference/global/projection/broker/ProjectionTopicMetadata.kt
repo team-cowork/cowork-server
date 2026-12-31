@@ -1,9 +1,9 @@
 package com.cowork.preference.global.projection.broker
 
-import io.vaxcer.data.kafka.KafkaTopicInspector
-import io.vaxcer.data.kafka.KafkaTopicState
 import kotlinx.coroutines.withTimeoutOrNull
 import org.apache.kafka.common.IsolationLevel
+import org.vaxcer.data.kafka.KafkaTopicInspector
+import org.vaxcer.data.kafka.KafkaTopicState
 import kotlin.time.Duration.Companion.seconds
 
 internal suspend fun KafkaTopicInspector.inspectProjectionTopic(topic: String): KafkaTopicState {

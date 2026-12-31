@@ -22,14 +22,20 @@ import com.cowork.preference.domain.teamrole.repository.TeamAccessStateRepositor
 import com.cowork.preference.domain.teamrole.repository.TeamRoleAssignmentRepository
 import com.cowork.preference.domain.teamrole.repository.TeamRoleRepository
 import com.cowork.preference.global.database.PreferenceTransactionManager
-import com.cowork.preference.global.json.jsonMapper
+import com.cowork.preference.global.json.stringOrNull
 import com.cowork.preference.global.messaging.command.model.CommandQuarantineRecord
 import com.cowork.preference.global.messaging.event.PreferenceEvent
 import com.cowork.preference.global.outbox.repository.PreferenceOutboxRepository
 import com.cowork.preference.global.projection.readiness.ProjectionReadiness
-import io.vaxcer.core.Component
-import io.vaxcer.core.Qualifier
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
+import org.vaxcer.core.Component
+import org.vaxcer.core.Qualifier
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 
@@ -99,24 +105,23 @@ class TeamRoleCommandProcessor(
         preferenceTransactionManager.write {
             if (!teamRoleCommandInboxRepository.quarantine(quarantineRecord)) return@write
             val occurredAt = now()
-            val result = baseResult(envelope, "FAILED", occurredAt)
-                .putNull("role")
-                .putNull("projection")
-                .set(
-                    "error",
-                    jsonMapper.createObjectNode()
-                        .put("code", "INVALID_COMMAND")
-                        .put("message", normalizedErrorMessage(reason, MAX_TEAM_ERROR_MESSAGE_LENGTH)),
-                )
+            val result = commandResult(envelope, "FAILED", occurredAt) {
+                put("role", JsonNull)
+                put("projection", JsonNull)
+                putJsonObject("error") {
+                    put("code", "INVALID_COMMAND")
+                    put("message", normalizedErrorMessage(reason, MAX_TEAM_ERROR_MESSAGE_LENGTH))
+                }
+            }
             preferenceOutboxRepository.enqueue(
                 TeamRoleEvents.teamRoleCommandResult(envelope.operationId, result, occurredAt),
             )
         }
     }
 
-    private suspend fun replay(operationId: String, storedResult: ObjectNode) {
-        val result = storedResult.deepCopy().put("operationId", operationId)
-        val occurredAt = Instant.parse(result.get("occurredAt")?.stringValue(null))
+    private suspend fun replay(operationId: String, storedResult: JsonObject) {
+        val result = JsonObject(storedResult + ("operationId" to JsonPrimitive(operationId)))
+        val occurredAt = Instant.parse(result["occurredAt"].stringOrNull())
         preferenceOutboxRepository.enqueue(
             TeamRoleEvents.teamRoleCommandResult(operationId, result, occurredAt),
         )
@@ -425,61 +430,77 @@ class TeamRoleCommandProcessor(
         stateEvents: List<PreferenceEvent> = listOf(projectionEvent),
     ): CommandOutcome {
         val occurredAt = projectionEvent.occurredAt
-        val result = baseResult(command, "SUCCEEDED", occurredAt)
-            .set("role", role?.toJson())
-            .putNull("error")
-            .set(
-                "projection",
-                jsonMapper.createObjectNode()
-                    .put("key", projectionEvent.key)
-                    .put("occurredAt", occurredAt.toString())
-                    .put("deleted", deleted),
-            )
+        val result = commandResult(command, "SUCCEEDED", occurredAt) {
+            put("role", role?.toJson() ?: JsonNull)
+            put("error", JsonNull)
+            putJsonObject("projection") {
+                put("key", projectionEvent.key)
+                put("occurredAt", occurredAt.toString())
+                put("deleted", deleted)
+            }
+        }
         return CommandOutcome(stateEvents, result, occurredAt)
     }
 
     private fun rejected(command: TeamRoleCommand, rejected: CommandRejected): CommandOutcome {
         val occurredAt = now()
-        val result = baseResult(command, "FAILED", occurredAt)
-            .putNull("role")
-            .putNull("projection")
-            .set("error", jsonMapper.createObjectNode().put("code", rejected.code).put("message", rejected.message))
+        val result = commandResult(command, "FAILED", occurredAt) {
+            put("role", JsonNull)
+            put("projection", JsonNull)
+            putJsonObject("error") {
+                put("code", rejected.code)
+                put("message", rejected.message)
+            }
+        }
         return CommandOutcome(emptyList(), result, occurredAt)
     }
 
-    private fun baseResult(command: TeamRoleCommand, status: String, occurredAt: Instant): ObjectNode =
-        jsonMapper.createObjectNode()
-            .put("schemaVersion", TeamRoleCommandParser.SCHEMA_VERSION)
-            .put("operationId", command.operationId)
-            .put("idempotencyKey", command.idempotencyKey)
-            .put("requestHash", command.requestHash)
-            .put("commandType", command.commandType.name)
-            .put("teamId", command.teamId)
-            .put("status", status)
-            .put("occurredAt", occurredAt.toString())
+    private fun commandResult(
+        command: TeamRoleCommand,
+        status: String,
+        occurredAt: Instant,
+        details: JsonObjectBuilder.() -> Unit,
+    ): JsonObject = buildJsonObject {
+        put("schemaVersion", TeamRoleCommandParser.SCHEMA_VERSION)
+        put("operationId", command.operationId)
+        put("idempotencyKey", command.idempotencyKey)
+        put("requestHash", command.requestHash)
+        put("commandType", command.commandType.name)
+        put("teamId", command.teamId)
+        put("status", status)
+        put("occurredAt", occurredAt.toString())
+        details()
+    }
 
-    private fun baseResult(envelope: TeamRoleCommandEnvelope, status: String, occurredAt: Instant): ObjectNode =
-        jsonMapper.createObjectNode()
-            .put("schemaVersion", TeamRoleCommandParser.SCHEMA_VERSION)
-            .put("operationId", envelope.operationId)
-            .put("idempotencyKey", envelope.idempotencyKey)
-            .put("requestHash", envelope.requestHash)
-            .put("commandType", envelope.commandType.name)
-            .put("teamId", envelope.teamId)
-            .put("status", status)
-            .put("occurredAt", occurredAt.toString())
+    private fun commandResult(
+        envelope: TeamRoleCommandEnvelope,
+        status: String,
+        occurredAt: Instant,
+        details: JsonObjectBuilder.() -> Unit,
+    ): JsonObject = buildJsonObject {
+        put("schemaVersion", TeamRoleCommandParser.SCHEMA_VERSION)
+        put("operationId", envelope.operationId)
+        put("idempotencyKey", envelope.idempotencyKey)
+        put("requestHash", envelope.requestHash)
+        put("commandType", envelope.commandType.name)
+        put("teamId", envelope.teamId)
+        put("status", status)
+        put("occurredAt", occurredAt.toString())
+        details()
+    }
 
-    private fun TeamRoleDefinition.toJson(): ObjectNode = jsonMapper.createObjectNode()
-        .put("id", id)
-        .put("teamId", teamId)
-        .put("name", name)
-        .put("colorHex", colorHex)
-        .put("priority", priority)
-        .put("mentionable", mentionable)
-        .put("isDefault", isDefault)
-        .set("permissions", TeamRolePermissions.toJson(permissions))
-        .put("createdAt", createdAt?.toString())
-        .put("updatedAt", updatedAt?.toString())
+    private fun TeamRoleDefinition.toJson(): JsonObject = buildJsonObject {
+        put("id", id)
+        put("teamId", teamId)
+        put("name", name)
+        put("colorHex", colorHex)
+        put("priority", priority)
+        put("mentionable", mentionable)
+        put("isDefault", isDefault)
+        put("permissions", TeamRolePermissions.toJson(permissions))
+        put("createdAt", createdAt?.toString())
+        put("updatedAt", updatedAt?.toString())
+    }
 
     private fun TeamRoleDefinition.version(): Instant =
         requireNotNull(updatedAt ?: createdAt) { "role $id has no state version" }.toInstant()
@@ -504,7 +525,7 @@ class TeamRoleCommandProcessor(
     )
     private data class CommandOutcome(
         val stateEvents: List<PreferenceEvent>,
-        val result: ObjectNode,
+        val result: JsonObject,
         val occurredAt: Instant,
     )
     private class CommandRejected(val code: String, override val message: String) : RuntimeException(message)

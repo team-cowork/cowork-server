@@ -3,10 +3,15 @@ package com.cowork.preference.domain.setting.command
 import com.cowork.preference.domain.setting.command.model.GithubRepoSettingCommand
 import com.cowork.preference.domain.setting.command.model.GithubRepoSettingCommandEnvelope
 import com.cowork.preference.domain.setting.command.model.GithubRepoSettingCommandType
+import com.cowork.preference.global.json.booleanOrNull
+import com.cowork.preference.global.json.integerOrNull
+import com.cowork.preference.global.json.orNull
 import com.cowork.preference.global.json.readJsonObject
+import com.cowork.preference.global.json.stringOrNull
+import com.cowork.preference.global.json.wholeIntOrNull
 import com.cowork.preference.global.messaging.command.model.CommandDecision
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import java.time.Instant
 import java.util.UUID
 
@@ -38,33 +43,33 @@ object GithubRepoSettingCommandParser {
             )
     }
 
-    private fun envelope(json: ObjectNode): GithubRepoSettingCommandEnvelope {
+    private fun envelope(json: JsonObject): GithubRepoSettingCommandEnvelope {
         val operationId = requiredString(json, "operationId")
         require(runCatching { UUID.fromString(operationId) }.isSuccess) { "operationId must be a UUID" }
         val idempotencyKey = requiredString(json, "idempotencyKey")
         require(idempotencyKey.length <= 128) { "idempotencyKey is too long" }
-        val repoId = positiveLong(json.get("repoId"), "repoId")
+        val repoId = positiveLong(json["repoId"], "repoId")
         return GithubRepoSettingCommandEnvelope(operationId, idempotencyKey, repoId)
     }
 
     private fun command(
         key: String?,
-        json: ObjectNode,
+        json: JsonObject,
         envelope: GithubRepoSettingCommandEnvelope,
     ): GithubRepoSettingCommand {
-        require(json.get("schemaVersion")?.takeIf { it.isNumber }?.intValue() == 1) { "unsupported schemaVersion" }
+        require(json["schemaVersion"].wholeIntOrNull() == 1) { "unsupported schemaVersion" }
         val commandType = runCatching {
             GithubRepoSettingCommandType.valueOf(requiredString(json, "commandType"))
         }.getOrElse { error("unsupported commandType") }
         require(key == envelope.repoId.toString()) { "record key must equal repoId" }
-        val settings = json.get("settings")?.takeUnless { it.isNull }
+        val settings = json["settings"].orNull()
         val labelAutoApply = when (commandType) {
             GithubRepoSettingCommandType.UPDATE -> {
-                val settingsObject = settings as? ObjectNode ?: error("UPDATE settings is required")
-                require(settingsObject.propertyNames().toSet() == setOf("label_auto_apply")) {
+                val settingsObject = settings as? JsonObject ?: error("UPDATE settings is required")
+                require(settingsObject.keys == setOf("label_auto_apply")) {
                     "UPDATE settings contract is invalid"
                 }
-                settingsObject.get("label_auto_apply")?.booleanValueOpt()?.orElse(null)
+                settingsObject["label_auto_apply"].booleanOrNull()
                     ?: error("label_auto_apply must be boolean")
             }
 
@@ -75,12 +80,12 @@ object GithubRepoSettingCommandParser {
         }
         val requestedBy = when (commandType) {
             GithubRepoSettingCommandType.UPDATE -> positiveLong(
-                json.get("requestedBy"),
+                json["requestedBy"],
                 "requestedBy",
             )
 
             GithubRepoSettingCommandType.DELETE -> optionalPositiveLong(
-                json.get("requestedBy"),
+                json["requestedBy"],
                 "requestedBy",
             )
         }
@@ -97,17 +102,15 @@ object GithubRepoSettingCommandParser {
         )
     }
 
-    private fun requiredString(json: ObjectNode, field: String): String =
-        json.get(field)?.stringValue(null)?.takeIf(String::isNotBlank) ?: error("$field is required")
+    private fun requiredString(json: JsonObject, field: String): String =
+        json[field].stringOrNull()?.takeIf(String::isNotBlank) ?: error("$field is required")
 
-    private fun positiveLong(value: JsonNode?, field: String): Long {
-        require(value != null && value.isIntegralNumber && value.canConvertToLong()) { "$field must be an integer" }
-        val parsed = value.longValue()
+    private fun positiveLong(value: JsonElement?, field: String): Long {
+        val parsed = requireNotNull(value.integerOrNull()) { "$field must be an integer" }
         require(parsed > 0) { "$field must be positive" }
         return parsed
     }
 
-    private fun optionalPositiveLong(value: JsonNode?, field: String): Long? = value?.takeUnless {
-        it.isNull
-    }?.let { positiveLong(it, field) }
+    private fun optionalPositiveLong(value: JsonElement?, field: String): Long? =
+        value.orNull()?.let { positiveLong(it, field) }
 }

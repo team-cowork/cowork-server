@@ -8,6 +8,8 @@ import com.cowork.preference.domain.teamrole.model.TeamRoleDefinition
 import com.cowork.preference.domain.teamrole.model.TeamRolePermissions
 import com.cowork.preference.domain.teamrole.repository.TeamRoleAssignmentRepository
 import com.cowork.preference.domain.teamrole.repository.TeamRoleRepository
+import com.cowork.preference.global.json.booleanOrNull
+import com.cowork.preference.global.json.stringOrNull
 import com.cowork.preference.global.messaging.event.PreferenceEvent
 import com.cowork.preference.global.outbox.repository.PreferenceOutboxRepository
 import io.mockk.coEvery
@@ -61,8 +63,7 @@ class TeamRoleServiceTest {
             coVerify(exactly = 1) {
                 outboxRepository.enqueue(
                     match {
-                        it.payload.get("isDefault")?.booleanValueOpt()?.orElse(null) ==
-                            true
+                        it.payload["isDefault"].booleanOrNull() == true
                     },
                 )
             }
@@ -86,7 +87,7 @@ class TeamRoleServiceTest {
         assertEquals(
             listOf("ASSIGNMENT_DELETED"),
             events.captured.map {
-                it.payload.get("eventType")?.stringValue(null)
+                it.payload["eventType"].stringOrNull()
             },
         )
         coVerify(exactly = 0) { assignmentRepository.upsertMemberFence(any(), any(), any()) }

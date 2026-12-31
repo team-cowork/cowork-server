@@ -14,13 +14,6 @@ import com.cowork.preference.global.projection.checkpoint.repository.ProjectionC
 import com.cowork.preference.global.projection.consumer.ProjectionStateConsumer
 import com.cowork.preference.global.projection.readiness.ProjectionReadiness
 import com.cowork.preference.global.projection.snapshot.PreferenceSnapshotPublisher
-import io.vaxcer.core.ApplicationWorker
-import io.vaxcer.core.Configuration
-import io.vaxcer.core.Qualifier
-import io.vaxcer.core.Value
-import io.vaxcer.core.Vaxel
-import io.vaxcer.data.kafka.KafkaTopicInspector
-import io.vaxcer.fixedDelayWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -28,6 +21,13 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import org.vaxcer.core.ApplicationWorker
+import org.vaxcer.core.Configuration
+import org.vaxcer.core.Qualifier
+import org.vaxcer.core.Value
+import org.vaxcer.core.Vaxel
+import org.vaxcer.data.kafka.KafkaTopicInspector
+import org.vaxcer.fixedDelayWorker
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 

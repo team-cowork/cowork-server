@@ -7,7 +7,7 @@ import com.cowork.preference.domain.webhook.service.WebhookAccess
 import com.cowork.preference.global.database.PreferenceTransactionManager
 import com.cowork.preference.global.outbox.repository.PreferenceOutboxRepository
 import com.cowork.preference.global.security.RequesterContext
-import io.vaxcer.core.Service
+import org.vaxcer.core.Service
 
 @Service
 class DeleteWebhookServiceImpl(

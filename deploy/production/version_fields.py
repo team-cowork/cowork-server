@@ -21,7 +21,7 @@ def field(path):
         return r'(?m)^(  version: ")[^"]+("[^\S\n]*)$'
     if path == "cowork-chat/src/main.ts":
         return r"(\.setVersion\(')[^']+('\))"
-    if path == "cowork-preference/src/main/resources/application.toml":
+    if path == "cowork-preference/src/main/resources/profile.toml":
         return r'(?m)^(\[vaxcer\.openapi\]\n(?:(?!\[|version\s*=)[^\n]*\n)*version = ")[^"]+("[^\S\n]*)$'
     if path == "cowork-chat/public/asyncapi.json":
         return r'(?m)^(    "version": ")[^"]+(",?[^\S\n]*)$'
@@ -69,7 +69,7 @@ def module_files(module):
     if module == "chat":
         candidates += [directory / "src/main.ts", directory / "public/asyncapi.json"]
     if module == "preference":
-        candidates.append(directory / "src/main/resources/application.toml")
+        candidates.append(directory / "src/main/resources/profile.toml")
     if module == "applet":
         candidates.append(directory / "conf/swagger.yml")
     if module in {"channel", "project", "team", "roadmap", "gateway"}:

@@ -1,14 +1,14 @@
 package com.cowork.preference.global.outbox.repository.impl
 
-import com.cowork.preference.global.json.jsonMapper
 import com.cowork.preference.global.json.readJsonObject
 import com.cowork.preference.global.messaging.event.PreferenceEvent
 import com.cowork.preference.global.outbox.PreferenceOutboxDispatchResult
 import com.cowork.preference.global.outbox.PreferenceOutboxOrdering
 import com.cowork.preference.global.outbox.repository.PreferenceOutboxRepository
-import io.vaxcer.core.Repository
-import io.vaxcer.data.DatabaseClient
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import org.vaxcer.core.Repository
+import org.vaxcer.data.DatabaseClient
 import java.time.Instant
 import java.time.ZoneOffset
 
@@ -77,10 +77,10 @@ class PreferenceOutboxRepositoryImpl(private val databaseClient: DatabaseClient)
         )
     }.oneOrNull()
 
-    private fun decodePayload(payload: String): ObjectNode {
+    private fun decodePayload(payload: String): JsonObject {
         val json = payload.trim()
         return if (json.startsWith('"')) {
-            readJsonObject(jsonMapper.readValue(json, String::class.java))
+            readJsonObject(Json.decodeFromString<String>(json))
         } else {
             readJsonObject(json)
         }

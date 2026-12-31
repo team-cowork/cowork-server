@@ -12,11 +12,16 @@ import com.cowork.preference.domain.setting.model.ResourceType
 import com.cowork.preference.domain.setting.model.SettingSchema
 import com.cowork.preference.domain.setting.repository.PreferenceRepository
 import com.cowork.preference.global.database.PreferenceTransactionManager
-import com.cowork.preference.global.json.jsonMapper
+import com.cowork.preference.global.json.stringOrNull
 import com.cowork.preference.global.messaging.command.model.CommandQuarantineRecord
 import com.cowork.preference.global.outbox.repository.PreferenceOutboxRepository
-import io.vaxcer.core.Component
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
+import org.vaxcer.core.Component
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 
@@ -96,10 +101,9 @@ class GithubRepoSettingCommandProcessor(
     private suspend fun replay(operationId: String, existing: ProcessedGithubRepoSettingCommand): CacheAction =
         when (existing.commandType) {
             GithubRepoSettingCommandType.UPDATE -> {
-                val result = requireNotNull(existing.result) { "UPDATE inbox result is missing" }
-                    .deepCopy()
-                    .put("operationId", operationId)
-                val occurredAt = Instant.parse(result.get("occurredAt")?.stringValue(null))
+                val stored = requireNotNull(existing.result) { "UPDATE inbox result is missing" }
+                val result = JsonObject(stored + ("operationId" to JsonPrimitive(operationId)))
+                val occurredAt = Instant.parse(result["occurredAt"].stringOrNull())
                 preferenceOutboxRepository.enqueue(
                     SettingEvents.githubRepoSettingResult(operationId, result, occurredAt),
                 )
@@ -125,7 +129,7 @@ class GithubRepoSettingCommandProcessor(
     }
 
     /** 삭제된 설정(null)은 조회와 같은 기본값으로 기록해, 삭제 전 값을 늦게 채우는 조회를 version으로 막는다. */
-    private fun cacheState(settings: ObjectNode?, stateOccurredAt: Instant) = CacheAction.Set(
+    private fun cacheState(settings: JsonObject?, stateOccurredAt: Instant) = CacheAction.Set(
         VersionedSettings(
             SettingSchema.resolve(ResourceType.GITHUB_REPO, settings),
             stateOccurredAt,
@@ -140,19 +144,20 @@ class GithubRepoSettingCommandProcessor(
         message: String,
     ) {
         val occurredAt = Instant.now().truncatedTo(ChronoUnit.MICROS)
-        val result = jsonMapper.createObjectNode()
-            .put("schemaVersion", 1)
-            .put("operationId", operationId)
-            .put("idempotencyKey", idempotencyKey)
-            .put("repoId", repoId)
-            .put("status", "FAILED")
-            .putNull("settings")
-            .set(
-                "error",
-                jsonMapper.createObjectNode().put("code", code).put("message", normalizedErrorMessage(message)),
-            )
-            .putNull("stateOccurredAt")
-            .put("occurredAt", occurredAt.toString())
+        val result = buildJsonObject {
+            put("schemaVersion", 1)
+            put("operationId", operationId)
+            put("idempotencyKey", idempotencyKey)
+            put("repoId", repoId)
+            put("status", "FAILED")
+            put("settings", JsonNull)
+            putJsonObject("error") {
+                put("code", code)
+                put("message", normalizedErrorMessage(message))
+            }
+            put("stateOccurredAt", JsonNull)
+            put("occurredAt", occurredAt.toString())
+        }
         preferenceOutboxRepository.enqueue(
             SettingEvents.githubRepoSettingResult(operationId, result, occurredAt),
         )
@@ -172,7 +177,7 @@ class GithubRepoSettingCommandProcessor(
         val labelAutoApply = requireNotNull(command.labelAutoApply) { "UPDATE label_auto_apply is required" }
         val update = preferenceRepository.upsertGithubRepoSettings(
             repoId = command.repoId,
-            settings = jsonMapper.createObjectNode().put("label_auto_apply", labelAutoApply),
+            settings = buildJsonObject { put("label_auto_apply", labelAutoApply) },
         )
         val normalizedSettings = SettingSchema.resolve(ResourceType.GITHUB_REPO, update.settings)
         val state = SettingEvents.githubRepoSettingState(
@@ -182,16 +187,17 @@ class GithubRepoSettingCommandProcessor(
             snapshot = false,
         )
         val occurredAt = Instant.now().truncatedTo(ChronoUnit.MICROS)
-        val result = jsonMapper.createObjectNode()
-            .put("schemaVersion", 1)
-            .put("operationId", command.operationId)
-            .put("idempotencyKey", command.idempotencyKey)
-            .put("repoId", command.repoId)
-            .put("status", "SUCCEEDED")
-            .set("settings", normalizedSettings)
-            .putNull("error")
-            .put("stateOccurredAt", update.stateOccurredAt.toString())
-            .put("occurredAt", occurredAt.toString())
+        val result = buildJsonObject {
+            put("schemaVersion", 1)
+            put("operationId", command.operationId)
+            put("idempotencyKey", command.idempotencyKey)
+            put("repoId", command.repoId)
+            put("status", "SUCCEEDED")
+            put("settings", normalizedSettings)
+            put("error", JsonNull)
+            put("stateOccurredAt", update.stateOccurredAt.toString())
+            put("occurredAt", occurredAt.toString())
+        }
         preferenceOutboxRepository.enqueue(state)
         preferenceOutboxRepository.enqueue(
             SettingEvents.githubRepoSettingResult(command.operationId, result, occurredAt),

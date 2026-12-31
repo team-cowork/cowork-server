@@ -6,7 +6,7 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
-import io.vaxcer.core.health.HealthStatus
+import org.vaxcer.core.health.HealthStatus
 
 class TeamMemberProjectionHealthIndicatorTest :
     FunSpec({

@@ -4,18 +4,19 @@ import com.cowork.preference.domain.access.exception.ResourceAccessDeniedExcepti
 import com.cowork.preference.domain.accountrole.policy.AccountRolePolicy
 import com.cowork.preference.domain.accountrole.repository.AccountRoleRepository
 import com.cowork.preference.global.database.PreferenceTransactionManager
+import com.cowork.preference.global.json.booleanOrNull
 import com.cowork.preference.global.security.RequesterContext
-import io.vaxcer.core.Component
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.JsonObject
+import org.vaxcer.core.Component
 
 @Component
 class AccountRoleAuthorization(
     private val accountRoleRepository: AccountRoleRepository,
     private val preferenceTransactionManager: PreferenceTransactionManager,
 ) {
-    fun requireGrantablePermissions(permissions: ObjectNode, policies: List<Map<String, Boolean>>) {
-        if (permissions.properties().any { (action, allowed) ->
-                allowed.booleanValue(false) && !AccountRolePolicy.allows(policies, action)
+    fun requireGrantablePermissions(permissions: JsonObject, policies: List<Map<String, Boolean>>) {
+        if (permissions.any { (action, allowed) ->
+                allowed.booleanOrNull() == true && !AccountRolePolicy.allows(policies, action)
             }
         ) {
             throw ResourceAccessDeniedException("보유하지 않은 계정 권한은 부여할 수 없습니다.")

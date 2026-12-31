@@ -1,7 +1,7 @@
 package com.cowork.preference.domain.access.repository
 
-import io.vaxcer.core.Repository
-import io.vaxcer.data.Select
+import org.vaxcer.core.Repository
+import org.vaxcer.data.Select
 
 @Repository
 interface ResourceAccessHistoryRepository {

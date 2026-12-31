@@ -8,7 +8,7 @@ import com.cowork.preference.domain.channelrole.repository.ChannelRolePolicyRepo
 import com.cowork.preference.domain.webhook.event.WebhookEvents
 import com.cowork.preference.domain.webhook.repository.WebhookRepository
 import com.cowork.preference.global.outbox.repository.PreferenceOutboxRepository
-import io.vaxcer.core.Service
+import org.vaxcer.core.Service
 
 @Service
 class ChannelLifecycleService(

@@ -8,12 +8,13 @@ import com.cowork.preference.domain.access.projection.project.repository.Project
 import com.cowork.preference.domain.access.projection.team.repository.TeamMemberProjectionRepository
 import com.cowork.preference.domain.projectrole.repository.ProjectRoleRepository
 import com.cowork.preference.domain.teamrole.repository.TeamRoleRepository
-import com.cowork.preference.global.json.jsonMapper
+import com.cowork.preference.global.json.booleanOrNull
+import com.cowork.preference.global.json.emptyJsonObject
 import com.cowork.preference.global.projection.readiness.ProjectionReadinessView
 import com.cowork.preference.global.security.RequesterContext
-import io.vaxcer.core.Component
-import io.vaxcer.core.Qualifier
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.JsonObject
+import org.vaxcer.core.Component
+import org.vaxcer.core.Qualifier
 
 /** 프로젝트 조회와 설정 관리는 각각 유효한 read와 manage 권한으로 판단한다. */
 @Component
@@ -46,7 +47,7 @@ class ProjectAccessGuard(
         }
     }
 
-    suspend fun requireRoleCreation(projectId: Long, requester: RequesterContext, permissions: ObjectNode) {
+    suspend fun requireRoleCreation(projectId: Long, requester: RequesterContext, permissions: JsonObject) {
         requireRoleMutation(projectId, requester, permissions, removing = false)
     }
 
@@ -57,14 +58,14 @@ class ProjectAccessGuard(
         accountId: Long,
     ) {
         val permissions =
-            projectRoleRepository.findRole(projectId, roleName)?.permissions ?: jsonMapper.createObjectNode()
+            projectRoleRepository.findRole(projectId, roleName)?.permissions ?: emptyJsonObject
         val actor = requireRoleMutation(projectId, requester, permissions, removing = false)
         requireManageableTargets(actor, listOf(accountId), requireActiveMember = true)
     }
 
     suspend fun requireRoleRemoval(projectId: Long, requester: RequesterContext, roleName: String, accountId: Long) {
         val permissions =
-            projectRoleRepository.findRole(projectId, roleName)?.permissions ?: jsonMapper.createObjectNode()
+            projectRoleRepository.findRole(projectId, roleName)?.permissions ?: emptyJsonObject
         val actor = requireRoleMutation(projectId, requester, permissions, removing = true)
         if (accountId != requester.userId) {
             requireManageableTargets(actor, listOf(accountId), requireActiveMember = false)
@@ -73,7 +74,7 @@ class ProjectAccessGuard(
 
     suspend fun requireRoleDeletion(projectId: Long, requester: RequesterContext, roleName: String) {
         val permissions =
-            projectRoleRepository.findRole(projectId, roleName)?.permissions ?: jsonMapper.createObjectNode()
+            projectRoleRepository.findRole(projectId, roleName)?.permissions ?: emptyJsonObject
         val actor = requireRoleMutation(projectId, requester, permissions, removing = true)
         if (actor.administrator) return
         val accountIds = projectRoleRepository.findMemberRoles(projectId)
@@ -84,7 +85,7 @@ class ProjectAccessGuard(
     private suspend fun requireRoleMutation(
         projectId: Long,
         requester: RequesterContext,
-        permissions: ObjectNode,
+        permissions: JsonObject,
         removing: Boolean,
     ): RoleActor {
         val actorTeamId = activeTeamId(projectId, requester.userId)
@@ -98,7 +99,7 @@ class ProjectAccessGuard(
             throw ResourceAccessDeniedException("프로젝트 역할을 관리할 권한이 없습니다.")
         }
         // Removing a read deny can restore additional inherited permissions on the target.
-        if (removing && permissions.any { it.isBoolean && !it.booleanValue() }) {
+        if (removing && permissions.values.any { it.booleanOrNull() == false }) {
             throw ResourceAccessDeniedException("거부 정책을 제거하려면 팀 관리자 권한이 필요합니다.")
         }
         val held = mapOf(
@@ -111,7 +112,7 @@ class ProjectAccessGuard(
             "board_write" to effective.boardWrite,
         )
         if (!removing &&
-            permissions.properties().any { (key, value) -> value.booleanValue(false) && held[key] != true }
+            permissions.any { (key, value) -> value.booleanOrNull() == true && held[key] != true }
         ) {
             throw ResourceAccessDeniedException("보유하지 않은 프로젝트 권한은 부여할 수 없습니다.")
         }

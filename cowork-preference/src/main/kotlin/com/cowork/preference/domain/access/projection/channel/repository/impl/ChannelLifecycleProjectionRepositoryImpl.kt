@@ -3,9 +3,9 @@ package com.cowork.preference.domain.access.projection.channel.repository.impl
 import com.cowork.preference.domain.access.projection.channel.entity.ChannelLifecycleProjection
 import com.cowork.preference.domain.access.projection.channel.model.ChannelLifecycleEvent
 import com.cowork.preference.domain.access.projection.channel.repository.ChannelLifecycleProjectionRepository
-import io.vaxcer.core.Repository
-import io.vaxcer.data.DatabaseClient
 import kotlinx.coroutines.flow.singleOrNull
+import org.vaxcer.core.Repository
+import org.vaxcer.data.DatabaseClient
 import java.time.ZoneOffset
 
 @Repository

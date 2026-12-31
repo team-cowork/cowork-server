@@ -1,7 +1,8 @@
 package com.cowork.preference.domain.webhook.entity
 
-import com.cowork.preference.global.json.jsonMapper
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.time.Instant
 import java.util.UUID
 
@@ -21,10 +22,17 @@ data class Webhook(
     val modeChangedAt: Instant?,
     val executionId: UUID,
 ) {
-    fun response(token: String? = null): ObjectNode = jsonMapper.createObjectNode()
-        .put("id", id).put("executionId", executionId.toString())
-        .put("channelId", channelId).put("name", name)
-        .put("avatarUrl", avatarUrl).put("isSecure", isSecure).put("token", token)
-        .put("isActive", isActive).put("createdBy", createdBy)
-        .put("createdAt", createdAt.toString()).put("updatedAt", updatedAt.toString())
+    fun response(token: String? = null): JsonObject = buildJsonObject {
+        put("id", id)
+        put("executionId", executionId.toString())
+        put("channelId", channelId)
+        put("name", name)
+        put("avatarUrl", avatarUrl)
+        put("isSecure", isSecure)
+        put("token", token)
+        put("isActive", isActive)
+        put("createdBy", createdBy)
+        put("createdAt", createdAt.toString())
+        put("updatedAt", updatedAt.toString())
+    }
 }

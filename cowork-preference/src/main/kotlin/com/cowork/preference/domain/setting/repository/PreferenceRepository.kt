@@ -4,7 +4,7 @@ import com.cowork.preference.domain.setting.model.GithubRepoSettingState
 import com.cowork.preference.domain.setting.model.PreferenceSettingsUpdate
 import com.cowork.preference.domain.setting.model.ResourceSettingState
 import com.cowork.preference.domain.setting.model.ResourceType
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.JsonObject
 import java.time.Instant
 
 interface PreferenceRepository {
@@ -15,11 +15,11 @@ interface PreferenceRepository {
     suspend fun upsertSettings(
         resourceId: Long,
         resourceType: ResourceType,
-        settings: ObjectNode,
+        settings: JsonObject,
         fetchPreviousStatus: Boolean = false,
     ): PreferenceSettingsUpdate
 
-    suspend fun upsertGithubRepoSettings(repoId: Long, settings: ObjectNode): PreferenceSettingsUpdate
+    suspend fun upsertGithubRepoSettings(repoId: Long, settings: JsonObject): PreferenceSettingsUpdate
 
     suspend fun findGithubRepoSettingPage(afterRepoId: Long, limit: Int): List<GithubRepoSettingState>
 

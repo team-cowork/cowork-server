@@ -5,9 +5,9 @@ import com.cowork.preference.domain.setting.repository.TeamAgentPolicyAckReposit
 import com.cowork.preference.domain.setting.service.agentPolicyConsumers
 import com.cowork.preference.global.config.bindDeploymentEnvironment
 import com.cowork.preference.global.config.registerSettingsCache
-import io.vaxcer.core.container.VaxelDefinition
-import io.vaxcer.data.kafka.KafkaSubscription
-import io.vaxcer.runVaxcer
+import org.vaxcer.core.container.VaxelDefinition
+import org.vaxcer.data.kafka.KafkaSubscription
+import org.vaxcer.runVaxcer
 
 class CoworkPreferenceApplication
 

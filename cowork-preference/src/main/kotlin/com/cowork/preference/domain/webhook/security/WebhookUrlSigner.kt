@@ -1,7 +1,9 @@
 package com.cowork.preference.domain.webhook.security
 
 import com.cowork.preference.domain.webhook.exception.WebhookRequestException
-import tools.jackson.databind.node.ObjectNode
+import com.cowork.preference.global.json.stringOrNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.nio.charset.StandardCharsets
 import java.util.Base64
 import java.util.UUID
@@ -27,12 +29,10 @@ class WebhookUrlSigner(encodedKey: String?) {
         return "/api/chat/chat/webhooks/$executionId/$signature/messages"
     }
 
-    fun withExecutionPath(response: ObjectNode): ObjectNode {
-        if (response.has("operationFailure")) return response
-        return response.deepCopy().put(
-            "executionPath",
-            executionPath(requireNotNull(response.get("executionId")?.stringValue(null))),
-        )
+    fun withExecutionPath(response: JsonObject): JsonObject {
+        if ("operationFailure" in response) return response
+        val executionPath = executionPath(requireNotNull(response["executionId"].stringOrNull()))
+        return JsonObject(response + ("executionPath" to JsonPrimitive(executionPath)))
     }
 
     companion object {

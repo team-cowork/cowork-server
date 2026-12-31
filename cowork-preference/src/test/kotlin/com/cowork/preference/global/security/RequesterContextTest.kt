@@ -5,8 +5,8 @@ import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
-import io.vaxcer.web.http.HttpHeaders
-import io.vaxcer.web.http.HttpRequest
+import org.vaxcer.web.http.HttpHeaders
+import org.vaxcer.web.http.HttpRequest
 
 private fun requestWithHeaders(userId: String?): HttpRequest = mockk {
     every { headers } returns HttpHeaders().apply { userId?.let { set("X-User-Id", it) } }

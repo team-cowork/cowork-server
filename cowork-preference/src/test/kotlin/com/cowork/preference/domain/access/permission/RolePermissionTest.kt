@@ -1,11 +1,11 @@
 package com.cowork.preference.domain.access.permission
 
-import com.cowork.preference.global.json.jsonMapper
+import com.cowork.preference.global.json.readJsonObject
 import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.shouldBe
-import tools.jackson.databind.node.ObjectNode
+import org.vaxcer.web.json.KotlinxJsonCodec
 
 class RolePermissionTest :
     DescribeSpec({
@@ -18,7 +18,7 @@ class RolePermissionTest :
                 permissions.forEach { permission ->
                     permission.title.isNotBlank() shouldBe true
                     permission.description.isNotBlank() shouldBe true
-                    jsonMapper.valueToTree<ObjectNode>(permission).propertyNames().toSet() shouldBe
+                    readJsonObject(KotlinxJsonCodec().write(permission).decodeToString()).keys shouldBe
                         setOf("key", "title", "description", "channelTypes")
                 }
             }

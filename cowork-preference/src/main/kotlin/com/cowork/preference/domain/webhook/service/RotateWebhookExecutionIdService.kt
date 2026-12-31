@@ -1,7 +1,7 @@
 package com.cowork.preference.domain.webhook.service
 
 import com.cowork.preference.global.security.RequesterContext
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.JsonObject
 
 interface RotateWebhookExecutionIdService {
     suspend fun execute(
@@ -9,5 +9,5 @@ interface RotateWebhookExecutionIdService {
         webhookId: Long,
         requester: RequesterContext,
         idempotencyKey: String?,
-    ): ObjectNode
+    ): JsonObject
 }

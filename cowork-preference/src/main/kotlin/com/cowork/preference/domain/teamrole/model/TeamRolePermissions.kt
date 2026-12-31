@@ -1,8 +1,9 @@
 package com.cowork.preference.domain.teamrole.model
 
 import com.cowork.preference.domain.access.permission.PermissionKeys
-import com.cowork.preference.global.json.jsonMapper
-import tools.jackson.databind.node.ObjectNode
+import com.cowork.preference.global.json.booleanOrNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * 팀 역할의 기본 권한. 모든 키를 boolean으로 채운 전체 상태이며 누락된 키는 `false`다.
@@ -20,12 +21,10 @@ object TeamRolePermissions {
         ),
     )
 
-    fun fromRequest(permissions: ObjectNode): Map<String, Boolean> =
-        permissions.properties().associate { (key, value) ->
-            require(key in PermissionKeys.ROLE_SCOPED) { "role.permissions.$key is not a role permission" }
-            require(value.isBoolean) { "role.permissions.$key must be boolean" }
-            key to value.booleanValue()
-        }
+    fun fromRequest(permissions: JsonObject): Map<String, Boolean> = permissions.entries.associate { (key, value) ->
+        require(key in PermissionKeys.ROLE_SCOPED) { "role.permissions.$key is not a role permission" }
+        key to requireNotNull(value.booleanOrNull()) { "role.permissions.$key must be boolean" }
+    }
 
     fun canonicalize(permissions: Map<String, Boolean>): Map<String, Boolean> =
         PermissionKeys.ROLE_SCOPED.associateWith { permissions[it] ?: false }
@@ -33,8 +32,9 @@ object TeamRolePermissions {
     fun merge(current: Map<String, Boolean>, changes: Map<String, Boolean>): Map<String, Boolean> =
         canonicalize(current + changes)
 
-    fun fromStored(json: ObjectNode?): Map<String, Boolean> =
-        PermissionKeys.ROLE_SCOPED.associateWith { json?.path(it)?.booleanValue(false) ?: false }
+    fun fromStored(json: JsonObject?): Map<String, Boolean> =
+        PermissionKeys.ROLE_SCOPED.associateWith { json?.get(it).booleanOrNull() ?: false }
 
-    fun toJson(permissions: Map<String, Boolean>): ObjectNode = jsonMapper.valueToTree(canonicalize(permissions))
+    fun toJson(permissions: Map<String, Boolean>): JsonObject =
+        JsonObject(canonicalize(permissions).mapValues { JsonPrimitive(it.value) })
 }

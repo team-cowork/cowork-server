@@ -8,7 +8,7 @@ import com.cowork.preference.domain.projectrole.repository.ProjectRoleRepository
 import com.cowork.preference.domain.projectrole.service.AssignProjectRoleService
 import com.cowork.preference.global.database.PreferenceTransactionManager
 import com.cowork.preference.global.security.RequesterContext
-import io.vaxcer.core.Service
+import org.vaxcer.core.Service
 
 @Service
 class AssignProjectRoleServiceImpl(

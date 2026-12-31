@@ -4,7 +4,7 @@ import com.cowork.preference.domain.access.permission.RolePermission
 import com.cowork.preference.domain.access.permission.RolePermissionCatalogGroup
 import com.cowork.preference.domain.access.permission.RolePermissionChannelType
 import com.cowork.preference.domain.setting.service.QueryRolePermissionsService
-import io.vaxcer.core.Service
+import org.vaxcer.core.Service
 
 @Service
 class QueryRolePermissionsServiceImpl : QueryRolePermissionsService {

@@ -1,12 +1,21 @@
 package com.cowork.preference.domain.setting.model
 
-import com.cowork.preference.global.json.jsonMapper
+import com.cowork.preference.global.json.booleanOrNull
+import com.cowork.preference.global.json.emptyJsonObject
+import com.cowork.preference.global.json.readJsonObject
+import com.cowork.preference.global.json.stringOrNull
 import com.cowork.preference.global.json.validationValue
+import com.cowork.preference.global.json.wholeIntOrNull
 import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import org.vaxcer.web.json.KotlinxJsonCodec
+import kotlin.reflect.typeOf
 
 class SettingDefinitionTest :
     DescribeSpec({
@@ -16,20 +25,20 @@ class SettingDefinitionTest :
                     SettingDefinition(Boolean::class, "사용 여부", "사용 여부를 설정합니다.", defaultValue = false) to "boolean",
                     SettingDefinition(Int::class, "크기", "크기를 설정합니다.", defaultValue = 0) to "integer",
                     SettingDefinition(String::class, "문구", "문구를 설정합니다.", nullable = true) to "string",
-                    SettingDefinition(ObjectNode::class, "예약", "예약을 설정합니다.") to "object",
+                    SettingDefinition(JsonObject::class, "예약", "예약을 설정합니다.") to "object",
                 )
 
                 definitions.forEach { (definition, expectedType) ->
-                    val metadata = jsonMapper.valueToTree<ObjectNode>(definition.metadata("setting"))
+                    val metadata = toJson(definition.metadata("setting"))
 
-                    metadata.propertyNames().toSet() shouldBe
+                    metadata.keys shouldBe
                         setOf("key", "title", "description", "type", "defaultValue", "nullable")
-                    metadata.get("key")?.stringValue(null) shouldBe "setting"
-                    metadata.get("title")?.stringValue(null) shouldBe definition.title
-                    metadata.get("description")?.stringValue(null) shouldBe definition.description
-                    metadata.get("type")?.stringValue(null) shouldBe expectedType
-                    metadata.get("defaultValue").validationValue() shouldBe definition.defaultValue
-                    metadata.get("nullable")?.booleanValueOpt()?.orElse(null) shouldBe definition.nullable
+                    metadata["key"].stringOrNull() shouldBe "setting"
+                    metadata["title"].stringOrNull() shouldBe definition.title
+                    metadata["description"].stringOrNull() shouldBe definition.description
+                    metadata["type"].stringOrNull() shouldBe expectedType
+                    metadata["defaultValue"].validationValue() shouldBe definition.defaultValue
+                    metadata["nullable"].booleanOrNull() shouldBe definition.nullable
                 }
             }
 
@@ -39,14 +48,14 @@ class SettingDefinitionTest :
                     SettingDefinition(Int::class, "테스트 항목", "테스트 설명입니다.", defaultValue = 10) { value, settings ->
                         calls++
                         if (value >
-                            requireNotNull(settings.get("limit")?.takeIf { it.isNumber }?.intValue())
+                            requireNotNull(settings["limit"].wholeIntOrNull())
                         ) {
                             "exceeds limit"
                         } else {
                             null
                         }
                     }
-                val settings = jsonMapper.createObjectNode().put("limit", 20)
+                val settings = buildJsonObject { put("limit", 20) }
 
                 definition.validate("size", "10", settings).shouldNotBeNull()
                 definition.validate("size", null, settings).shouldNotBeNull()
@@ -57,7 +66,7 @@ class SettingDefinitionTest :
             }
 
             it("boolean integer text object 타입을 구분한다") {
-                val settings = jsonMapper.createObjectNode()
+                val settings = emptyJsonObject
                 SettingDefinition(
                     Boolean::class,
                     "테스트 항목",
@@ -77,12 +86,12 @@ class SettingDefinitionTest :
                     "테스트 설명입니다.",
                 ).validate("value", 1, settings).shouldNotBeNull()
                 SettingDefinition(
-                    ObjectNode::class,
+                    JsonObject::class,
                     "테스트 항목",
                     "테스트 설명입니다.",
-                ).validate("value", jsonMapper.createObjectNode(), settings).shouldBeNull()
+                ).validate("value", emptyJsonObject, settings).shouldBeNull()
                 SettingDefinition(
-                    ObjectNode::class,
+                    JsonObject::class,
                     "테스트 항목",
                     "테스트 설명입니다.",
                 ).validate("value", "{}", settings).shouldNotBeNull()
@@ -94,9 +103,9 @@ class SettingDefinitionTest :
                         error("unexpected validation")
                     }
 
-                definition.validate("value", null, jsonMapper.createObjectNode()).shouldBeNull()
+                definition.validate("value", null, emptyJsonObject).shouldBeNull()
                 SettingDefinition(Boolean::class, "테스트 항목", "테스트 설명입니다.", defaultValue = true)
-                    .validate("value", null, jsonMapper.createObjectNode()).shouldNotBeNull()
+                    .validate("value", null, emptyJsonObject).shouldNotBeNull()
             }
 
             it("기본값을 보충해도 false와 0과 빈 문자열은 유지한다") {
@@ -112,16 +121,19 @@ class SettingDefinitionTest :
             it("객체 기본값을 반환할 때 원본을 공유하지 않는다") {
                 val definition =
                     SettingDefinition(
-                        ObjectNode::class,
+                        JsonObject::class,
                         "테스트 항목",
                         "테스트 설명입니다.",
-                        defaultValue = jsonMapper.createObjectNode().put("enabled", false),
+                        defaultValue = buildJsonObject { put("enabled", false) },
                     )
-                val resolved = definition.resolve(null) as ObjectNode
+                val resolved = definition.resolve(null) as JsonObject
 
-                resolved.put("enabled", true)
+                JsonObject(resolved + ("enabled" to JsonPrimitive(true)))["enabled"].booleanOrNull() shouldBe true
 
-                definition.resolve(null) shouldBe jsonMapper.createObjectNode().put("enabled", false)
+                definition.resolve(null) shouldBe buildJsonObject { put("enabled", false) }
             }
         }
     })
+
+private fun toJson(metadata: SettingMetadata): JsonObject =
+    readJsonObject(KotlinxJsonCodec().write(metadata, typeOf<SettingMetadata>()).decodeToString())

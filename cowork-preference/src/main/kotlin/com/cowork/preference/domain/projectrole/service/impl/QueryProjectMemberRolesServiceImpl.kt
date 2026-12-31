@@ -5,7 +5,7 @@ import com.cowork.preference.domain.projectrole.model.AccountProjectRole
 import com.cowork.preference.domain.projectrole.repository.ProjectRoleRepository
 import com.cowork.preference.domain.projectrole.service.QueryProjectMemberRolesService
 import com.cowork.preference.global.security.RequesterContext
-import io.vaxcer.core.Service
+import org.vaxcer.core.Service
 
 @Service
 class QueryProjectMemberRolesServiceImpl(

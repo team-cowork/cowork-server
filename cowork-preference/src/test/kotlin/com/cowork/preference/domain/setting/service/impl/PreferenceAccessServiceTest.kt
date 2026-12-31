@@ -7,7 +7,7 @@ import com.cowork.preference.domain.access.service.ChannelAccessGuard
 import com.cowork.preference.domain.access.service.TeamMembershipGuard
 import com.cowork.preference.domain.setting.model.ResourceType
 import com.cowork.preference.domain.setting.service.PreferenceSettingsStore
-import com.cowork.preference.global.json.jsonMapper
+import com.cowork.preference.global.json.emptyJsonObject
 import com.cowork.preference.global.security.RequesterContext
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.DescribeSpec
@@ -15,7 +15,8 @@ import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
-import tools.jackson.databind.node.ObjectNode
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.time.Instant
 
 class PreferenceAccessServiceTest :
@@ -29,7 +30,7 @@ class PreferenceAccessServiceTest :
                     QueryAccountSettingsServiceImpl(store).execute(13, requester)
                 }
                 shouldThrow<AccountOwnershipDeniedException> {
-                    UpdateAccountSettingsServiceImpl(store).execute(13, requester, jsonMapper.createObjectNode())
+                    UpdateAccountSettingsServiceImpl(store).execute(13, requester, emptyJsonObject)
                 }
                 coVerify(exactly = 0) { store.getSettings(any(), any()) }
                 coVerify(exactly = 0) { store.updateSettings(any(), any(), any()) }
@@ -38,7 +39,10 @@ class PreferenceAccessServiceTest :
             it("팀 설정 변경은 스키마에 있는 키를 기준으로 권한을 판정한다") {
                 val store = mockk<PreferenceSettingsStore>()
                 val guard = mockk<TeamMembershipGuard>()
-                val settings = jsonMapper.createObjectNode().put("nickname_format_enforced", true).put("unknown", true)
+                val settings = buildJsonObject {
+                    put("nickname_format_enforced", true)
+                    put("unknown", true)
+                }
                 coEvery { guard.requireSettingsManager(24, requester, setOf("nickname_format_enforced")) } returns Unit
                 coEvery { store.updateSettings(ResourceType.TEAM, 24, settings) } returns Result.success(settings)
 
@@ -55,13 +59,13 @@ class PreferenceAccessServiceTest :
                     UpdateTextChannelSettingsServiceImpl(
                         store,
                         guard,
-                    ).execute(41, requester, jsonMapper.createObjectNode())
+                    ).execute(41, requester, emptyJsonObject)
                 }
                 shouldThrow<ArchivedChannelException> {
                     UpdateVoiceChannelSettingsServiceImpl(
                         store,
                         guard,
-                    ).execute(41, requester, jsonMapper.createObjectNode())
+                    ).execute(41, requester, emptyJsonObject)
                 }
                 coVerify(exactly = 0) { store.updateSettings(any(), any(), any()) }
             }
